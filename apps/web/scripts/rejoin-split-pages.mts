@@ -27,15 +27,19 @@
 // page starts it at once.
 //
 // A page is left alone when its slices are not all in one set, not all read
-// (`done`), or one is ignored by a person: someone has handled it. A set is
-// left alone when it is approved, known to the external archive (any sync
-// status but `idle`; `--include-synced` lifts that, the set then needs a new
-// sync), a holder of unsorted pages, or has pages in work.
+// (`done`), one is ignored by a person, or a slice that would be removed
+// carries a label a person set (a lower half someone made the set's
+// overview): someone has handled it. A set is left alone when it is approved
+// or known to the external archive (any sync status but `idle`), a holder of
+// unsorted pages, or has pages in work. `--include-approved` lifts the first:
+// the sign-off stays (no page is added), but the archive keeps the old pages
+// until the set is synced again.
 //
 //   cd apps/web
 //   npx tsx --env-file=.env.local scripts/rejoin-split-pages.mts <noteSetId> [...]          # dry run
 //   npx tsx --env-file=.env.local scripts/rejoin-split-pages.mts --all                      # dry run, every set
 //   npx tsx --env-file=.env.local scripts/rejoin-split-pages.mts <noteSetId> [...] --write  # does it
+//   ... --include-approved                                                                 # also approved and synced sets
 
 import sharp from "sharp"
 import { getStorage } from "../src/lib/storage/index.js"
@@ -43,10 +47,10 @@ import { getStorage } from "../src/lib/storage/index.js"
 const args = process.argv.slice(2)
 const write = args.includes("--write")
 const all = args.includes("--all")
-const includeSynced = args.includes("--include-synced")
+const includeApproved = args.includes("--include-approved")
 const ids = args.filter((arg) => !arg.startsWith("--"))
 if (ids.length === 0 && !all) {
-  console.error("usage: rejoin-split-pages.mts <noteSetId> [...] | --all [--include-synced] [--write]")
+  console.error("usage: rejoin-split-pages.mts <noteSetId> [...] | --all [--include-approved] [--write]")
   process.exit(1)
 }
 
@@ -56,6 +60,7 @@ const { and, eq, inArray, like } = await import("drizzle-orm")
 const { parseOutcome } = await import("../src/lib/ingest-grouping.js")
 const { resetNoteSetAnalysis } = await import("../src/lib/note-set-ready.js")
 const { queuePagesForRerun } = await import("../src/lib/rerun-pages.js")
+const { isSyncLocked } = await import("../src/lib/sync-lock.js")
 
 const SLICE_NAME = /^(.*) \(del (\d+)\)$/
 
@@ -138,10 +143,10 @@ for (const set of sets) {
     .limit(1)
   const setReason = stagingIds.has(set.id)
     ? "holds unsorted pages, it is no note set"
-    : set.approvedAt
-      ? "approved"
-      : set.externalIngestStatus !== "idle" && !includeSynced
-        ? `known to the external archive (sync status ${set.externalIngestStatus}); --include-synced to repair it anyway`
+    : isSyncLocked(set.externalIngestStatus)
+      ? "being sent to the external archive now"
+      : (set.approvedAt || set.externalIngestStatus !== "idle") && !includeApproved
+        ? `approved or known to the external archive (sync status ${set.externalIngestStatus}); --include-approved to repair it anyway`
         : busy
           ? "has pages in work"
           : null
@@ -164,7 +169,9 @@ for (const set of sets) {
             ? "a slice is not read yet"
             : parts.some((p) => p.ignoredAt && p.ignoredSource === "manual")
               ? "a slice is ignored by a person"
-              : null
+              : parts.slice(1).some((p) => p.assignedInstrumentSource === "manual" || p.pageCategorySource === "manual")
+                ? "a lower slice has a label set by a person"
+                : null
     console.log(`  ${reason ? "skip" : "join"}  ${page.padEnd(40)} ${parts.map(label).join(" / ")}${reason ? `  [${reason}]` : ""}`)
     if (reason) skipped++
     else toRejoin.push(parts)
