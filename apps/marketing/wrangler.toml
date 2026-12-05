@@ -1,0 +1,6 @@
+# Cloudflare Pages project for the static marketing site.
+# `wrangler pages deploy` reads the project name + output dir from here, so the
+# deploy is just `pnpm deploy:www` (after a build). Pure static — no Functions.
+name = "notegruva-marketing"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-06-01"

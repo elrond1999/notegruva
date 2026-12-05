@@ -1,0 +1,97 @@
+# Auto-deploy the Cloudflare Email Worker (the email ingestion channel's
+# transport) on every push to main that touches it. Path-filtered so unrelated
+# app/marketing merges don't redeploy it; workflow_dispatch allows a manual
+# redeploy.
+#
+# Reuses the same two repo secrets as the Pages deploy:
+#   CLOUDFLARE_API_TOKEN  — needs "Workers Scripts: Edit" IN ADDITION to the
+#                           "Cloudflare Pages: Edit" the marketing deploy uses.
+#                           Deploying a Worker is a different permission; without
+#                           it this job fails with a 10000 authentication error.
+#   CLOUDFLARE_ACCOUNT_ID — the account that owns the notegruva-email Worker
+#
+# This deploys CODE ONLY. The Worker's INGEST_TOKEN secret and the Email Routing
+# rule are one-time setup (apps/email-worker/README.md) and are never touched
+# here — a redeploy can't break the wiring, and CI needs no mail credentials.
+name: Worker Deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/email-worker/**"
+      - ".github/workflows/worker-deploy.yml"
+  pull_request:
+    paths:
+      - "apps/email-worker/**"
+      - ".github/workflows/worker-deploy.yml"
+  workflow_dispatch:
+
+# One deploy at a time; a newer push supersedes an in-flight run.
+concurrency:
+  group: worker-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # On PRs: prove the Worker still type-checks and bundles, without deploying.
+  # The main CI job runs `turbo run test`; this package has no `test` script, so
+  # turbo resolves it to a no-op (`<NONEXISTENT>`) and runs nothing — silently.
+  # Without this job a broken Worker would only surface on merge, at deploy.
+  check:
+    name: Check worker
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Filtered install — the Worker depends only on postal-mime, @sentry/
+      # cloudflare and the @notegruva/log workspace package, so we still skip
+      # the heavy native graph (sharp, onnxruntime, playwright) the app pulls
+      # in. The trailing "..." includes its workspace dependencies, without
+      # which @notegruva/log has no node_modules of its own and cannot build.
+      - run: pnpm install --frozen-lockfile --filter @notegruva/email-worker...
+
+      # @notegruva/log is consumed as built output (dist/), so it must be
+      # compiled before the Worker can typecheck or bundle against it.
+      - run: pnpm --filter @notegruva/log run build
+
+      - run: pnpm --filter @notegruva/email-worker run typecheck
+
+      # Bundles exactly as a real deploy would, but uploads nothing — so it needs
+      # no Cloudflare credentials and is safe to run on a fork's PR.
+      - name: Bundle (dry run)
+        run: pnpm --filter @notegruva/email-worker exec npx -y wrangler@4 deploy --dry-run --outdir /tmp/worker-dry
+
+  deploy:
+    name: Deploy worker
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter @notegruva/email-worker...
+
+      # The Worker bundles @notegruva/log's dist/ — build it first.
+      - run: pnpm --filter @notegruva/log run build
+
+      # Same command devs run locally (root deploy:email → wrangler deploy), so
+      # there's one source of truth for the deploy.
+      - name: Deploy to Cloudflare Workers
+        run: pnpm deploy:email
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

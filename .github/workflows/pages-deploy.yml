@@ -1,0 +1,56 @@
+# Auto-deploy the static marketing site to Cloudflare Pages on every push to
+# main that touches it (i.e. on merge). Path-filtered so unrelated app/worker
+# merges don't redeploy a site that hasn't changed; workflow_dispatch allows a
+# manual redeploy.
+#
+# Requires two repo secrets:
+#   CLOUDFLARE_API_TOKEN  — a token with the "Cloudflare Pages: Edit" permission
+#   CLOUDFLARE_ACCOUNT_ID — the account that owns the notegruva-marketing project
+# wrangler reads both from the environment for non-interactive auth.
+name: Pages Deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/marketing/**"
+      - ".github/workflows/pages-deploy.yml"
+  workflow_dispatch:
+
+# One deploy at a time; a newer push supersedes an in-flight run.
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy marketing site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # action-setup reads the pnpm version from package.json#packageManager.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Filtered install — the marketing site is a standalone Astro package with
+      # no internal deps, so we skip the heavy native graph (sharp, onnxruntime,
+      # playwright) the app/worker pull in.
+      - run: pnpm install --frozen-lockfile --filter @notegruva/marketing
+
+      - run: pnpm --filter @notegruva/marketing build
+
+      # Same command devs run locally (root deploy:www → wrangler pages deploy
+      # --branch main), so there's one source of truth for the deploy.
+      - name: Deploy to Cloudflare Pages
+        run: pnpm deploy:www
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

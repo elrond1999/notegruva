@@ -1,0 +1,29 @@
+node_modules/
+dist/
+data/
+*.tsbuildinfo
+.DS_Store
+tmp/
+.env.local
+.env.worker
+.next/
+next-env.d.ts
+.turbo/
+apps/web/build/
+examples/
+# Storybook screenshots from .claude/skills/preview-ui/shot.mjs, and its static build
+.storybook-shots/
+storybook-static/
+
+# Real scanned pages are licensed sheet music and never go in the repo. Tests
+# read them from the private fixtures folder (test-support/private-fixtures.ts).
+**/fixtures/*.png
+**/fixtures/*.jpg
+**/fixtures/*.jpeg
+**/fixtures/*.webp
+**/fixtures/*.pdf
+**/fixtures/*.tif
+**/fixtures/*.tiff
+
+# Personal Claude Code settings
+.claude/settings.local.json

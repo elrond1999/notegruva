@@ -1,0 +1,142 @@
+import type { Credits } from "./types.js"
+
+type CreditRole = keyof Credits
+
+interface CreditPattern {
+  role: CreditRole
+  /** Additional role to populate (e.g. "words and music" → composers + lyricists) */
+  alsoRole?: CreditRole
+  pattern: RegExp
+}
+
+const CREDIT_PATTERNS: CreditPattern[] = [
+  // "words and music by" / "tekst og musikk av" → both composers and lyricists
+  { role: "composers", alsoRole: "lyricists", pattern: /\bwords\s+and\s+music\s+by\s+(.+)/i },
+  { role: "composers", alsoRole: "lyricists", pattern: /\btekst\s+og\s+musikk\s+av\s+(.+)/i },
+
+  // Music / composers
+  { role: "composers", pattern: /\bmusic\s+by\s+(.+)/i },
+  { role: "composers", pattern: /\bmusikk\s+av\s+(.+)/i },
+  // Colon forms — anchored to start of (sub)line to avoid matching "All About Music: ..."
+  { role: "composers", pattern: /^music\s*:\s*(.+)/i },
+  { role: "composers", pattern: /^musikk\s*:\s*(.+)/i },
+
+  // Lyrics / lyricists
+  { role: "lyricists", pattern: /\bwords\s+by\s+(.+)/i },
+  { role: "lyricists", pattern: /\blyrics\s+by\s+(.+)/i },
+  { role: "lyricists", pattern: /\btekst\s+av\s+(.+)/i },
+  { role: "lyricists", pattern: /^words\s*:\s*(.+)/i },
+  { role: "lyricists", pattern: /^lyrics\s*:\s*(.+)/i },
+  { role: "lyricists", pattern: /^tekst\s*:\s*(.+)/i },
+
+  // Arrangers — check "arranged by" before short "arr." to avoid partial matches.
+  // "Arrangert for janitsjarkorps av Idar …" inserts a target-ensemble phrase
+  // between the verb and the name; the lazy "for X av" segment matches that.
+  { role: "arrangers", pattern: /\barranged\s+by\s+(.+)/i },
+  { role: "arrangers", pattern: /\barrangert(?:\s+for\s+\S+(?:\s+\S+){0,3}?)?\s+av\s+(.+)/i },
+  { role: "arrangers", pattern: /\barr[.:]\s*(?:by\s+)?(.+)/i },
+
+  // Recording artists
+  { role: "recordingArtists", pattern: /\bas\s+recorded\s+by\s+(.+)/i },
+  { role: "recordingArtists", pattern: /\brecorded\s+by\s+(.+)/i },
+  { role: "recordingArtists", pattern: /\bperformed\s+by\s+(.+)/i },
+  { role: "recordingArtists", pattern: /\binnspilt\s+av\s+(.+)/i },
+]
+
+// A single OCR line often combines multiple credits, e.g.
+// "Musikk: Carl-Andreas Næss. Tekst: Grethe Myhre Skottene". Split such lines
+// into per-role segments before pattern matching so the greedy `(.+)` capture
+// for one role doesn't swallow the next role's name.
+const ROLE_KEYWORD = "(?:musikk|musik|music|tekst|lyrics|words|arr(?:angert|anged)?|composed|performed|recorded|innspilt)"
+const CREDIT_BOUNDARY = new RegExp(`[.,;]\\s+(?=${ROLE_KEYWORD}\\b)`, "i")
+
+function splitCreditSegments(line: string): string[] {
+  return line.split(CREDIT_BOUNDARY).map((s) => s.trim()).filter(Boolean)
+}
+
+/**
+ * Fix OCR artifacts like "andjerry" → "and jerry" (lowercase followed by uppercase
+ * without space, likely a missing space before "and"/"og").
+ */
+function fixOcrArtifacts(text: string): string {
+  // Insert space when lowercase letter is directly followed by "and" or "og" + uppercase
+  return text
+    .replace(/([a-z])(and)([A-Z])/g, "$1 $2 $3")
+    .replace(/([a-z])(og)([A-Z])/g, "$1 $2 $3")
+}
+
+/**
+ * Split a name list on commas, slashes, ampersands, and "and"/"og" conjunctions.
+ * E.g. "John Smith, Jane Doe and Bob" → ["John Smith", "Jane Doe", "Bob"]
+ * E.g. "Lennon/McCartney" → ["Lennon", "McCartney"]
+ */
+export function splitNames(raw: string): string[] {
+  const fixed = fixOcrArtifacts(raw)
+  return fixed
+    .split(/,|\/|&|\band\b|\bog\b/i)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Detect lines like "Svein Gundersen & Trygve Hoff" or "Lennon/McCartney" —
+ * two or more name-like groups connected by &, /, "and", or "og". Marching
+ * band covers commonly list composers this way without any "music by" prefix.
+ *
+ * Each part must look like a personal name: one or more capitalized words.
+ */
+const NAME_WORD = "\\p{Lu}[\\p{L}'\\-]+"
+const NAME_GROUP = `${NAME_WORD}(?:\\s+${NAME_WORD})*`
+const CONNECTOR = "(?:\\s*[&/]\\s*|\\s+(?:and|og)\\s+)"
+const UNPREFIXED_COMPOSER_LINE = new RegExp(
+  `^${NAME_GROUP}(?:${CONNECTOR}${NAME_GROUP})+$`,
+  "u",
+)
+
+export function extractCredits(lines: string[]): { credits: Credits; matchedIndices: Set<number> } {
+  const credits: Credits = {
+    composers: [],
+    lyricists: [],
+    arrangers: [],
+    recordingArtists: [],
+  }
+  const matchedIndices = new Set<number>()
+
+  for (let i = 0; i < lines.length; i++) {
+    const segments = splitCreditSegments(lines[i])
+    let lineMatched = false
+    for (const segment of segments) {
+      for (const { role, alsoRole, pattern } of CREDIT_PATTERNS) {
+        const m = segment.match(pattern)
+        if (!m) continue
+
+        const names = splitNames(m[1])
+        credits[role].push(...names)
+        if (alsoRole) {
+          credits[alsoRole].push(...names)
+        }
+        lineMatched = true
+        break // first pattern match wins for this segment
+      }
+    }
+    if (lineMatched) matchedIndices.add(i)
+  }
+
+  // Second pass: unprefixed composer lines ("Svein Gundersen & Trygve Hoff").
+  // Only applied when no composer was found via explicit prefixes, to avoid
+  // misreading random name lists elsewhere on the page.
+  if (credits.composers.length === 0) {
+    for (let i = 0; i < lines.length; i++) {
+      if (matchedIndices.has(i)) continue
+      const line = lines[i].trim()
+      if (!UNPREFIXED_COMPOSER_LINE.test(line)) continue
+      const names = splitNames(line)
+      if (names.length < 2) continue
+      credits.composers.push(...names)
+      matchedIndices.add(i)
+      break // only consume the first such line
+    }
+  }
+
+  return { credits, matchedIndices }
+}

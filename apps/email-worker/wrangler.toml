@@ -1,0 +1,41 @@
+# Cloudflare Email Worker for the email ingestion channel.
+#
+# Deploy with `pnpm deploy:email` from the repo root. The routing rule that
+# points the ingestion domain's mail at this Worker is created once (see
+# README.md); the deploy only updates the code.
+name = "notegruva-email"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+# @sentry/cloudflare's async context tracking imports node:async_hooks. Without
+# this flag the bundle warns ("wasn't found on the file system but is built into
+# node") and the Worker throws on its first message — after deploy, on real
+# mail. `nodejs_als` enables AsyncLocalStorage alone, which is all Sentry needs;
+# the full `nodejs_compat` polyfill set would be a much larger surface.
+compatibility_flags = ["nodejs_als"]
+
+# This Worker exports only `email()` — it has no `fetch()` handler, so a
+# workers.dev URL would be a public endpoint that can only error. Turn it off
+# rather than leave unreachable surface exposed.
+workers_dev = false
+
+[observability]
+enabled = true
+
+[vars]
+# The app endpoint that owns every policy decision. Overridden per-environment.
+INGEST_URL = "https://app.notegruva.no/api/ingest/email"
+
+# Stamped on every Sentry event, so a Worker failure reads apart from the app's
+# (docs/spec.md — *Operational alerting*). The events also carry area
+# "email-worker", which is what to filter the issue list on.
+SENTRY_ENVIRONMENT = "production"
+
+# INGEST_TOKEN is a secret, never a var:
+#   npx wrangler secret put INGEST_TOKEN
+# It must equal the app's EMAIL_INGEST_TOKEN (a Fly secret).
+#
+# SENTRY_DSN is a secret for the same reason — a var would reach a local
+# `wrangler dev` and let a developer's machine report into the operator's
+# alerting:
+#   npx wrangler secret put SENTRY_DSN
+# Absent = failures are logged to the Cloudflare log and nothing else.

@@ -1,0 +1,231 @@
+# Run the pixel tests: the test files named `*.pixel.test.ts` (or
+# `*.pixel.db.test.ts`). They run real OCR on page images, need tesseract,
+# poppler and the PaddleOCR models, and take minutes. Every other test is a
+# fast test and runs in `ci.yml`.
+#
+# The pixel tests run only when a file they depend on changes: the `paths`
+# list below. GitHub reads it before any job starts, so a PR outside the list
+# costs nothing. From 2026-11-03 to 12-01 about 1 merged PR in 5 touched it.
+# When you add a pixel test for code outside the list, add that code's path.
+#
+# The list cannot be complete: a pixel test can break from a change it does
+# not name (a helper in another folder). Run the workflow by hand to check a
+# branch: `gh workflow run ci-pixel.yml --ref <branch>`.
+#
+# The tests are split over 2 parallel jobs (`vitest --shard`). The files are
+# slow and must run one at a time, so one job would take about twice as long.
+# Each extra job costs about a minute of setup, which is why it is 2 and not 3.
+#
+# A push to main that changes the lockfile or this workflow runs only the
+# cache steps (no tests). GitHub lets a PR read caches saved on main, but not
+# caches saved by another PR, so without this every PR would start cold after
+# a dependency change. That covers the pnpm store (read by `ci.yml` too) and
+# the PaddleOCR models. The apt cache is keyed on the runner image, which
+# GitHub updates about weekly: the first PR after an update downloads the
+# packages again (15 to 40s) until the next run on main saves them.
+#
+# None of the checks are required on main (the repo plan has no branch
+# protection), so a skipped run never blocks a merge.
+name: CI pixel
+
+on:
+  pull_request:
+    paths:
+      # The pixel tests themselves, in any package.
+      - "**/*.pixel.*"
+      # Image and OCR code.
+      - "packages/image/**"
+      - "packages/ocr/**"
+      - "packages/core/src/orient/**"
+      - "packages/core/src/split/**"
+      - "packages/core/src/clean/**"
+      - "packages/core/src/mask/**"
+      - "packages/core/src/ocr/**"
+      - "packages/core/src/pdf/**"
+      - "packages/core/src/util/which.ts"
+      - "packages/core/src/pipeline/stages/extract-stage.ts"
+      - "packages/core/src/pipeline/stages/margin-lines.ts"
+      - "packages/core/src/pipeline/stages/fixtures/**"
+      # The web app's page flow, from intake through the worker to the image
+      # route (process-and-store and original-scan-flow tests).
+      - "apps/web/src/lib/process-and-store.ts"
+      - "apps/web/src/lib/original-scan.ts"
+      - "apps/web/src/lib/ingest-batch.ts"
+      - "apps/web/src/lib/ingest-queue.ts"
+      - "apps/web/src/lib/storage/**"
+      - "apps/web/src/app/api/files/*/image/**"
+      # Dependencies (sharp, onnxruntime, PaddleOCR) and the overrides.
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/ci-pixel.yml"
+      - "!**/*.md"
+  push:
+    branches:
+      - main
+    paths:
+      - "pnpm-lock.yaml"
+      - ".github/workflows/ci-pixel.yml"
+  workflow_dispatch:
+
+# One run per branch; a newer push cancels the in-flight run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Pixel tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    # Pinned to noble: `ubuntu-latest` moved to 26.04 (resolute) on 2026-10-26
+    # and ppa:alex-p/tesseract-ocr5 below has no build for it (404 on the
+    # Release file). The prod image is noble as well, see Dockerfile.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # `--shard` below reads the total from strategy.job-total. A push to
+        # main only warms the caches, so one job is enough there.
+        shard: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2]') }}
+    env:
+      # Where the OCR .deb files are cached, see "Install OCR system deps".
+      OCR_DEBS_DIR: /home/runner/ocr-debs
+    steps:
+      - uses: actions/checkout@v4
+
+      # action-setup reads the pnpm version from package.json#packageManager.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The runner image version is in the apt key: the cached .deb files are
+      # only the packages the image lacked.
+      - name: Cache keys
+        id: keys
+        run: |
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+          echo "paddle=$(grep -m1 -oE '^  ppu-paddle-ocr@[0-9.]+' pnpm-lock.yaml | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      # Bump the trailing v1 when the package list below changes.
+      - name: Cache OCR system deps
+        id: ocr-debs
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.OCR_DEBS_DIR }}
+          key: ocr-debs-${{ steps.keys.outputs.image }}-v1
+
+      # The pixel tests shell out to the same native tools the prod image installs
+      # (see Dockerfile): tesseract (+ eng/nor language packs) for the orient
+      # signal and poppler-utils for the scanned-PDF extraction path. Without
+      # them those tests would exercise a different code path than production.
+      #
+      # Tesseract comes from ppa:alex-p/tesseract-ocr5 (5.5.x), matching the
+      # Dockerfile — noble's stock 5.3.4 scores sparse continuation pages at
+      # ~⅓ the confidence the orient vote thresholds were tuned against, which
+      # fails the Loch Lomond String Bass p2 orient test (and would ship the
+      # page upside down in prod).
+      #
+      # Adding the PPA and the apt index refresh were most of this step's ~50s.
+      # The first run per runner image downloads the .deb files into
+      # OCR_DEBS_DIR; later runs install them from the cache with dpkg and
+      # never touch the network.
+      - name: Install OCR system deps
+        env:
+          CACHE_HIT: ${{ steps.ocr-debs.outputs.cache-hit }}
+        run: |
+          # Skip the man-db trigger, it rebuilds the man page index (~5s).
+          sudo rm -f /var/lib/man-db/auto-update
+
+          download_and_install() {
+            # add-apt-repository runs `apt-get update` itself.
+            sudo add-apt-repository -y ppa:alex-p/tesseract-ocr5
+            mkdir -p "$OCR_DEBS_DIR/partial"
+            sudo apt-get install -y --no-install-recommends \
+              -o Dir::Cache::Archives="$OCR_DEBS_DIR" \
+              poppler-utils \
+              tesseract-ocr \
+              tesseract-ocr-eng \
+              tesseract-ocr-nor
+            # Leave only the .deb files, readable by the cache step. With no
+            # .deb (the image already had everything) a marker says so.
+            sudo rm -rf "$OCR_DEBS_DIR/partial" "$OCR_DEBS_DIR/lock"
+            sudo chown -R "$USER" "$OCR_DEBS_DIR"
+            compgen -G "$OCR_DEBS_DIR/*.deb" > /dev/null || touch "$OCR_DEBS_DIR/none-needed"
+          }
+
+          if [ "$CACHE_HIT" = true ] && [ -e "$OCR_DEBS_DIR/none-needed" ]; then
+            echo "The runner image already has the OCR packages"
+          elif [ "$CACHE_HIT" = true ] && sudo dpkg -i "$OCR_DEBS_DIR"/*.deb; then
+            echo "Installed from cache"
+          else
+            download_and_install
+          fi
+          tesseract --version | head -1
+
+      # ppu-paddle-ocr downloads its ONNX models from GitHub on first use.
+      # The prod Docker image bakes them in; here the cache does that job.
+      - name: Cache PaddleOCR models
+        id: paddle-models
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ppu-paddle-ocr
+          key: paddle-models-${{ steps.keys.outputs.paddle }}
+
+      # On a miss, download them now the way the Dockerfile does, so the cache
+      # is saved even when no test runs (the push to main) and a broken
+      # download fails here instead of falling back to PP-OCRv4 in a test.
+      - name: Download PaddleOCR models
+        if: steps.paddle-models.outputs.cache-hit != 'true'
+        run: |
+          pnpm exec turbo run build --filter=@notegruva/ocr
+          node -e "import('./packages/ocr/dist/index.js').then((m) => m.warmPaddleOcr()).catch((err) => { console.error(err); process.exit(1) })"
+
+      # The web app's two pixel tests are database tests: they start a
+      # throwaway Postgres cluster with `initdb` and `pg_ctl`
+      # (apps/web/src/test/pg-cluster.ts). The runner image has Postgres, but
+      # not on PATH. REQUIRE_TEST_DB makes the test setup fail instead of
+      # skipping every test. turbo hands a task only the variables it knows,
+      # so the name is in `passThroughEnv` of `test:pixel` in turbo.json.
+      - name: Put Postgres on PATH
+        if: github.event_name != 'push'
+        run: |
+          bin=""
+          for dir in /usr/lib/postgresql/*/bin; do
+            if [ -x "$dir/initdb" ]; then bin=$dir; fi
+          done
+          if [ -z "$bin" ]; then
+            echo "::error::No Postgres binaries on the runner image, the web database tests cannot run"
+            exit 1
+          fi
+          "$bin/postgres" --version
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "REQUIRE_TEST_DB=1" >> "$GITHUB_ENV"
+
+      # `test:pixel` is `vitest run .pixel.` in core, ocr and web. turbo builds
+      # each package's deps first (dependsOn ^build), which also produces the
+      # dist/ that vitest resolves workspace imports against.
+      #
+      # Flags after `--` are forwarded to every package's `vitest run`:
+      #   --no-file-parallelism — run test files sequentially. The OCR suite spawns
+      #     multi-threaded PaddleOCR/Tesseract subprocesses per page; running
+      #     several OCR-heavy files at once thrashes the runner's CPU and makes the
+      #     orient tests flakily time out (same oversubscription prod solved with
+      #     OCR_CONCURRENCY=1). Sequential trades wall-time for determinism.
+      #   --testTimeout=120000 — CI x86 runners are several× slower at OCR
+      #     inference than dev hardware, so the default 5s is far too tight.
+      #   --shard: vitest places files by a hash of their path, not by
+      #     duration. Check the balance after adding or renaming a pixel test
+      #     (`.claude/skills/ci-context/shard-plan.mjs`).
+      #   --passWithNoTests: a small package can get no files in a shard.
+      - name: Test
+        if: github.event_name != 'push'
+        env:
+          # Bound each OCR subprocess's thread fan-out, matching the prod worker.
+          OMP_NUM_THREADS: "2"
+          SHARD: --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: pnpm exec turbo run test:pixel -- --no-file-parallelism --testTimeout=120000 "$SHARD" --passWithNoTests

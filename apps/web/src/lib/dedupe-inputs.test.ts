@@ -1,0 +1,125 @@
+import { describe, it, expect } from "vitest"
+import { buildDedupeInputs, entersDedupe, scorePageBoxes, type DedupeExtract, type DedupePage, type OcrLineRead } from "@/lib/dedupe-inputs"
+
+const page = (id: string, over: Partial<DedupePage> = {}): DedupePage => ({
+  id,
+  duplicateOfId: null,
+  ignoredByHand: false,
+  approvedAtMs: null,
+  cut: false,
+  placedByHand: false,
+  sortOrder: 0,
+  ...over,
+})
+
+const TEXT: DedupeExtract = { ocrText: "Theme From SPIDER-MAN", imageHash: "00ff00ff00ff00ff" }
+const order = (pages: DedupePage[], extracts: Record<string, DedupeExtract> = {}) =>
+  buildDedupeInputs(pages, (id) => extracts[id] ?? TEXT).map((i) => i.fileId)
+
+describe("entersDedupe", () => {
+  it("takes a page with header text, and one with only an image hash", () => {
+    expect(entersDedupe({ ocrText: "Trumpet 2", imageHash: "00ff" })).toBe(true)
+    // The label of a part page is often only in the unfiltered lines.
+    expect(entersDedupe({ ocrText: "", imageHash: "00ff", rawLines: [{ text: "OBOE" }] })).toBe(true)
+  })
+
+  it("leaves out a page with nothing to compare", () => {
+    expect(entersDedupe(undefined)).toBe(false)
+    expect(entersDedupe({ ocrText: "" })).toBe(false)
+    expect(entersDedupe({})).toBe(false)
+  })
+})
+
+describe("buildDedupeInputs", () => {
+  it("reads the instrument of a page with no header text from its unfiltered lines", () => {
+    const inputs = buildDedupeInputs([page("a")], () => ({
+      ocrText: "",
+      imageHash: "00ff00ff00ff00ff",
+      rawLines: [{ text: "Theme From SPIDER-MAN" }, { text: "OBOE" }],
+    }))
+    expect(inputs).toMatchObject([{ fileId: "a", ocrText: "", imageHash: "00ff00ff00ff00ff" }])
+    expect(inputs[0].instruments?.map((i) => i.name)).toEqual(["oboe"])
+  })
+
+  it("leaves out a copy whose link the reset kept, and a page with no extract result", () => {
+    expect(buildDedupeInputs([page("a"), page("b", { duplicateOfId: "a" })], () => TEXT).map((i) => i.fileId)).toEqual(["a"])
+    expect(buildDedupeInputs([page("a")], () => undefined)).toEqual([])
+  })
+
+  it("puts an approved version first and a page a member ignored last", () => {
+    expect(order([page("a", { ignoredByHand: true }), page("b"), page("c", { approvedAtMs: 5 })])).toEqual(["c", "b", "a"])
+  })
+
+  it("puts a copy that reads an instrument before one that reads none, then a whole copy before a cut one", () => {
+    const reads = { ocrText: "", imageHash: "00ff", rawLines: [{ text: "OBOE" }] }
+    const readsNone = { ocrText: "", imageHash: "00ff", rawLines: [{ text: "E" }] }
+    expect(order([page("a"), page("b")], { a: readsNone, b: reads })).toEqual(["b", "a"])
+    expect(order([page("a", { cut: true }), page("b")], { a: reads, b: reads })).toEqual(["b", "a"])
+    // A cut copy that kept its label still beats a whole copy that lost it.
+    expect(order([page("a"), page("b", { cut: true })], { a: readsNone, b: reads })).toEqual(["b", "a"])
+  })
+
+  it("keeps the copy a person placed in use over an otherwise equal one, whichever id sorts first", () => {
+    expect(order([page("a"), page("b", { placedByHand: true })])).toEqual(["b", "a"])
+    expect(order([page("a", { placedByHand: true }), page("b")])).toEqual(["a", "b"])
+    // Not over a whole copy when the placed one is cut: that page hands its
+    // voice over to the whole copy (run-dedupe.ts).
+    expect(order([page("a"), page("b", { placedByHand: true, cut: true })])).toEqual(["a", "b"])
+  })
+
+  it("keeps the earliest scan in use between copies that are otherwise equal", () => {
+    expect(order([page("a", { sortOrder: 7201 }), page("b", { sortOrder: 101 })])).toEqual(["b", "a"])
+    // Not over a copy a person placed.
+    expect(order([page("a", { sortOrder: 7201, placedByHand: true }), page("b", { sortOrder: 101 })])).toEqual(["a", "b"])
+  })
+
+  it("falls back to the id, so a re-run gives the same order", () => {
+    expect(order([page("b"), page("a"), page("c")])).toEqual(["a", "b", "c"])
+  })
+})
+
+describe("scorePageBoxes", () => {
+  // The first page of a full score as OCR reads it: "Score" and the title at
+  // the top, one staff label a staff apart down the left margin, a few
+  // markings in the music.
+  const SCORE_LINES: OcrLineRead[] = [
+    { text: "Score", centerX: 656, centerY: 119, height: 69 },
+    { text: "Den store stjerna", centerX: 1920, centerY: 163, height: 100 },
+    ...["Flute", "Oboe", "Bassoon", "Clarinet in Bb 1", "Trumpet in Bb 1", "Horn in F", "Trombone", "Tuba"].map(
+      (text, i): OcrLineRead => ({ text, centerX: 640, centerY: 300 + i * 160, height: 40 }),
+    ),
+    { text: "mf", centerX: 1500, centerY: 340, height: 40 },
+    { text: "Solo", centerX: 2200, centerY: 950, height: 40 },
+  ]
+  const score: DedupeExtract = { ocrText: "Score\nDen store stjerna", imageHash: "00ff00ff00ff00ff", rawLines: SCORE_LINES, pageHeight: 4300 }
+
+  it("gives the boxes of a page the parser reads as a page of the full score", () => {
+    expect(scorePageBoxes("a", score)).toHaveLength(SCORE_LINES.length)
+    expect(buildDedupeInputs([page("a")], () => score)[0].scoreBoxes).toHaveLength(SCORE_LINES.length)
+  })
+
+  it("gives none for a part page, an instrument list, or a page read before positions were stored", () => {
+    const part: DedupeExtract = { ocrText: "", rawLines: [{ text: "OBOE", centerX: 300, centerY: 200, height: 50 }], pageHeight: 4300 }
+    expect(scorePageBoxes("part", part)).toBeUndefined()
+    expect(buildDedupeInputs([page("part")], () => ({ ...part, imageHash: "00ff" }))[0]).not.toHaveProperty("scoreBoxes")
+
+    const list: DedupeExtract = {
+      ocrText: "",
+      rawLines: ["INSTRUMENTATION", "1 - Conductor", "8 - Flute", "2 - Oboe", "4 - Bb Clarinet 1", "3 - Bb Trumpet 1", "4 - Tuba"].map(
+        (text, i) => ({ text, centerX: 1200, centerY: 1500 + i * 80, height: 70 }),
+      ),
+      pageHeight: 4958,
+    }
+    expect(scorePageBoxes("list", list)).toBeUndefined()
+
+    const noPositions: DedupeExtract = { ...score, rawLines: SCORE_LINES.map(({ text }) => ({ text })) }
+    expect(scorePageBoxes("old", noPositions)).toBeUndefined()
+  })
+
+  it("follows a category a person set by hand over what the parser reads", () => {
+    const part: DedupeExtract = { ocrText: "", imageHash: "00ff", rawLines: [{ text: "OBOE", centerX: 300, centerY: 200, height: 50 }] }
+    expect(buildDedupeInputs([page("a", { categoryByHand: "score" })], () => part)[0].scoreBoxes).toHaveLength(1)
+    expect(buildDedupeInputs([page("b", { categoryByHand: "instrument" })], () => score)[0]).not.toHaveProperty("scoreBoxes")
+    expect(buildDedupeInputs([page("c", { categoryByHand: null })], () => score)[0]).not.toHaveProperty("scoreBoxes")
+  })
+})

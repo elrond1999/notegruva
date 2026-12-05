@@ -1,0 +1,84 @@
+import type { DrainRunner } from "@/lib/drain-runner"
+import type { BusyState } from "@/lib/process-busy"
+import { logger } from "@/lib/log"
+
+/**
+ * What a worker machine does each time it looks at the queue
+ * (lib/worker-loop.ts runs it every few seconds). Kept apart from the loop so
+ * it can be tested without a database or OCR.
+ */
+
+const log = logger("ingest")
+
+export type StopReason = "idle" | "stalled" | "max-uptime"
+
+export type TickOutcome =
+  | "shutting-down"
+  | "busy"
+  | "draining"
+  | "idle"
+  | { stopped: StopReason }
+
+export interface WorkerTickDeps {
+  runner: Pick<DrainRunner, "request" | "isRunning">
+  findQueued: () => Promise<string[]>
+  busy: () => BusyState
+  shuttingDown: () => boolean
+  stop: (reason: StopReason) => void
+  now: () => number
+  idleExitMs: number
+  stallExitMs: number
+  /** How long this process has run. */
+  uptimeMs: () => number
+  /** Past this uptime, `longRun` is called on every tick (the caller reports once). */
+  uptimeAlertMs: number
+  /** Past this uptime the worker stops itself, working or not: a bound on cost. */
+  maxUptimeMs: number
+  longRun: (uptimeMs: number) => void
+}
+
+/** One look at the queue: drain what is there, or stop once idle (or stuck) long enough. */
+export async function workerTick(deps: WorkerTickDeps): Promise<TickOutcome> {
+  if (deps.shuttingDown()) return "shutting-down"
+
+  // A worker normally lives minutes (the longest before 2026-11-09: 41 min).
+  // One that runs for hours costs money whatever it is doing: report it, and
+  // past the cap stop it. The shutdown hands its pages back to the queue.
+  const uptime = deps.uptimeMs()
+  if (uptime >= deps.maxUptimeMs) {
+    deps.stop("max-uptime")
+    return { stopped: "max-uptime" }
+  }
+  if (uptime >= deps.uptimeAlertMs) deps.longRun(uptime)
+
+  const working = () => deps.runner.isRunning() || deps.busy().holds > 0
+
+  if (working()) {
+    if (deps.now() - deps.busy().lastProgress <= deps.stallExitMs) return "busy"
+    deps.stop("stalled")
+    return { stopped: "stalled" }
+  }
+
+  // A failed lookup counts as an empty queue, so a database that stays down
+  // cannot keep the machine running. The sweep re-kicks what is left.
+  const queued = await deps.findQueued().catch((err: unknown) => {
+    log.warn("worker could not read the queue", { error: err instanceof Error ? err.message : String(err) })
+    return [] as string[]
+  })
+  if (queued.length > 0) {
+    // The first starts the drain, the rest wait behind it in the runner.
+    for (const noteSetId of queued) {
+      void deps.runner.request(noteSetId).catch((err: unknown) => {
+        log.warn("worker drain failed", { noteSetId, error: err instanceof Error ? err.message : String(err) })
+      })
+    }
+    return "draining"
+  }
+
+  // Idle since the last page finished (or boot), unless an upload is in
+  // flight. Look again right before stopping: a claim may have started work.
+  const { lastPageDone, lastWarm } = deps.busy()
+  if (working() || deps.now() - Math.max(lastPageDone, lastWarm) < deps.idleExitMs) return "idle"
+  deps.stop("idle")
+  return { stopped: "idle" }
+}

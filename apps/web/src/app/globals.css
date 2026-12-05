@@ -1,0 +1,1028 @@
+@import "@radix-ui/themes/styles.css";
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Editorial Archive — global tokens
+   Typography via next/font: --font-sans (Inter Tight), --font-serif (Fraunces).
+   Palette: Radix bronze accent over sand gray (light), warm slate gray (dark).
+   ──────────────────────────────────────────────────────────────────────────── */
+
+:root,
+.radix-themes {
+  --default-font-family:
+    var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --heading-font-family:
+    var(--font-serif), "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
+    serif;
+
+  --heading-letter-spacing: -0.01em;
+  --heading-line-height-1: 1.15;
+  --heading-line-height-2: 1.18;
+  --heading-line-height-3: 1.22;
+  --heading-line-height-4: 1.25;
+  --heading-line-height-5: 1.28;
+  --heading-line-height-6: 1.3;
+  --heading-line-height-7: 1.3;
+  --heading-line-height-8: 1.2;
+  --heading-line-height-9: 1.15;
+
+  --hairline: 1px solid var(--gray-a5);
+  --hairline-strong: 1px solid var(--gray-a7);
+  --page-max-width: 1280px;
+}
+
+/* Heading default weight — serif looks best slightly lighter for display */
+.rt-Heading {
+  font-weight: 500;
+  letter-spacing: var(--heading-letter-spacing);
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Paper background — cream with subtle grain (light)
+   Deep warm charcoal with grain (dark)
+   ──────────────────────────────────────────────────────────────────────────── */
+
+body {
+  margin: 0;
+  background: var(--gray-1);
+  color: var(--gray-12);
+}
+
+.page-shell {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  background: var(--color-background);
+}
+
+.page-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  opacity: 0.35;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.25 0 0 0 0 0.15 0 0 0 0.22 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+
+:root.dark .page-shell::before,
+.dark .page-shell::before {
+  opacity: 0.22;
+  mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.85 0 0 0 0 0.75 0 0 0 0 0.6 0 0 0 0.18 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Top bar
+   ──────────────────────────────────────────────────────────────────────────── */
+
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  background: color-mix(in oklab, var(--gray-1) 80%, transparent);
+  backdrop-filter: saturate(140%) blur(8px);
+  -webkit-backdrop-filter: saturate(140%) blur(8px);
+  border-bottom: var(--hairline);
+}
+
+.top-bar-brand {
+  text-decoration: none;
+  color: inherit;
+}
+
+.brand-mark {
+  font-family: var(--heading-font-family);
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: -0.01em;
+  color: var(--gray-12);
+}
+
+.brand-mark-accent {
+  color: var(--accent-11);
+  font-style: italic;
+}
+
+/* The rotating fact beside the brand (header-stats-view.tsx): set in the
+   masthead's own type so it reads as part of it. A button that opens the
+   overview of every fact. On a phone it is an icon button instead. */
+.top-bar-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-1);
+  white-space: nowrap;
+}
+
+.top-bar-count-trigger {
+  /* A plain button: no chrome of its own. */
+  appearance: none;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  /* Room for the focus ring without making the bar taller. */
+  padding: 2px var(--space-1);
+  margin: -2px 0;
+  cursor: pointer;
+  border-radius: var(--radius-2);
+}
+
+@media (hover: hover) {
+  .top-bar-count-trigger:hover {
+    background: var(--gray-a3);
+  }
+}
+
+.top-bar-count-trigger:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 1px;
+}
+
+.top-bar-count-fact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+/* Each new fact rises into place. The span is keyed by the fact, so the
+   animation runs again on every change. */
+.top-bar-count-trigger .top-bar-count-fact {
+  animation: top-bar-count-in 400ms ease-out;
+}
+
+@keyframes top-bar-count-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-bar-count-trigger .top-bar-count-fact {
+    animation: none;
+  }
+}
+
+.top-bar-count-rule {
+  width: 1px;
+  height: 18px;
+  background: var(--gray-a6);
+}
+
+.top-bar-count-number {
+  font-family: var(--heading-font-family);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--gray-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.top-bar-count-number-large {
+  font-size: 22px;
+  color: var(--gray-12);
+}
+
+.top-bar-count-icon {
+  display: none;
+}
+
+/* The queue pill's short text, for a phone (sync-queue-pill-view.tsx). */
+.sync-pill-count {
+  display: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.top-bar-count-label {
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 10px;
+  color: var(--gray-10);
+}
+
+/* A phone has no room for the wordmark and the fact beside the buttons: the
+   note stands for the brand, and an icon for the facts. */
+@media (max-width: 640px) {
+  .top-bar-lockup .brand-mark {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Twice the size, so the pixels stay whole. The margin keeps it inside the
+     height of the buttons, and pulls in the empty columns left of the note. */
+  .top-bar-lockup svg {
+    width: 32px;
+    height: 32px;
+    margin: -4px 0 -4px -4px;
+  }
+
+  .top-bar-count {
+    margin-left: 0;
+  }
+
+  .top-bar-count-rule,
+  .top-bar-count-trigger .top-bar-count-fact {
+    display: none;
+  }
+
+  .top-bar-count-icon {
+    display: block;
+  }
+
+  /* As the cog beside it. */
+  .top-bar-count-trigger {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--space-5);
+    height: var(--space-5);
+    margin: 0;
+    padding: 0;
+    color: var(--gray-a11);
+    background: var(--gray-a3);
+    border-radius: var(--radius-1);
+  }
+
+  /* More room for the finger than the button shows. */
+  .top-bar-count-trigger::after {
+    content: "";
+    position: absolute;
+    inset: -8px -6px;
+  }
+}
+
+.brand-sub {
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 10px;
+  color: var(--gray-10);
+}
+
+.main-content {
+  min-height: calc(100dvh - 52px);
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: var(--space-7) var(--space-6);
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Editorial utilities — reusable across pages/components
+   ──────────────────────────────────────────────────────────────────────────── */
+
+.editorial-eyebrow {
+  font-family: var(--default-font-family);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--gray-10);
+  font-weight: 500;
+}
+
+.editorial-title {
+  font-family: var(--heading-font-family);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+  color: var(--gray-12);
+}
+
+.editorial-rule {
+  height: 1px;
+  background: var(--gray-a6);
+  border: 0;
+  margin: 0;
+}
+
+.editorial-rule-strong {
+  height: 1px;
+  background: var(--gray-a9);
+  border: 0;
+  margin: 0;
+}
+
+.editorial-card {
+  position: relative;
+  background: var(--gray-1);
+  border: var(--hairline);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  transition:
+    border-color 140ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.editorial-card:hover {
+  border-color: var(--accent-a8);
+  transform: translateY(-1px);
+  box-shadow:
+    0 1px 0 var(--gray-a3),
+    0 8px 24px -12px var(--gray-a6);
+}
+
+.poster-frame {
+  aspect-ratio: 3 / 4;
+  background:
+    linear-gradient(180deg, var(--gray-a2), var(--gray-a3)),
+    var(--gray-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: var(--hairline);
+}
+
+.poster-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px var(--gray-a6));
+}
+
+.dark .poster-frame img {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6));
+}
+
+/* Editorial form inputs — underline style rather than boxed */
+.editorial-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-2) 0;
+  background: transparent;
+  border: 0;
+  border-bottom: var(--hairline);
+  border-radius: 0;
+  font-family: var(--default-font-family);
+  font-size: var(--font-size-3);
+  color: var(--gray-12);
+  transition: border-color 120ms ease;
+}
+
+.editorial-input:focus {
+  outline: none;
+  border-bottom-color: var(--accent-9);
+}
+
+.editorial-input::placeholder {
+  color: var(--gray-9);
+  font-style: italic;
+}
+
+.editorial-title-input {
+  font-size: var(--font-size-5);
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Animations (retained)
+   ──────────────────────────────────────────────────────────────────────────── */
+
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.indeterminate-bar {
+  animation: indeterminate 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse-border {
+  0%,
+  100% {
+    border-color: var(--accent-9);
+    box-shadow: 0 0 0 0 var(--accent-a4);
+  }
+  50% {
+    border-color: var(--accent-7);
+    box-shadow: 0 0 8px 2px var(--accent-a4);
+  }
+}
+
+@keyframes scan-sweep {
+  0% {
+    top: -6px;
+  }
+  100% {
+    top: 100%;
+  }
+}
+
+.scan-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 6px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.8) 50%,
+    transparent 100%
+  );
+  box-shadow: 0 0 12px 2px rgba(255, 255, 255, 0.4);
+  animation: scan-sweep 2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.stage-label {
+  position: absolute;
+  bottom: 8px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: white;
+  font-size: 11px;
+  font-weight: 500;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  transition: opacity 250ms;
+  pointer-events: none;
+}
+
+@keyframes scan-fade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* A tile in a useMultiSelect grid (app/_components/use-multi-select.ts): the
+   tick box shows on hover and keyboard focus, always while anything is
+   ticked, and always on touch screens, where there is no hover. */
+.select-tile .select-box {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.select-tile:hover .select-box,
+.select-tile:focus-visible .select-box,
+.select-tile[data-selecting] .select-box {
+  opacity: 1;
+}
+.select-tile:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+@media (hover: none) {
+  .select-tile .select-box {
+    opacity: 1;
+  }
+}
+
+/* Page review (lightbox): the "Alle sider er vurdert" pill pops in, stays
+   long enough to read, then fades (REVIEW_DONE_TOAST_MS). */
+@keyframes review-done-toast {
+  0% {
+    transform: translateY(-8px) scale(0.9);
+    opacity: 0;
+  }
+  8% {
+    transform: translateY(0) scale(1.06);
+    opacity: 1;
+  }
+  14% {
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Page review (lightbox): the verdict banner pops when a verdict is given,
+   so a key press is seen to land. */
+@keyframes verdict-pop {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.4;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Lightbox on touch: the strip scrolls under a finger with no scrollbar, and the
+   menu's rows are a finger high. */
+.lightbox-strip {
+  scrollbar-width: none;
+}
+.lightbox-strip::-webkit-scrollbar {
+  display: none;
+}
+.lightbox-touch-menu .rt-DropdownMenuItem {
+  min-height: 44px;
+}
+/* Lightbox on touch: a review button gives a little under the thumb, so a tap
+   is felt to land before the verdict shows. */
+.review-thumb-btn {
+  transition:
+    transform 120ms ease,
+    background-color 160ms ease;
+}
+.review-thumb-btn:active {
+  transform: scale(0.96);
+}
+
+/* "Velg stemme" beside the page in the page view (voice-picker-panel.tsx): one
+   row per voice, name left and page count right. A voice the overview lists
+   but no page has is orange; the page's own voice is marked and cannot be
+   picked. */
+.voice-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0 10px;
+  border: none;
+  border-top: 1px solid var(--gray-a4);
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-12);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.voice-pick-row:focus-visible {
+  background: var(--gray-a3);
+  outline: 2px solid var(--accent-8);
+  outline-offset: -2px;
+}
+/* Only where a pointer hovers: on a phone the last tapped row would stay grey. */
+@media (hover: hover) {
+  .voice-pick-row:hover:not(:disabled) {
+    background: var(--gray-a3);
+  }
+  .voice-pick-row[data-missing]:hover:not(:disabled) {
+    background: var(--orange-3);
+  }
+}
+.voice-pick-row:active:not(:disabled) {
+  background: var(--gray-a4);
+}
+.voice-pick-row[data-missing] {
+  background: var(--orange-2);
+  border-top-color: transparent;
+  color: var(--orange-11);
+}
+.voice-pick-row[data-missing]:focus-visible {
+  background: var(--orange-3);
+}
+.voice-pick-row:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.voice-pick-row[data-current] {
+  background: var(--accent-a3);
+  color: var(--accent-12);
+  opacity: 1;
+}
+/* The voice list comes in from the side it stands on. */
+@keyframes voice-panel-side {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@keyframes voice-panel-sheet {
+  from {
+    transform: translateY(32px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-panel {
+    animation: none !important;
+  }
+}
+
+/* Home page note set rows (note-set-row-view.tsx). One line on a wide
+   screen. On a tablet or a phone two lines: the title with the full width,
+   then counts, voices and status. The title is never cut, it wraps. */
+.set-rows {
+  border: var(--hairline);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  background: var(--gray-1);
+}
+
+.set-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 30px minmax(0, 1fr) 64px 170px 250px 24px;
+  grid-template-areas: "check thumb title count coverage badges controls";
+  align-items: center;
+  gap: 0 12px;
+  padding: 6px 12px;
+  border-bottom: var(--hairline);
+}
+
+.set-row:last-child {
+  border-bottom: 0;
+}
+
+.set-row:hover {
+  background: var(--gray-a2);
+}
+
+.set-row[data-selected] {
+  background: var(--accent-a3);
+}
+
+.set-row-check {
+  grid-area: check;
+}
+.set-row-check,
+.set-row-controls,
+.set-row-badges button {
+  position: relative;
+  z-index: 1;
+}
+
+.set-row-thumb {
+  grid-area: thumb;
+  width: 30px;
+  height: 40px;
+  border: var(--hairline);
+  background: var(--gray-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.set-row-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.set-row-title {
+  grid-area: title;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  min-width: 0;
+}
+
+.set-row-link {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  text-decoration: none;
+  color: inherit;
+}
+
+/* The whole row opens the set; the tick box and buttons sit above this. */
+.set-row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.set-row-name {
+  overflow-wrap: anywhere;
+}
+
+.set-row-credit {
+  flex-basis: 100%;
+}
+
+.set-row-coverage {
+  grid-area: coverage;
+  min-width: 0;
+}
+
+.set-row-coverage-text {
+  font-size: var(--font-size-1);
+  color: var(--gray-10);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+/* Above the row's link, so the tooltip that says why shows on hover. */
+.set-row-no-overview {
+  position: relative;
+  z-index: 1;
+  color: var(--orange-11);
+  cursor: help;
+}
+
+.set-row-voices {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+
+.set-row-voices span {
+  flex: 1;
+  max-width: 10px;
+  border-radius: 1px;
+  background: var(--gray-a5);
+}
+
+.set-row-voices span[data-found] {
+  background: var(--green-9);
+}
+
+.set-row-count {
+  grid-area: count;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.set-row-count-main {
+  font-size: var(--font-size-2);
+  font-weight: 500;
+}
+
+.set-row-count-sub {
+  font-size: var(--font-size-1);
+  color: var(--gray-10);
+  white-space: nowrap;
+}
+
+.set-row-badges {
+  grid-area: badges;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.set-row-controls {
+  grid-area: controls;
+}
+
+.set-row-meta {
+  display: contents;
+}
+
+/* A tablet held upright (and anything narrower): the one-line grid leaves
+   the title about 100px, so the title gets a line of its own. */
+@media (max-width: 1024px) {
+  .set-row {
+    grid-template-columns: 24px 30px minmax(0, 1fr) 24px;
+    grid-template-areas:
+      "check thumb title controls"
+      "check thumb meta controls";
+    gap: 4px 12px;
+    padding: 8px 12px;
+  }
+
+  .set-row-meta {
+    grid-area: meta;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    min-width: 0;
+  }
+
+  .set-row-coverage {
+    flex: 0 1 170px;
+  }
+
+  .set-row-badges {
+    margin-left: auto;
+  }
+
+  .set-row-count {
+    flex-direction: row;
+    gap: 6px;
+    align-items: baseline;
+  }
+}
+
+@media (max-width: 640px) {
+  .set-row {
+    grid-template-columns: 24px 30px minmax(0, 1fr);
+    grid-template-areas:
+      "check thumb title"
+      "check thumb meta";
+    gap: 4px 10px;
+    padding: 8px 10px;
+  }
+
+  .set-row-title {
+    flex-wrap: nowrap;
+  }
+
+  .set-row-meta {
+    justify-content: flex-end;
+    gap: 4px 10px;
+  }
+
+  .set-row-coverage {
+    flex: 1 1 60px;
+  }
+
+  .set-row-badges {
+    margin-left: 0;
+  }
+
+  .set-row-credit,
+  .set-row-controls {
+    display: none;
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   A note set's page on a phone (notesett/[id]): title first and full width,
+   a small cover, empty credits folded, and the next step pinned to the
+   bottom of the screen. Desktop keeps the side-by-side layout.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+.set-hero-cover {
+  width: 200px;
+}
+
+.set-primary-actions {
+  display: contents;
+}
+
+.credit-add {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .top-bar {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .main-content {
+    padding: var(--space-5) var(--space-4);
+    /* Room for the pinned action bar. */
+    padding-bottom: calc(var(--space-9) + env(safe-area-inset-bottom));
+  }
+
+  /* The running set's name pushed the bar off the screen; the spinner and
+     the stop button are enough here. */
+  .pipeline-chip-title {
+    display: none;
+  }
+
+  /* The queue pill: the mark and the number, for the same reason. */
+  .sync-pill-label {
+    display: none;
+  }
+
+  .sync-pill-count {
+    display: inline;
+  }
+
+  .hide-on-mobile {
+    display: none !important;
+  }
+
+  .set-hero {
+    display: grid !important;
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-areas:
+      "title title"
+      "cover credits"
+      "extra extra";
+    gap: var(--space-3) var(--space-3) !important;
+  }
+
+  .set-hero-meta {
+    display: contents !important;
+  }
+
+  .set-hero-title {
+    grid-area: title;
+  }
+
+  .set-hero-title-eyebrow {
+    display: none;
+  }
+
+  .set-hero .editorial-title-input {
+    font-size: var(--font-size-7);
+    font-family: var(--heading-font-family);
+    line-height: 1.15;
+  }
+
+  .set-hero-cover {
+    grid-area: cover;
+    width: 72px;
+  }
+
+  .set-hero-credits {
+    grid-area: credits;
+    grid-template-columns: minmax(0, 1fr) !important;
+    align-content: start;
+  }
+
+  .set-hero-extra {
+    grid-area: extra;
+  }
+
+  .credit-empty {
+    display: none;
+  }
+
+  .credit-add {
+    display: block;
+    padding: var(--space-1) 0;
+    border: 0;
+    background: none;
+    color: var(--accent-11);
+    font: inherit;
+    font-size: var(--font-size-2);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .status-line {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: var(--space-1) !important;
+  }
+
+  .status-line-sep {
+    display: none;
+  }
+
+  .set-primary-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+    background: color-mix(in oklab, var(--gray-1) 88%, transparent);
+    backdrop-filter: saturate(140%) blur(8px);
+    -webkit-backdrop-filter: saturate(140%) blur(8px);
+    border-top: var(--hairline);
+  }
+
+  .set-primary-actions > .rt-Button {
+    flex: 1;
+    height: var(--space-8);
+    font-size: var(--font-size-3);
+  }
+
+  /* The upload is a split button: the main part takes the width, the
+     arrow for "Last opp alle stemmer" keeps its own. */
+  .set-primary-actions > .upload-split {
+    flex: 1;
+  }
+
+  .set-primary-actions > .upload-split > .rt-Button {
+    height: var(--space-8);
+    font-size: var(--font-size-3);
+  }
+
+  .set-primary-actions > .upload-split > .rt-Button:first-child {
+    flex: 1;
+  }
+
+  /* "Fjern godkjenning" is the rare way back: it keeps its own width beside
+     the main button. */
+  .set-primary-actions > .rt-Button.rt-variant-ghost {
+    flex: none;
+    margin: 0;
+  }
+
+  /* Nothing to do yet (still processing): no empty bar. */
+  .set-primary-actions:not(:has(> :not(.hide-on-mobile))) {
+    display: none;
+  }
+}

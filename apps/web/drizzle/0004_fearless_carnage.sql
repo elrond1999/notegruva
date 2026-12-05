@@ -1,0 +1,1 @@
+ALTER TABLE "note_sets" ADD COLUMN "abort_requested" timestamp with time zone;

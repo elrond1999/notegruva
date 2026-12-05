@@ -1,0 +1,29 @@
+{
+  "name": "notegruva",
+  "private": true,
+  "packageManager": "pnpm@11.1.1",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "pnpm env:pull --dev && turbo run dev --filter=@notegruva/web --filter=@notegruva/marketing",
+    "dev:web": "pnpm env:pull --dev && turbo run dev --filter=@notegruva/web",
+    "dev:sftp": "turbo run dev --filter=@notegruva/sftp-gateway",
+    "dev:db": "pnpm --filter @notegruva/web run dev:db",
+    "dev:www": "turbo run dev --filter=@notegruva/marketing",
+    "deploy:www": "pnpm --filter @notegruva/marketing run deploy",
+    "deploy:email": "pnpm --filter @notegruva/email-worker run deploy",
+    "deploy:sftp": "fly deploy --ha=false --config apps/sftp-gateway/fly.toml --dockerfile apps/sftp-gateway/Dockerfile .",
+    "env:pull": "bash scripts/env-pull.sh",
+    "start": "turbo run start --filter=@notegruva/web",
+    "story": "pnpm --filter @notegruva/web run storybook",
+    "test": "turbo run test",
+    "nuke": "find . -maxdepth 3 -type d \\( -name node_modules -o -name .next -o -name .turbo -o -name .vite -o -name .cache \\) -not -path '*/node_modules/*' -exec rm -rf {} + && pnpm install"
+  },
+  "devDependencies": {
+    "turbo": "^2.9.14"
+  },
+  "pnpm": {
+    "overrides": {
+      "sharp": "^0.34.5"
+    }
+  }
+}

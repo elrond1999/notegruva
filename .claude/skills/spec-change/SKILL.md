@@ -1,0 +1,67 @@
+---
+name: spec-change
+description: The spec-driven flow for a change in what Notegruva does (a change folder under docs/changes with a proposal, a delta to use-cases.md and docs/spec/, and a task list, approved by the owner before any code). Load before writing code for a feature, a changed workflow, a new rule in the pipeline, a data model change or a new vendor, and when asked to propose, plan, build or archive a change.
+---
+
+# Spec change
+
+The full rules are in `docs/changes/README.md`. Read it once per session. This
+file is how an agent runs the flow.
+
+## 1. Does this need a folder?
+
+Ask: would a reader of `docs/use-cases.md` or `docs/spec/` be wrong after the
+change is merged? Yes: make a folder. No (a bug fix toward what the documents
+say, a refactor, tooling, styling): skip the flow and say in one line that you
+did.
+
+When a bug report turns out to need a new rule, that is a change. Stop and
+propose it.
+
+## 2. Propose
+
+1. Read the sections of `use-cases.md` and `docs/spec/` the change touches, and
+   look in `docs/changes/` for an open folder on the same area.
+2. `cp -r docs/changes/_template docs/changes/<name>` and fill in `proposal.md`
+   and `delta.md`. Leave `tasks.md` as it is for now.
+3. In the delta, quote the real sentences that go away. Do not write the delta
+   from memory of the documents.
+4. Write no code. A spike to answer a question is fine: keep it out of the PR
+   and put what it showed under *Decisions*.
+5. Stop and give the owner: a three-line summary, the open questions, and links
+   to the two files. Wait for a yes.
+
+## 3. Build
+
+1. After the yes: set `Status: approved`, write `tasks.md`, then set
+   `Status: building`.
+2. Work task by task. Tick a task only after its proof ran (a test, or the
+   validate skill for that area).
+3. The delta is wrong or misses a case: fix `delta.md` first, then the code. If
+   the fix changes what the owner approved, ask again.
+4. A decision a reviewer would ask about goes under *Decisions* in the proposal
+   and is kept as a review note (the `review-notes` skill).
+
+## 4. Fold in and archive
+
+In the same PR as the code:
+
+1. Apply every entry of `delta.md` to `use-cases.md` and `docs/spec/`. Reword
+   where needed so the document reads as one text, with no "new:" or dates that
+   only made sense in the delta.
+2. Set `Status: done` and
+   `git mv docs/changes/<name> docs/changes/archive/<YYYY-MM-DD>-<name>`.
+3. Link the archived folder in the PR description.
+
+## The check at PR time
+
+`.claude/hooks/spec-change-gate.sh` stops `gh pr create` once when the branch
+changes code with no change folder, leaves a folder open, or archives one
+without touching the documents. It prints how to skip. Skip only when no folder
+is needed (section 1), and say why in the PR body.
+
+## Do not
+
+- Start code on a `proposed` change.
+- Edit `use-cases.md` or `docs/spec/` ahead of the code that makes them true.
+- Read `docs/changes/archive/` to learn how the system works today.

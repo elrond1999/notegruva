@@ -1,0 +1,20 @@
+{
+  "name": "@notegruva/email-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "npx -y wrangler@4 deploy",
+    "tail": "npx -y wrangler@4 tail",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@notegruva/log": "workspace:*",
+    "@sentry/cloudflare": "10.71.0",
+    "postal-mime": "^2.4.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250607.0",
+    "typescript": "^5.9.3"
+  }
+}

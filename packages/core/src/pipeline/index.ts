@@ -1,0 +1,93 @@
+export type {
+  PipelineDefinition,
+  FileStageDefinition,
+  NoteSetStageDefinition,
+} from "./types.js"
+
+export { pipeline } from "./definition.js"
+export {
+  groupPages,
+  pagesNamedBy,
+  unattendedMergeTarget,
+  splitSegments,
+  matchExistingSet,
+  arrangersAgree,
+  arrangersConflict,
+  hasAnyCredit,
+  normalizeNames,
+  normalizeTitle,
+  sameTitle,
+  titlesMatch,
+  titlesSimilar,
+  usableTitle,
+} from "./group-pages.js"
+export { clusterStagedPages, groupSuggestions, suggestSetsForStagedPages } from "./staging-match.js"
+export type {
+  PageSuggestion,
+  StagedCluster,
+  StagedPageEvidence,
+  SuggestableSet,
+  SuggestionGroup,
+  SuggestionReason,
+} from "./staging-match.js"
+export type {
+  DocumentEvidence,
+  ExistingSet,
+  PageEvidence,
+  PageGroup,
+  SetMatch,
+  UnsureReason,
+} from "./group-pages.js"
+
+// Stage executors are intentionally NOT re-exported here to avoid
+// pulling heavy dependencies (paddle OCR, sharp) into bundles that
+// only need the pipeline definition. Import stages directly:
+//   import { executeCleanStage } from "@notegruva/core/pipeline/stages/clean-stage"
+
+export type { CleanStageInput, CleanStageOutput } from "./stages/clean-stage.js"
+export type { OrientStageInput, OrientStageOutput } from "./stages/orient-stage.js"
+export type { ExtractStageInput, ExtractStageOutput, OcrLine, MusicRegion } from "./stages/extract-stage.js"
+export type {
+  ParseFileInput,
+  ParseFileResult,
+  ParseStageInput,
+  ParseStageOutput,
+} from "./stages/parse-stage.js"
+export type {
+  DedupeFileInput,
+  DedupeStageInput,
+  DedupeStageOutput,
+  DuplicatePair,
+} from "./stages/dedupe-stage.js"
+export type { PageBox } from "./stages/score-page-match.js"
+export type { MergeStageInput, MergeStageOutput, MergedMetadata } from "./stages/merge-stage.js"
+export type {
+  ValidateFileInput,
+  ValidateStageInput,
+  ValidateStageOutput,
+  ValidationChecklist,
+  ScoreCheck,
+  PartsCompletenessCheck,
+} from "./stages/validate-stage.js"
+export type {
+  AnalyzeFileInput,
+  AnalyzeStageInput,
+  AnalyzeStageOutput,
+  AnalyzePageResult,
+  OverviewInstrument,
+} from "./stages/analyze-stage.js"
+export type {
+  PieceCluster,
+  PieceClusterOptions,
+  PieceClusterPageInput,
+  PieceClusterStageInput,
+  PieceClusterStageOutput,
+  PieceBoundary,
+  PieceBoundaryEvidence,
+} from "./stages/piece-cluster-stage.js"
+export type {
+  StoreStageInput,
+  StoreStageOutput,
+  ExternalStorageAdapter,
+  FileInfo,
+} from "./stages/store-stage.js"

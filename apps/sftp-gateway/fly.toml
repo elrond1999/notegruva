@@ -1,0 +1,50 @@
+# Notegruva SFTP gateway: printers upload scans here over SFTP.
+# See apps/sftp-gateway/README.md and docs/spec.md, *SFTP ingestion*.
+#
+# Deploy from the repo root (the image needs the workspace):
+#   fly deploy --ha=false --config apps/sftp-gateway/fly.toml --dockerfile apps/sftp-gateway/Dockerfile .
+
+app = 'notegruva-sftp'
+primary_region = 'arn'
+
+[env]
+  APP_URL = 'https://app.notegruva.no'
+  PORT = '2222'
+  MAX_FILE_MB = '190'
+  # Must match the `proxy_proto` handler on the port below.
+  PROXY_PROTOCOL = '1'
+
+# Raw TCP, not HTTP: Fly's proxy passes the SSH stream straight through.
+# Needs a dedicated IPv4 (`fly ips allocate-v4`), since shared IPv4 only
+# carries HTTP/TLS.
+[[services]]
+  internal_port = 2222
+  protocol = 'tcp'
+  # Always one machine: the batch quiet timers live in this process and must
+  # outlive the printer's connection. `--ha=false` on deploy stops Fly from
+  # adding a second machine on the first deploy.
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # Fly's proxy prefixes each connection with a PROXY protocol header (v1)
+  # carrying the client's real IP. Without it every client looks like the
+  # proxy, so bots on port 22 filled the per-IP lockout for everyone
+  # (2026-11-18). The gateway reads it because PROXY_PROTOCOL is set below.
+  [[services.ports]]
+    port = 22
+    handlers = ['proxy_proto']
+
+  [services.concurrency]
+    type = 'connections'
+    soft_limit = 50
+    hard_limit = 100
+
+  [[services.tcp_checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'

@@ -1,0 +1,151 @@
+import { Theme, Flex, IconButton } from "@radix-ui/themes";
+import { AuthKitProvider } from "@workos-inc/authkit-nextjs/components";
+import { withAuth } from "@workos-inc/authkit-nextjs";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Fraunces, Inter_Tight } from "next/font/google";
+import { AuthControls } from "./_components/auth-controls";
+import { resolveOrgContext, isDirector } from "../lib/auth";
+import { OrgPicker } from "./_components/org-picker";
+import { DemoOffer } from "./_components/demo-offer";
+import { DEMO_NOTE_SET_LIMIT, SUPPORT_EMAIL } from "../lib/org-plan";
+import { DevResetButton } from "./_components/dev-reset-button";
+import { ActivityPill } from "./_components/activity-pill";
+import { FilesNavLink } from "./_components/files-nav-link";
+import { GearIcon } from "./_components/gear-icon";
+import { countUnsortedPages } from "../lib/staging-area";
+import { TopBarBrand } from "./_components/top-bar-brand";
+import { HeaderStats } from "./_components/header-stats";
+import { NO_HEADER_STATS } from "./_components/header-stats-model";
+import { readHeaderStats } from "../lib/note-set-count";
+import { ColdStartGuard } from "./_components/cold-start-guard";
+import { ScrollReset } from "./_components/scroll-reset";
+import { ServiceWorkerRegister } from "./_components/service-worker-register";
+import { ThemeProvider } from "./theme-provider";
+import { splashStartupImages } from "@/lib/splash-screens";
+import "./globals.css";
+
+const sans = Inter_Tight({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const serif = Fraunces({
+  subsets: ["latin"],
+  variable: "--font-serif",
+  display: "swap",
+  axes: ["opsz"],
+});
+
+export const metadata: Metadata = {
+  title: "Notegruva",
+  description: "Digitaliser og synkroniser noteark til arkivet.",
+  // Opened from the iOS home screen, the app runs without Safari's bars and
+  // shows a splash image (the note on paper) while it starts, instead of a
+  // blank screen. See lib/splash-screens.ts.
+  appleWebApp: {
+    capable: true,
+    title: "Notegruva",
+    statusBarStyle: "default",
+    startupImage: splashStartupImages(),
+  },
+  // Next 16 writes only `mobile-web-app-capable` for `capable`. Older iOS
+  // versions read only the apple-prefixed name, so write it too.
+  other: { "apple-mobile-web-app-capable": "yes" },
+};
+
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  // Auth is enforced everywhere (WorkOS must be configured to run the app).
+  const { user } = await withAuth();
+  const homeHref = user ? "/notesett" : "/";
+
+  // Resolve which org the session is acting as. Every note set is org-scoped, so
+  // the app only renders for an "ok" context; "select" shows a forced org picker
+  // and "none" the demo offer (lib/org-plan.ts). The header (with sign-out) renders
+  // in every signed-in state so users are never trapped.
+  const orgCtx = user ? await resolveOrgContext() : null;
+  // Only directors may take a set out of the Styreportalen queue; members see it.
+  const director = orgCtx?.status === "ok" ? await isDirector() : false;
+  const unsorted = orgCtx?.status === "ok" ? await countUnsortedPages(orgCtx.orgId) : 0;
+  const headerStats = orgCtx?.status === "ok" ? await readHeaderStats(orgCtx.orgId) : NO_HEADER_STATS;
+
+  const tree = (
+    <ThemeProvider>
+      <Theme
+        accentColor="bronze"
+        grayColor="sand"
+        radius="small"
+        panelBackground="translucent"
+      >
+        <ScrollReset />
+        <ServiceWorkerRegister />
+        <ColdStartGuard />
+        <div className="page-shell">
+          <header className="top-bar">
+            <Link href={homeHref} className="top-bar-brand">
+              <TopBarBrand />
+            </Link>
+            {orgCtx?.status === "ok" && <HeaderStats initial={headerStats} />}
+            {/* App chrome is for signed-in use; on the public landing (no
+                session) only the brand shows. The org-scoped widgets render only
+                once an org is active, so they don't fire org-scoped requests
+                while the user is still picking (or has no org). With an org,
+                the bar is short (owner, 2026-11-28): the activity pill while
+                something runs, Filer and the cog. Sign-out and the org switch
+                live in Innstillinger. */}
+            {user && (
+              <Flex align="center" gap="3" style={{ marginLeft: "auto" }}>
+                {orgCtx?.status === "ok" ? (
+                  <>
+                    {/* Files arriving, sets being read and the Styreportalen
+                        queue, in one place on every page. */}
+                    <ActivityPill canCancel={director} />
+                    {/* The unsorted pages are a tab on the files page, so
+                        their count rides on "Filer". */}
+                    <FilesNavLink initial={unsorted} />
+                    <IconButton asChild size="1" variant="soft" color="gray">
+                      <Link href="/innstillinger" aria-label="Innstillinger" title="Innstillinger">
+                        <GearIcon />
+                      </Link>
+                    </IconButton>
+                    <DevResetButton />
+                  </>
+                ) : (
+                  // No settings page without an org: keep sign-out here so
+                  // nobody is trapped on the org picker or the demo offer.
+                  <AuthControls />
+                )}
+              </Flex>
+            )}
+          </header>
+          <main className="main-content">
+            {orgCtx?.status === "select" ? (
+              <OrgPicker memberships={orgCtx.memberships} />
+            ) : orgCtx?.status === "none" ? (
+              <DemoOffer limit={DEMO_NOTE_SET_LIMIT} supportEmail={SUPPORT_EMAIL} />
+            ) : (
+              children
+            )}
+          </main>
+        </div>
+      </Theme>
+    </ThemeProvider>
+  );
+
+  return (
+    <html
+      lang="no"
+      suppressHydrationWarning
+      className={`${sans.variable} ${serif.variable}`}
+    >
+      <body>
+        <AuthKitProvider>{tree}</AuthKitProvider>
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "storybook",
+      "runtimeExecutable": "apps/web/node_modules/.bin/storybook",
+      "runtimeArgs": ["dev", "--config-dir", "apps/web/.storybook", "--port", "61123", "--exact-port", "--ci", "--no-open"],
+      "port": 61123
+    },
+    {
+      "name": "lightbox-harness",
+      "runtimeExecutable": "apps/web/node_modules/.bin/storybook",
+      "runtimeArgs": ["dev", "--config-dir", ".claude/skills/preview-ui/lightbox/storybook", "--port", "61178", "--exact-port", "--ci", "--no-open"],
+      "port": 61178
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+---
+// Served as the Tigris bucket's `error_document` (404.html). Self-contained,
+// same brand palette as index.astro — keep the two in sync.
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? "https://app.notegruva.no"
+---
+
+<!doctype html>
+<html lang="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>Notegruva — siden finnes ikke</title>
+    <meta name="robots" content="noindex" />
+
+    <style is:global>
+      @font-face {
+        font-family: "Fraunces";
+        font-style: normal;
+        font-weight: 100 900;
+        font-display: swap;
+        src: url("/fonts/fraunces-latin-var.woff2") format("woff2");
+      }
+      :root {
+        --paper: #faf9f7;
+        --ink: #21201c;
+        --muted: #6f6a62;
+        --accent-11: #7d5e54;
+        --serif:
+          "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
+          serif;
+        --sans:
+          "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        padding: 2rem 1.5rem;
+        text-align: center;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      .top-bar-brand {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.5rem;
+        margin: 0 0 2rem;
+      }
+      .logo-mark {
+        display: block;
+        flex-shrink: 0;
+      }
+      .brand-mark {
+        margin: 0;
+        font-family: var(--serif);
+        font-weight: 500;
+        font-style: italic;
+        font-size: 18px;
+        letter-spacing: -0.01em;
+      }
+      .brand-mark span {
+        color: var(--accent-11);
+      }
+      h1 {
+        margin: 0;
+        font-family: var(--serif);
+        font-weight: 400;
+        letter-spacing: -0.015em;
+        font-size: clamp(36px, 6vw, 56px);
+      }
+      p {
+        margin: 0;
+        max-width: 44ch;
+        color: var(--muted);
+      }
+      a {
+        color: var(--accent-11);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top-bar-brand">
+      <svg class="logo-mark" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="currentColor" d="M8 0h2v1h-2zM8 1h1v1h-1zM10 1h1v1h-1zM8 2h1v1h-1zM11 2h1v1h-1zM8 3h1v1h-1zM12 3h1v1h-1zM8 4h1v1h-1zM12 4h1v1h-1zM8 5h1v1h-1zM13 5h1v1h-1zM8 6h1v1h-1zM13 6h1v1h-1zM8 7h1v1h-1zM12 7h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM8 9h1v1h-1zM8 10h1v1h-1zM5 11h4v1h-4zM3 12h6v1h-6zM2 13h7v1h-7zM2 14h6v1h-6zM3 15h4v1h-4z" />
+      </svg>
+      <p class="brand-mark">Note<span>gruva</span></p>
+    </div>
+    <h1>Siden finnes ikke</h1>
+    <p>
+      Vi fant ikke siden du lette etter. Gå til
+      <a href={appUrl}>notearkivet</a> eller tilbake til <a href="/">forsiden</a>.
+    </p>
+  </body>
+</html>

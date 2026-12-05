@@ -1,0 +1,108 @@
+# Storage and database
+
+Part of the technical specification. The index is `docs/spec.md`.
+
+## Storage
+
+### Blob storage abstraction
+
+The `BlobStorage` interface (`apps/web/src/lib/storage/types.ts`) provides:
+
+- `upload(fileId, category, buffer)` → URL string
+- `read(fileId, category)` → Buffer
+- `getUrl(fileId, category)` → URL without uploading
+- `deleteByUrls(urls)` → delete specific blobs
+- `serve(url)` → HTTP Response (redirect for S3, stream for local)
+
+### Blob categories
+
+Each page produces up to four blobs (keyed by file id), plus one shared per-upload `source` blob for PDFs (keyed by `sourceId`):
+
+| Category | Content | Format |
+|----------|---------|--------|
+| `raw` | The page image: an uploaded image until a worker takes it, then the cleaned page (uncut for a split page) | PNG |
+| `original` | The page as it came in, before cleanup, for 7 days (see *Original scans*) | As received, TIFF converted to PNG |
+| `email-hold` | One attachment from an unapproved sender's email, parked for approval (see *Email ingestion*) | opaque (`.bin`) |
+| `raw-preview` | Small preview of the raw scan | WebP, 600px width |
+| `cleaned` | Processed image after orient + clean | PNG |
+| `preview` | Small preview of the cleaned image | WebP |
+| `source` | The original uploaded PDF, stored once and shared by all its page rows (source-PDF fan-out) | PDF |
+
+### Original scans
+
+The worker replaces a page's `raw` blob with the cleaned page, and a PDF's `source` blob is a whole document, so nothing would show what came in for one page. To let someone check cleanup on any channel, `preparePageAndStore` keeps the page image it was given (`lib/original-scan.ts`):
+
+- **What:** the image going into orient and clean: the rendered page for a PDF, the file itself for an image. A TIFF becomes a PNG, since most browsers cannot draw one. A split page's slices each get their own copy of the whole page, so deleting one row never takes another's original.
+- **Which pages:** every page a worker prepares, from any channel: browser upload, SFTP or email, in any plan including demo orgs.
+- **When:** uploaded beside orient and clean, and finished before `raw` is overwritten. A row that already has an original keeps it, because a page claimed again after a crash may read a `raw` that is already cleaned. A failed upload is a warning, never a failed page.
+- **How long:** 7 days (`ORIGINAL_KEEP_MS`), recorded in `files.original_expires_at`. The image route (`/api/files/[id]/image?variant=original`, gated to the org like the other variants) answers 404 past that date, whether or not the blob is gone yet. The gateway's tick (*Batch ingestion* → *The sweep*) deletes old blobs with `deleteOlderThan`, at most once an hour per machine, since it lists the whole category. Deleting a page or note set deletes its originals at once.
+
+The lightbox's more-actions menu offers "Vis original" to any member while `hasOriginal` is true on the page.
+
+### S3 provider (production)
+
+- Bucket with configurable region and path prefix.
+- Public URLs: `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/<category>/<fileId>.<ext>`.
+- Reads via HTTP fetch (with 30s timeout). Writes via `PutObjectCommand`.
+- `serve()` returns a 302 redirect to the S3 URL.
+
+### Local provider (development)
+
+- Stores blobs in `LOCAL_BLOB_DIR` (default: `data/blobs`) organized by category subdirectory.
+- URLs use `local:///` scheme: `local:///<category>/<fileId>.<ext>`.
+- `serve()` reads the file and streams it in the response body.
+
+### Storage mode selection
+
+Each note set has a `storageMode` column (`local` or `remote`). Defaults to `DEFAULT_STORAGE_MODE` env var (default: `remote`). Allows development note sets to use local storage while production uses S3.
+
+## Database
+
+### Technology
+
+PostgreSQL, accessed via Drizzle ORM over **node-postgres** (a bounded `pg.Pool` of `DB_POOL_MAX` sockets per machine). The app has no host-specific code. Production runs on PlanetScale Postgres (since 2026-11-16, before that Neon), billed through Cloudflare: the `notegruva` database and role in a cluster shared with the owner's other projects, `eu-central-1`. The role has rights only in its own database; see `docs/plans/planetscale-migration.md`. Because everything goes through PgBouncer in transaction mode, locks must be transaction-scoped (`pg_advisory_xact_lock`, never a session `pg_advisory_lock`) and queries must not rely on session state. `DATABASE_URL` must use the pooler so the worker fleet's connections stay bounded; see *Web app* runtime notes and `db/index.ts`. PlanetScale bills a flat daily fee whether the database is used or not, so timers no longer cost database money (on Neon they did; see *Batch ingestion* → *The sweep* → *Backing off when idle*, which still saves waking the web app). The `files` table also carries the pull queue's `claimed_at` column + `files_claim_idx` partial index, and the source-PDF fan-out's `source_id` + `source_page_number` columns (a page row that's not yet rendered references its page of the shared `source` blob) — see *Ingestion: pull queue & autoscale*.
+
+### Schema
+
+Core tables: `note_sets`, `files`, `stage_runs`. See `docs/use-cases.md` for the full data model. The schema is defined in `apps/web/src/db/schema.ts`.
+
+The email ingestion channel adds `org_inboxes` (one inbound address per org), `email_deliveries` (the log of every inbound message, incl. its held-attachment state and any share links found in the body), and `org_allowed_senders` (addresses approved beyond WorkOS membership). Like `stage_timings`, `email_deliveries` carries **no foreign keys** — see *Email ingestion*, *The delivery log*.
+
+Batch ingestion adds `ingest_batches` (one row per session: channel, quiet time, title hint, the sets it produced, notification state), `ingest_batch_documents` (each uploaded file and the first `sort_order` it landed at), and on `note_sets`: `ingest_batch_id`, `ingest_title` (the OCR title grouping matched on), `review_reason` / `review_candidates` (the "Trenger tilsyn" state), `pages_added_at` and `duplicate_checked_at` (see *After analysis*). SFTP adds `sftp_accounts` (one write-only login per org). Demo orgs add `org_usage` (note sets ever made per org; see *Demo orgs*). See *Batch ingestion* and *SFTP ingestion*. The note set status adds `voice_summary`, `approved_at` and `approved_by` on `note_sets`; see *Note set status*. Rescans add `rescan_requested_at` and `rescan_requested_by` on `files`; see *Note set status* → *Rescans*. Page review adds `page_approved_at` and `page_approved_by` on `files`; see *Note set status* → *Page review*. Taking a page off its voice adds `voice_unassigned_at` on `files`; see *Processing pipeline* → *Dedupe*. The hand-over to a new scan adds `handed_over_to_id` on `files`; see the same section.
+
+A separate `stage_timings` table holds the pipeline's performance telemetry (see *Pipeline timing & telemetry* below). It is deliberately kept apart from the valuable data and carries **no foreign keys** — it is append-only diagnostic exhaust that must survive note-set/file deletion and never slow the hot path with referential checks. `note_set_id` / `file_id` are loose references for grouping; indexes cover `stage`, `note_set_id`, and `recorded_at`.
+
+### Manual action log
+
+`manual_actions` holds one row for everything a member does by hand to a note set or its pages: every edit, move, merge, split, verdict, delete and re-run. The goal is to learn from it. Read in bulk, it shows what people keep doing that the pipeline could do for them. Nothing reads it at runtime and nothing is changed automatically from it: it is an archive for a later, periodic analysis.
+
+Each row has:
+
+- `action`: a dotted name from `MANUAL_ACTIONS` in `lib/manual-actions.ts` (`page.voice.set`, `set.metadata.edit`, `set.merge`, ...). `set.*` is about the whole set, `page.*` / `pages.*` about the pages in `file_ids`, `voice.*` about one voice.
+- `before`: the set and the named pages as they were right before the action, with who had set each value (`auto` or `manual`).
+- `after`: what the member chose (the action's input and outcome).
+- `machine`: what the pipeline had read at that moment. For an action on pages: the latest analysis' answer for each named page and the page's top OCR lines. For an action on the whole set: the analysis' answer for the set (title, credits, source), without its page list. It is copied into the row because a re-run overwrites the analysis and a delete removes it.
+- `org_id`, `note_set_id`, `created_at`.
+
+A row says what was done, never who did it: no email, no user id and no hash of one, in any column (the owner's decision for the data processing agreement, 2026-11-12). The before and after values and the OCR text are kept.
+
+A server action calls `observe` before it changes anything and `recordManualAction` once the change is in. A refused or failed action writes nothing. Neither call throws: a log failure is a warning (area `manual-actions`) and never costs the member their edit. At most 50 pages are copied in full per row; `file_ids` always lists them all. For a move or a merge `note_set_id` is the set the pages left; for pages placed from the unsorted area it is the set they went to.
+
+The table is append-only and has no foreign keys, like `voice_name_corrections`, so a row outlives its set and pages. `voice_name_corrections` stays as it is: voice renames, merges and "Ny stemme" write to both. Feedback (UC-9) is logged as sent, without its text.
+
+`src/test/manual-action-coverage.test.ts` fails when a server action in the action files records nothing and is not listed there with a reason, so a new action cannot be left out by mistake.
+
+**Analysis (planned, not built).** A script groups the rows into patterns ("the machine said X, the member changed it to Y") and counts, per pattern, how often it was seen, in how many sets, how often the same machine answer was left alone, and how often the action was undone later. A pattern is put forward as "can be automated" only when it was seen at least 5 times, in at least 3 note sets, in at least 90% of the cases where the same situation came up, and never undone. The log holds no member identity, so "by at least 2 people" cannot be counted and is not part of the bar. Patterns below that bar are listed as "watching". Every fix is still a normal code change, proven with a replay on the real cases.
+
+### Migration strategy
+
+Drizzle Kit generates SQL migration files for reference, but they are **not** executed at runtime. Instead, `apps/web/src/instrumentation.ts` runs idempotent `IF NOT EXISTS` SQL on every app startup. This is the **only** migration mechanism that runs automatically. Every schema change must have a corresponding idempotent block in `instrumentation.ts`.
+
+### Key design decisions
+
+- **nanoid primary keys** — not auto-increment. Generated at insert time, safe for distributed/concurrent creation.
+- **JSON columns** for flexible structured data: `cleanAnalysis`, `metadata`, `expectedInstruments`, `assignedInstrument`, stage run `result`.
+- **Enum columns** for status fields — enforced at the database level via `pgEnum`.
+- **Self-referential duplicate tracking** — `files.duplicateOfId` points to the canonical file. Soft-delete via `ignoredAt` timestamp.
+- **Manual override preservation** — `pageCategorySource` and `assignedInstrumentSource` columns distinguish `auto` from `manual` assignments. The analyze stage skips files with `manual` source.
+- **A manual category can rule out a voice**: when a person set a page's category to something other than `instrument`, analysis stores no voice on it, and `voiceUnassignedAt` says when a person took a page off its voice (see *Dedupe* and *Expected instruments*).

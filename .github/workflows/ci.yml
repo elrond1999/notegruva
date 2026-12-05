@@ -1,0 +1,206 @@
+# Run the fast tests on pull requests, but only for the code a PR touches.
+#
+# The tests are in two groups, told apart by the file name:
+#   fast:  every test file without `.pixel.` in its name. About 1,900 tests,
+#          under a minute for the whole repo. This workflow runs them.
+#   pixel: files named `*.pixel.test.ts` (or `*.pixel.db.test.ts`). They run
+#          real OCR on page images, need tesseract, poppler and the PaddleOCR
+#          models, and take minutes. `ci-pixel.yml` runs them, and only when
+#          a file they depend on changes.
+#
+# Three layers keep unrelated PRs cheap here:
+#   1. `paths` below skips the whole workflow when nothing testable changed
+#      (docs, Markdown, the marketing site, the email Worker, repo tooling).
+#      The marketing site and the Worker have their own workflows.
+#   2. `turbo run test --affected` runs tests only for the packages the PR
+#      changed plus the packages that depend on them (a parser change tests
+#      parser, core, cli and web; a web change tests only web).
+#   3. Inside the web app, the view/logic rule: a `.tsx` or `.css` file is
+#      view code, a `.ts` file is logic. No web test can reach a view file
+#      (`apps/web/src/test/view-imports.test.ts` enforces it), so a PR that
+#      changes only view files skips the web tests. It still gets the type
+#      check and the two structure tests in `apps/web/src/test/`.
+#
+# One job, no shards and no planning job: GitHub bills every job rounded up
+# to a whole minute, and the fast tests fit in one short job.
+#
+# A fast test must not use the OCR tools. The job puts failing stand-ins for
+# them on PATH and fails when one was called or the PaddleOCR models were
+# downloaded, so a slow test cannot slip in under a fast name.
+#
+# The pnpm store cache this job reads is saved on main by `ci-pixel.yml`
+# (GitHub lets a PR read caches saved on main, but not by another PR).
+#
+# None of the checks are required on main (the repo plan has no branch
+# protection), so a skipped run never blocks a merge.
+name: CI
+
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "turbo.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/ci.yml"
+      - "!apps/marketing/**"
+      - "!apps/email-worker/**"
+      - "!**/*.md"
+
+# One run per branch; a newer push cancels the in-flight run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    # Pinned to the same release as `ci-pixel.yml` and the prod image.
+    runs-on: ubuntu-24.04
+    env:
+      # `turbo --affected` diffs against this ref. The PR's merge commit is HEAD.
+      TURBO_SCM_BASE: origin/${{ github.base_ref }}
+      # Written by the OCR stand-ins, see "Block the OCR tools".
+      OCR_USED_LOG: /tmp/ocr-tool-used.log
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so turbo can find the merge base with the PR's base branch.
+          fetch-depth: 0
+
+      # action-setup reads the pnpm version from package.json#packageManager.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Decide which test tasks to run. A change to this workflow runs every
+      # test, since turbo does not see it as a change to any package.
+      #
+      # `web` is true when the web app is in the set. `web_view_only` is true
+      # when nothing that a web test can reach changed: every changed file
+      # that feeds the web app (its own files, `packages/`, root files, this
+      # workflow) is a view file. Then the web tests are left out.
+      - name: Pick affected packages
+        id: affected
+        env:
+          # The view files of the web app, see the header (layer 3).
+          WEB_VIEW_FILES: '^apps/web/(src/.*\.(tsx|css)|public/.*|\.storybook/.*)$'
+        run: |
+          changed=$(git diff --name-only "$TURBO_SCM_BASE"...HEAD)
+          if echo "$changed" | grep -qx '.github/workflows/ci.yml'; then
+            filter=""
+          else
+            filter="--affected"
+          fi
+          list_packages() {
+            # shellcheck disable=SC2086 # $filter is several flags, split on purpose
+            pnpm exec turbo run test $filter --dry=json \
+              | jq -r '[.tasks[] | select(.task == "test" and .command != "<NONEXISTENT>") | .package] | join(" ")'
+          }
+          packages=$(list_packages)
+
+          web=false
+          web_view_only=false
+          case " $packages " in *" @notegruva/web "*) web=true ;; esac
+          web_logic=$(echo "$changed" \
+            | grep -vE '\.md$' \
+            | grep -E '^(apps/web/|packages/|[^/]+$|\.github/workflows/ci\.yml$)' \
+            | grep -vE "$WEB_VIEW_FILES" || true)
+          if [ "$web" = true ] && [ -z "$web_logic" ]; then
+            web_view_only=true
+            filter="$filter --filter=!@notegruva/web"
+            packages=$(list_packages)
+            echo "Only view files changed in the web app, its tests are skipped"
+          fi
+
+          echo "Packages to test: ${packages:-none}"
+          {
+            echo "filter=$filter"
+            echo "packages=$packages"
+            echo "web=$web"
+            echo "web_view_only=$web_view_only"
+          } >> "$GITHUB_OUTPUT"
+
+      # The web app's `*.db.test.ts` files start a throwaway Postgres cluster
+      # with `initdb` and `pg_ctl` (apps/web/src/test/pg-cluster.ts). The
+      # runner image has Postgres, but not on PATH, so until 2026-11-10 every
+      # database test skipped itself here. REQUIRE_TEST_DB makes the test
+      # setup fail instead of skipping, so that cannot come back unseen.
+      # turbo hands a task only the variables it knows, so the name is in
+      # `passThroughEnv` of the `test` task in turbo.json.
+      - name: Put Postgres on PATH
+        if: contains(steps.affected.outputs.packages, '@notegruva/web')
+        run: |
+          bin=""
+          for dir in /usr/lib/postgresql/*/bin; do
+            if [ -x "$dir/initdb" ]; then bin=$dir; fi
+          done
+          if [ -z "$bin" ]; then
+            echo "::error::No Postgres binaries on the runner image, the web database tests cannot run"
+            exit 1
+          fi
+          "$bin/postgres" --version
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "REQUIRE_TEST_DB=1" >> "$GITHUB_ENV"
+
+      # Stand-ins for the native OCR tools, first on PATH. Each one notes that
+      # it was called and fails. The log path is fixed because turbo does not
+      # hand a task the variables it does not know (PATH always passes).
+      - name: Block the OCR tools
+        if: steps.affected.outputs.packages != ''
+        run: |
+          stubs="$RUNNER_TEMP/ocr-stubs"
+          mkdir -p "$stubs"
+          for tool in tesseract pdftoppm pdfinfo pdfimages; do
+            printf '#!/bin/sh\necho "%s" >> %s\nexit 1\n' "$tool" "$OCR_USED_LOG" > "$stubs/$tool"
+            chmod +x "$stubs/$tool"
+          done
+          echo "$stubs" >> "$GITHUB_PATH"
+
+      # `turbo run test` builds each package's deps first (test dependsOn ^build),
+      # which also produces the dist/ that vitest resolves workspace imports against.
+      #
+      # The flag after `--` is forwarded to every package's `vitest run`: it
+      # leaves the pixel tests to `ci-pixel.yml`.
+      - name: Test
+        if: steps.affected.outputs.packages != ''
+        run: pnpm exec turbo run test ${{ steps.affected.outputs.filter }} -- --exclude '**/*.pixel.*'
+
+      # See "Block the OCR tools". The PaddleOCR models are downloaded on first
+      # use, so the folder exists only when a test ran PaddleOCR.
+      - name: Check that no fast test used OCR
+        if: ${{ !cancelled() && steps.affected.outputs.packages != '' }}
+        run: |
+          failed=false
+          if [ -e "$OCR_USED_LOG" ]; then
+            echo "::error::A fast test called: $(sort -u "$OCR_USED_LOG" | tr '\n' ' '). Name the test file *.pixel.test.ts so ci-pixel.yml runs it."
+            failed=true
+          fi
+          if [ -e "$HOME/.cache/ppu-paddle-ocr" ]; then
+            echo "::error::A fast test ran PaddleOCR (it downloaded the models). Name the test file *.pixel.test.ts so ci-pixel.yml runs it."
+            failed=true
+          fi
+          [ "$failed" = false ]
+
+      # Every web change gets a type check: vitest does not check types, and
+      # without this a type error first failed in the Fly deploy. A view-only
+      # change also runs the structure tests (`src/test/`: the import rules),
+      # which the skipped web test run would have covered. It runs after the
+      # tests and also when they failed, so one run reports both.
+      - name: Check web
+        if: ${{ !cancelled() && steps.affected.outputs.web == 'true' }}
+        env:
+          TASKS: ${{ steps.affected.outputs.web_view_only == 'true' && 'typecheck test:structure' || 'typecheck' }}
+        run: |
+          # shellcheck disable=SC2086 # $TASKS is one or two task names
+          pnpm exec turbo run $TASKS --filter=@notegruva/web

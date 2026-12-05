@@ -1,0 +1,39 @@
+# Cost watch: every 3 hours, fail when a worker or sync machine has been running
+# too long, or the app has too many machines. Workers and the sync machine stop
+# themselves (Fly's auto-stop does not watch them), so this is the check that
+# still works when the app's own alerts do not (docs/spec.md, *Cost alerts*).
+# A failed scheduled run is the alert: GitHub emails it to whoever last changed
+# the cron below.
+# Requires the FLY_API_TOKEN repo secret (the same Fly deploy token as deploys).
+name: Fly Cost Watch
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: Check running machines
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Both actions pinned to a commit SHA so a compromised upstream can't
+      # exfiltrate FLY_API_TOKEN. checkout SHA = actions/checkout v4 @ 2026-11-09,
+      # flyctl SHA = superfly/flyctl-actions master @ 2026-04-08.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+      # Workers stop themselves by 4.5 h at the latest (4 h cap + up to 30 min
+      # spread); 5 h means that failed.
+      - name: Check for machines running too long
+        run: .github/scripts/fly-long-running.sh notegruva 5
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - name: Check machine count
+        if: always()
+        run: .github/scripts/fly-machine-count.sh notegruva 20
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

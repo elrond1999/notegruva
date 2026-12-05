@@ -1,0 +1,6 @@
+# Astro build output & generated types
+dist/
+.astro/
+
+# Wrangler (Cloudflare Pages) local cache
+.wrangler/

@@ -1,0 +1,259 @@
+# fly.toml app configuration file generated for notegruva on 2026-05-12T07:10:02Z
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
+# Two process groups, one app (docs/flyio-ingestion-autoscale-plan.md, step 4):
+#   - `web`    — small VM. UI, reads, uploads, image serving, status polling, and
+#                the server-side KICK (the upload route calls kickProcessing). Runs
+#                NO OCR. Scale-to-zero; the upload request wakes it.
+#   - `worker` — powerful burst VM. Runs only the drain (`/api/ingest/claim`).
+#                Reached via an internal flycast-only service; the claim burst the
+#                kick fires autostarts workers and the low soft_limit spreads it.
+#                Scale-to-zero, but the worker stops itself once the queue has
+#                been empty a while (lib/worker-loop.ts), like `sync`; Fly's
+#                autostop cut busy workers off mid-drain.
+#   - `sync`   — one small VM (dedicated CPU, see its [[vm]] below). Runs only the Styreportalen sync queue (a headless
+#                Chromium per upload), so a long upload never slows the pages on
+#                `web`. Woken over flycast by a kick from `web`; stops itself
+#                when the queue is empty (lib/external/sync-queue.ts).
+# All run the same image/command — the role is decided by which service routes
+# the request. Provision the pools once with:
+#   fly scale count 8 --process-group worker     (web stays at its own 1–2)
+#   fly scale count 1 --process-group sync       (exactly one: it stops itself)
+
+app = 'notegruva'
+primary_region = 'arn'
+
+# How long Fly waits after the stop signal (deploy, auto-stop, scale-down)
+# before it kills the process. Fly's default is 5 s, shorter than one page
+# (~17-41 s), so every deploy cut running pages off. server.ts gives running
+# work 45 s to finish or hand itself back to the queue and exits by 55 s
+# (docs/spec.md, *Deploys and shutdown*). An idle machine still exits at once.
+kill_timeout = 60
+
+[build]
+  dockerfile = 'Dockerfile'
+
+  [build.args]
+    # WorkOS redirect URI (M10) — baked at build time (NEXT_PUBLIC_*, non-secret).
+    # The secret WORKOS_* values are set at runtime via `fly secrets set`.
+    NEXT_PUBLIC_WORKOS_REDIRECT_URI = 'https://app.notegruva.no/callback'
+
+[processes]
+  # Same command for both — role is decided by routing, not by the process.
+  web    = 'pnpm --filter @notegruva/web exec tsx server.ts'
+  worker = 'pnpm --filter @notegruva/web exec tsx server.ts'
+  sync   = 'pnpm --filter @notegruva/web exec tsx server.ts'
+
+[env]
+  BLOB_PATH_PREFIX = 'production'
+  DEFAULT_STORAGE_MODE = 'remote'
+  NODE_ENV = 'production'
+  PORT = '8080'
+  S3_BUCKET = 'notegruva'
+  S3_REGION = 'eu-west-1'
+  # OCR throughput. Post-deploy verification CONFIRMED the oversubscription warning
+  # (observed live 2026-06-05, set 64WdxAlC…): each page-pipeline spawns several
+  # multi-threaded OCR subprocesses — orient alone fires 2 paddle + 2 tesseract
+  # concurrently (orient/index.ts), and each subprocess defaults to grabbing ALL
+  # cores. The worker drain runs OCR_CONCURRENCY pages at once (it's the batchSize
+  # in lib/ingest-queue.ts — INGEST_CONCURRENCY is NOT used on the prod worker
+  # path, only the dev in-process kick). So OCR_CONCURRENCY=2 meant ~4 tesseract +
+  # 4 paddle, all multi-threaded, on 4 vCPUs → load avg 33, CPU thrash, zero pages
+  # completing. Parallelism here comes from the 8-worker FLEET (per-page fan-out),
+  # NOT from stacking page-pipelines inside one worker.
+  #   OCR_CONCURRENCY=1 → one page at a time per worker; orient's burst is then
+  #   2 paddle + 2 tesseract = 4 subprocesses, which maps ~1:1 onto 4 cores once
+  #   threads are capped below. Throughput = 8 workers × 1 page concurrent.
+  OCR_CONCURRENCY = '1'
+  # Cap each paddle/onnxruntime subprocess to 2 threads so orient's concurrent
+  # paddle pair doesn't fan out to all 4 cores. Tesseract no longer reads this:
+  # its spawn site (packages/ocr/src/tesseract.ts) hard-sets OMP_THREAD_LIMIT=1
+  # because the OpenMP tesseract build spin-waits catastrophically when orient's
+  # two concurrent calls contend on this 4-vCPU worker (pair >120 s vs ~1.3 s
+  # single-threaded).
+  OMP_NUM_THREADS = '2'
+  # glibc gives threads their own malloc arenas, and the native memory sharp,
+  # ONNX Runtime and the canvas free is scattered over them and not handed back,
+  # so a worker's RSS crept up page after page. Two arenas keep it flat (about
+  # 0.95 GB between pages after six pages, instead of 1.4 GB and rising) at the
+  # same speed. Measured 2026-11-09: diagnose skill, "Per-page memory peak".
+  MALLOC_ARENA_MAX = '2'
+  # Unused on the prod worker (which fans out, never local-drains) — kept only for
+  # the dev in-process kick path. See OCR_CONCURRENCY above for the worker knob.
+  INGEST_CONCURRENCY = '1'
+
+  # --- Pull-queue fan-out (Phase 2) ---
+  # Presence of CLAIM_FANOUT_URL is the dev/prod switch (lib/ingest-fanout.ts):
+  # set here so the kick fans out at the worker group's flycast service rather
+  # than draining in-process. Flycast port 8080 routes to the worker `[[services]]`
+  # below. (R2: verify the burst actually reaches `worker`, not `web`, and spreads
+  # across the pool; tune soft_limit/hard_limit if it piles onto one worker.)
+  CLAIM_FANOUT_URL = 'http://notegruva.flycast:8080'
+  # The sync machine's flycast service (below). Its presence switches the
+  # Styreportalen sync queue from draining in-process (dev) to forwarding the
+  # kick, which wakes the `sync` machine (lib/external/sync-queue.ts).
+  SYNC_URL = 'http://notegruva.flycast:8081'
+  # How many concurrent claim requests the kick fires = how many workers wake.
+  # Keep MAX_FLEET == the provisioned worker count (firing more just queues).
+  MAX_FLEET = '8'
+  PAGES_PER_MACHINE = '10'
+  # Stale-claim sweep: a file may sit `processing` this long before a sibling
+  # reclaims it. Must exceed worst-case single-file extract but stay small so a
+  # reaped/crashed worker's straggler page is reclaimed fast. Measured per-file
+  # extract p95 ~17s, max ~41s, so 90s is ample headroom. At 300s a single page
+  # whose worker was scaled down mid-claim stalled a 74-page set for ~5 min —
+  # half its wall-clock (docs/plans/flyio-performance-tuning.md, finding 1).
+  CLAIM_VISIBILITY_TIMEOUT = '90'
+  # Per-machine DB connection cap. Connection budget ≈
+  #   MAX_FLEET × DB_POOL_MAX (workers) + web_count × DB_POOL_MAX (web)
+  #   = 8 × 10 + ~2 × 10 = ~100, comfortably under the pooled (-pooler) endpoint.
+  # DATABASE_URL MUST point at the PgBouncer pooler (Neon `-pooler` host,
+  # PlanetScale port 6432) so total
+  # connections across the fleet stay bounded (step 7). See db/index.ts.
+  DB_POOL_MAX = '10'
+  # Stamped on every Sentry event so production can be told apart from any
+  # other environment reporting into the same project (docs/spec.md —
+  # *Operational alerting*). The DSN itself is a secret set out of band:
+  #   fly secrets set SENTRY_DSN=...
+  # and it is deliberately left out of scripts/env-pull.sh's KEYS list, so it
+  # never lands in a developer's .env.local — a dev machine must not report
+  # into production alerting. Absent = failures are logged, not reported.
+  SENTRY_ENVIRONMENT = 'production'
+
+# Public service → `web` group. Scale-to-zero; the upload request wakes it.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['web']
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '10s'
+    grace_period = '1m0s'
+    method = 'GET'
+    # /api/health, not /, so the check stays a 200 once the WorkOS auth gate
+    # (M10) redirects anonymous page requests to sign-in. It's the dedicated
+    # liveness probe and is allowlisted in the proxy.
+    path = '/api/health'
+
+# Internal (flycast-only) claim service → `worker` group. The claim burst the
+# kick fires autostarts workers; the low soft_limit also spreads it across them.
+# No public handlers — claim is never a public route (a small security win too).
+# Autostop is disabled: Fly stops a machine with no open request, and the
+# kick's claim request gives up after 5 min while the drain runs on, so Fly
+# stopped busy workers mid-drain (seen 2026-11-09, with workers restarted after
+# an OOM sitting idle until stopped). Each worker drains whatever is queued,
+# from boot on, and stops itself once the queue has been empty for
+# WORKER_IDLE_EXIT_MS (lib/worker-loop.ts); the restart policy below leaves
+# that clean exit stopped and restarts a crash.
+[[services]]
+  internal_port = 8080
+  processes = ['worker']
+  auto_start_machines = true
+  auto_stop_machines = 'off'
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 8080          # flycast only — no `handlers`, so not publicly reachable
+
+  [services.concurrency]
+    type = 'requests'
+    # One claim request per worker at a time. Each claim runs a full drainQueue
+    # of OCR_CONCURRENCY workers (4), which already saturates the 4 vCPUs — so a
+    # 2nd concurrent claim would mean 8 OCR procs, a 3rd 12, etc., thrashing the
+    # CPU until S3 reads / OCR blow past their 30s timeouts (observed: pages
+    # failing under repeated re-kicks). hard_limit=1 keeps it to one drain per
+    # machine; soft_limit=1 still spreads the burst (the 2nd concurrent claim
+    # autostarts another machine). Excess re-kick claims are refused and
+    # harmlessly swallowed — the running drains own the shared queue till dry.
+    # The proxy only sees open requests. A worker that is already draining
+    # answers a claim `queued` without a second drain, and when it answered at
+    # once its slot never looked taken: a whole burst landed on one worker and
+    # no other machine started (2026-11-11: 114 printer pages on 1 of 8
+    # workers). So the claim route holds such a claim open for CLAIM_HOLD_MS
+    # (default 20 s, 0 disables) while pages of its set wait, and the next
+    # claim starts a stopped machine (lib/claim-hold.ts). With hard_limit = 1
+    # a worker holds at most one claim.
+    # 2026-11-16: the hold did not help. This service has no `handlers`, so it is
+    # raw TCP and the proxy counts connections, not requests, and it starts a
+    # machine only when every running one is above soft_limit. The kick now
+    # starts workers through the Machines API (lib/fleet-scale.ts,
+    # MACHINES_API_TOKEN secret); the claim burst is the fallback.
+    # This limit alone is not enough: the kick's fetch gives up after 5 min while
+    # the drain runs on, which frees the slot. The claim route itself allows one
+    # drain per process (lib/drain-runner.ts).
+    soft_limit = 1
+    hard_limit = 1
+
+  [[services.tcp_checks]]
+    interval = '30s'
+    timeout = '10s'
+    grace_period = '1m0s'
+
+# Internal (flycast-only) kick service → `sync` group. A kick from `web` reaching
+# it is what starts the sync machine. Autostop is disabled: a sync can run for an
+# hour with no request open, so the process stops itself once the queue has been
+# empty a while (sync-queue.ts, idleExitMs), and the restart policy below
+# leaves that clean exit stopped.
+[[services]]
+  internal_port = 8080
+  processes = ['sync']
+  auto_start_machines = true
+  auto_stop_machines = 'off'
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 8081          # flycast only — no `handlers`, so not publicly reachable
+
+  [services.concurrency]
+    # A kick answers at once, and a kick while the queue runs is a no-op, so
+    # there is no reason to refuse any.
+    type = 'requests'
+    soft_limit = 20
+    hard_limit = 25
+
+  [[services.tcp_checks]]
+    interval = '30s'
+    timeout = '10s'
+    grace_period = '1m0s'
+
+# The sync machine exits 0 when it is done; only a crash restarts it.
+[[restart]]
+  policy = 'on-failure'
+  retries = 10
+  processes = ['sync']
+
+# Same for workers: exit 0 when the queue is empty, and a crash (an OOM kill)
+# restarts the process, which takes queued pages again at boot.
+[[restart]]
+  policy = 'on-failure'
+  retries = 10
+  processes = ['worker']
+
+# Cheap web tier. 2gb (the shared-cpu-1x max): even thin, the Next.js boot loads
+# the full native module graph (sharp, onnxruntime, pdfjs) transitively via the
+# kick -> drain imports, ~768MB at idle — which OOM-killed the 1gb VM (exit 137).
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '2gb'
+  processes = ['web']
+
+# Powerful burst tier.
+[[vm]]
+  size = 'performance-4x'
+  processes = ['worker']
+
+# Sync tier: Next plus one headless Chromium and the PDF it uploads. One
+# dedicated vCPU, not shared ones: Fly throttles a shared vCPU to 1/16 once
+# its burst balance is spent, and Chromium spends it in about 2 minutes. On
+# 2026-11-11 a 23-file sync ran throttled for 11 of its 13 minutes and the
+# last page load took over 78 s, which failed the sync at the Komplett step.
+# Raise memory to 4gb if `machine.life`/OOM shows it is tight.
+[[vm]]
+  size = 'performance-1x'
+  memory = '2gb'
+  processes = ['sync']

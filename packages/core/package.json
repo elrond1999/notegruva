@@ -1,0 +1,132 @@
+{
+  "name": "@notegruva/core",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./ai-policy": {
+      "import": {
+        "types": "./dist/ai-policy.d.ts",
+        "default": "./dist/ai-policy.js"
+      }
+    },
+    "./clean": {
+      "import": {
+        "types": "./dist/clean/index.d.ts",
+        "default": "./dist/clean/index.js"
+      }
+    },
+    "./preview": {
+      "import": {
+        "types": "./dist/preview/index.d.ts",
+        "default": "./dist/preview/index.js"
+      }
+    },
+    "./orient": {
+      "import": {
+        "types": "./dist/orient/index.d.ts",
+        "default": "./dist/orient/index.js"
+      }
+    },
+    "./pipeline": {
+      "import": {
+        "types": "./dist/pipeline/index.d.ts",
+        "default": "./dist/pipeline/index.js"
+      }
+    },
+    "./pipeline/stages/extract-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/extract-stage.d.ts",
+        "default": "./dist/pipeline/stages/extract-stage.js"
+      }
+    },
+    "./pipeline/stages/dedupe-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/dedupe-stage.d.ts",
+        "default": "./dist/pipeline/stages/dedupe-stage.js"
+      }
+    },
+    "./pipeline/stages/merge-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/merge-stage.d.ts",
+        "default": "./dist/pipeline/stages/merge-stage.js"
+      }
+    },
+    "./pipeline/stages/parse-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/parse-stage.d.ts",
+        "default": "./dist/pipeline/stages/parse-stage.js"
+      }
+    },
+    "./pipeline/stages/validate-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/validate-stage.d.ts",
+        "default": "./dist/pipeline/stages/validate-stage.js"
+      }
+    },
+    "./pipeline/stages/analyze-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/analyze-stage.d.ts",
+        "default": "./dist/pipeline/stages/analyze-stage.js"
+      }
+    },
+    "./text/similarity": {
+      "import": {
+        "types": "./dist/text/similarity.d.ts",
+        "default": "./dist/text/similarity.js"
+      }
+    },
+    "./pipeline/stages/voice-dedupe-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/voice-dedupe-stage.d.ts",
+        "default": "./dist/pipeline/stages/voice-dedupe-stage.js"
+      }
+    },
+    "./pipeline/stages/piece-cluster-stage": {
+      "import": {
+        "types": "./dist/pipeline/stages/piece-cluster-stage.d.ts",
+        "default": "./dist/pipeline/stages/piece-cluster-stage.js"
+      }
+    },
+    "./split": {
+      "import": {
+        "types": "./dist/split/index.d.ts",
+        "default": "./dist/split/index.js"
+      }
+    },
+    "./mask": {
+      "import": {
+        "types": "./dist/mask/index.d.ts",
+        "default": "./dist/mask/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run",
+    "test:pixel": "vitest run .pixel."
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^4.0.18"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.79.0",
+    "@notegruva/image": "workspace:*",
+    "@notegruva/ocr": "workspace:*",
+    "@notegruva/parser": "workspace:*",
+    "@notegruva/telemetry": "workspace:*",
+    "@notegruva/vlm": "workspace:*",
+    "sharp": "^0.34.5"
+  }
+}

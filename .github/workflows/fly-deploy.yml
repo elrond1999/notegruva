@@ -1,0 +1,100 @@
+# Auto-deploy to Fly.io on every push to main (i.e. on merge) that changes
+# something the image is built from.
+# Requires the FLY_API_TOKEN repo secret (a Fly deploy token).
+#
+# `paths-ignore` skips a merge where every changed file is one of these: files
+# `.dockerignore` keeps out of the image (docs, `.claude`, Markdown), apps
+# with their own deploy (marketing, email Worker, SFTP gateway), and the other
+# workflows. A deploy takes about 3 billed minutes and restarts the workers.
+# workflow_dispatch allows a manual deploy.
+name: Fly Deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - ".claude/**"
+      - "apps/marketing/**"
+      - "apps/email-worker/**"
+      - "apps/sftp-gateway/**"
+      - ".github/workflows/**"
+      - "!.github/workflows/fly-deploy.yml"
+  workflow_dispatch:
+
+# One deploy at a time. Never cancel a running deploy: one stopped halfway
+# leaves the replacement machines it launched next to the old ones, and on
+# 2026-10-30 that piled up to the org's machine limit. A newer push waits.
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned to a commit SHA (not @master) so a compromised upstream can't
+      # exfiltrate FLY_API_TOKEN. SHA = superfly/flyctl-actions master @ 2026-04-08.
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+      # About 11 machines is normal; a healthy rollout can briefly add a few.
+      - name: Check machine count before deploy
+        run: .github/scripts/fly-machine-count.sh notegruva 20
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # NEXT_SERVER_ACTIONS_ENCRYPTION_KEY (a repo secret, `openssl rand -base64 32`)
+      # keeps Server Action IDs the same across deploys, so tabs opened before
+      # this deploy keep working (see the Dockerfile's build step). Never rotate
+      # it casually: a new key renames every action once. Without it the
+      # deploy still runs, with the old behaviour.
+      - name: Deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          ACTIONS_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+        run: |
+          args=()
+          if [ -n "$ACTIONS_KEY" ]; then
+            args+=(--build-secret "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$ACTIONS_KEY")
+          else
+            echo "::warning::NEXT_SERVER_ACTIONS_ENCRYPTION_KEY secret not set; open tabs break on this deploy"
+          fi
+          # One machine at a time (flyctl's default is 8). When Fly fails to
+          # replace one machine, flyctl cancels the updates in flight and
+          # retries, and the replacements those had made stay: two deploys on
+          # 2026-11-24 took the app from 11 machines to 25, both with exit 0.
+          flyctl deploy --remote-only --max-concurrent 1 "${args[@]}"
+      # Prove the new release can reach the database: `select 1` through the
+      # app's own pool (/api/health/db). Fails the run, and so alerts by
+      # email, when it can't. The retries cover a web machine that is still
+      # starting.
+      - name: Check the database from the app
+        run: |
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 10 --max-time 30 \
+            https://app.notegruva.no/api/health/db
+          echo
+      # Also after a failed deploy, so leftovers show up on this run.
+      - name: Check machine count after deploy
+        if: always()
+        run: .github/scripts/fly-machine-count.sh notegruva 20
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # The old machines handed their unfinished pages back to the queue on
+      # the stop signal (docs/spec.md, *Deploys and shutdown*). Start them
+      # again now, instead of waiting for the SFTP gateway's minute sweep.
+      # Needs the app's SFTP_INGEST_TOKEN as a repo secret; skipped without it.
+      - name: Resume unfinished work
+        env:
+          SWEEP_TOKEN: ${{ secrets.SFTP_INGEST_TOKEN }}
+        run: |
+          if [ -z "$SWEEP_TOKEN" ]; then
+            echo "::warning::SFTP_INGEST_TOKEN secret not set; the gateway's minute sweep resumes the work instead"
+            exit 0
+          fi
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 10 --max-time 60 \
+            -X POST https://app.notegruva.no/api/ingest/sweep \
+            -H "Authorization: Bearer $SWEEP_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"idleSeconds":0}'

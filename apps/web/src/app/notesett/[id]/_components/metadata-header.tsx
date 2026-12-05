@@ -1,0 +1,248 @@
+'use client';
+
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Flex, Text } from '@radix-ui/themes';
+import { updateNoteSetMetadata, type NoteSetMetadataUpdate } from '../actions';
+
+const METADATA_LABELS: Record<string, string> = {
+  year: 'År',
+  publisher: 'Forlag',
+  copyright: 'Opphavsrett',
+  tempo: 'Tempo',
+  genre: 'Sjanger',
+  difficulty: 'Vanskelighetsgrad',
+  catalog_number: 'Katalognummer',
+  duration: 'Varighet',
+  notes: 'Notater',
+};
+
+type CreditField = 'composer' | 'lyricist' | 'arranger' | 'recordingArtist';
+
+const CREDIT_LABELS: Record<CreditField, string> = {
+  composer: 'Komponist',
+  lyricist: 'Tekstforfatter',
+  arranger: 'Arrangør',
+  recordingArtist: 'Originalartist',
+};
+
+const CREDIT_ORDER: CreditField[] = ['composer', 'lyricist', 'arranger', 'recordingArtist'];
+
+function arrayToString(value: string[] | null): string {
+  return value?.join(', ') ?? '';
+}
+
+function stringToArray(value: string): string[] {
+  return value
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+interface MetadataHeaderProps {
+  noteSetId: string;
+  initialTitle: string | null;
+  initialComposer: string[] | null;
+  initialLyricist: string[] | null;
+  initialArranger: string[] | null;
+  initialRecordingArtist: string[] | null;
+  initialMetadata: Record<string, string> | null;
+}
+
+/**
+ * Editable hero metadata block: large title on top, compact label+input grid
+ * for credits, then read-only chips for the long-tail publisher metadata.
+ * Auto-saves with a 500ms debounce. The "what the user just typed" state
+ * wins over an incoming server-fetched value until they stop typing.
+ */
+export function MetadataHeader({
+  noteSetId,
+  initialTitle,
+  initialComposer,
+  initialLyricist,
+  initialArranger,
+  initialRecordingArtist,
+  initialMetadata,
+}: MetadataHeaderProps) {
+  const [title, setTitle] = useState(initialTitle ?? '');
+  const [credits, setCredits] = useState<Record<CreditField, string>>({
+    composer: arrayToString(initialComposer),
+    lyricist: arrayToString(initialLyricist),
+    arranger: arrayToString(initialArranger),
+    recordingArtist: arrayToString(initialRecordingArtist),
+  });
+  const [userEdited, setUserEdited] = useState<Record<string, boolean>>({});
+  // On a phone, empty credit fields fold into one "+ Legg til" line until
+  // tapped (globals.css, .credit-empty).
+  const [showEmpty, setShowEmpty] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+
+  // Grow the title field to fit its text, again when the width changes.
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (el.parentElement) observer.observe(el.parentElement);
+    return () => observer.disconnect();
+  }, [title]);
+
+  const initialByField: Record<CreditField, string[] | null> = {
+    composer: initialComposer,
+    lyricist: initialLyricist,
+    arranger: initialArranger,
+    recordingArtist: initialRecordingArtist,
+  };
+
+  useEffect(() => {
+    if (!userEdited.title && initialTitle != null) {
+      setTitle(initialTitle);
+    }
+  }, [initialTitle, userEdited.title]);
+
+  useEffect(() => {
+    setCredits((prev) => {
+      const next = { ...prev };
+      for (const field of CREDIT_ORDER) {
+        if (!userEdited[field] && initialByField[field] != null) {
+          next[field] = arrayToString(initialByField[field]);
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    initialComposer,
+    initialLyricist,
+    initialArranger,
+    initialRecordingArtist,
+    userEdited,
+  ]);
+
+  const save = useCallback(
+    (data: NoteSetMetadataUpdate) => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        updateNoteSetMetadata(noteSetId, data);
+      }, 500);
+    },
+    [noteSetId]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
+
+  // A field the user is typing in never folds away, even when cleared.
+  const isEmpty = (field: CreditField) => !credits[field] && !userEdited[field];
+  const emptyFields = CREDIT_ORDER.filter(isEmpty);
+
+  const metadataEntries = initialMetadata
+    ? Object.entries(initialMetadata).filter(([, v]) => v)
+    : [];
+
+  return (
+    <Flex direction="column" gap="3" className="set-hero-meta" style={{ flex: 1, minWidth: 0 }}>
+      <Flex asChild direction="column" gap="1" className="set-hero-title">
+        <label>
+          <span className="editorial-eyebrow set-hero-title-eyebrow">Tittel</span>
+          {/* A textarea that grows with the text, so a long title wraps
+              instead of running out of a narrow screen. Enter does not add
+              a line: a title is one line. */}
+          <textarea
+            ref={titleRef}
+            rows={1}
+            value={title}
+            placeholder="Uten tittel"
+            onChange={(e) => {
+              const value = e.target.value.replace(/\s*\n\s*/g, ' ');
+              setTitle(value);
+              setUserEdited((prev) => ({ ...prev, title: true }));
+              save({ title: value });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            className="editorial-input editorial-title-input"
+            style={{ resize: 'none', overflow: 'hidden', display: 'block' }}
+          />
+        </label>
+      </Flex>
+
+      <div
+        className="set-hero-credits"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(120px, max-content) minmax(0, 1fr)',
+          rowGap: 'var(--space-1)',
+          columnGap: 'var(--space-3)',
+          alignItems: 'baseline',
+        }}
+      >
+        {CREDIT_ORDER.map((field) => {
+          const folded = !showEmpty && isEmpty(field);
+          return (
+          <Fragment key={field}>
+            <span
+              className={folded ? 'editorial-eyebrow credit-empty' : 'editorial-eyebrow'}
+              style={{ fontSize: 10, letterSpacing: '0.18em' }}
+            >
+              {CREDIT_LABELS[field]}
+            </span>
+            <input
+              type="text"
+              value={credits[field]}
+              placeholder={`Legg til ${CREDIT_LABELS[field].toLowerCase()}…`}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setCredits((prev) => ({ ...prev, [field]: raw }));
+                setUserEdited((prev) => ({ ...prev, [field]: true }));
+                save({ [field]: stringToArray(raw) });
+              }}
+              className={folded ? 'editorial-input credit-empty' : 'editorial-input'}
+              style={{
+                fontSize: 'var(--font-size-2)',
+                padding: 'var(--space-1) 0',
+              }}
+            />
+          </Fragment>
+          );
+        })}
+        {!showEmpty && emptyFields.length > 0 && (
+          <button
+            type="button"
+            className="credit-add"
+            onClick={() => setShowEmpty(true)}
+          >
+            + Legg til {emptyFields.map((f) => CREDIT_LABELS[f].toLowerCase()).join(', ')}
+          </button>
+        )}
+      </div>
+
+      {metadataEntries.length > 0 && (
+        <Flex gap="4" wrap="wrap" mt="1" className="set-hero-extra">
+          {metadataEntries.map(([key, value]) => (
+            <Flex key={key} direction="column" gap="0">
+              <span
+                className="editorial-eyebrow"
+                style={{ fontSize: 10, letterSpacing: '0.18em' }}
+              >
+                {METADATA_LABELS[key] ?? key}
+              </span>
+              <Text size="1">{value}</Text>
+            </Flex>
+          ))}
+        </Flex>
+      )}
+    </Flex>
+  );
+}

@@ -1,0 +1,1104 @@
+---
+// Public landing — the static marketing surface served VM-less from Cloudflare
+// Pages on the apex notegruva.no. The dynamic app — and the actual sign-in flow
+// — live on app.notegruva.no, so the "Prøv gratis" and "Logg inn" CTAs link
+// there. A new account with no organization gets a free demo (three note sets,
+// see docs/use-cases.md UC-8); full access is by agreement, so "Send e-post"
+// opens a mailto to the contact inbox. Nothing here is auth'd or dynamic.
+//
+// Visible copy is Norwegian (the audience is Norwegian korps, orkestre, kor,
+// musikk-/kulturskoler and kirkemusikk). Discoverability metadata — keywords,
+// descriptions, and JSON-LD structured data — carries both Norwegian and
+// English so English-language search and LLM queries surface the tool too.
+// This page is the source of truth for the product's public value proposition;
+// it tracks docs/use-cases.md (Purpose / Workflow / Use cases).
+//
+// PUBLIC_APP_URL overrides the app origin (Astro inlines PUBLIC_* at build).
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? "https://app.notegruva.no"
+const loginHref = `${appUrl}/login`
+
+const siteUrl = "https://notegruva.no"
+const contactEmail = "hei@notegruva.no"
+const accessHref = `mailto:${contactEmail}?subject=${encodeURIComponent(
+  "Tilgang til Notegruva",
+)}`
+
+// Bilingual keyword spread (NO + EN) for crawlers and LLM retrieval. Mirrors the
+// product's domain language: digitalization & synchronization of sheet music
+// into an ensemble's external archive. The archive is deliberately generic in
+// the positioning — the destination connector is swappable, and Styreportalen
+// is one supported destination, not what the product is. It is still named
+// explicitly in the keywords, in its own section and in the FAQ, because
+// "does X work with Styreportalen?" is a question people put to a search box or
+// an LLM and the page should answer it in those words.
+const keywords = [
+  // Norwegian
+  "digitalisering av noter",
+  "digitalisere noteark",
+  "skanne noter",
+  "notearkiv",
+  "notebibliotek",
+  "OCR for noter",
+  "notegjenkjenning",
+  "synkronisere noter til arkiv",
+  "Styreportalen",
+  "Styreportalen notearkiv",
+  "Styreportalen integrasjon",
+  "laste opp noter til Styreportalen",
+  "Tutti",
+  "Tutti medlemsportal",
+  "noter til Tutti",
+  "korps",
+  "janitsjar",
+  "janitsjarorkester",
+  "brassband",
+  "symfoniorkester",
+  "kor",
+  "musikkskole",
+  "kulturskole",
+  "kirkemusikk",
+  "dirigent",
+  "notebibliotekar",
+  "instrument og stemme",
+  "partitur",
+  // English
+  "sheet music digitization",
+  "sheet music scanning",
+  "OCR sheet music",
+  "music library management",
+  "digital music archive",
+  "ensemble library",
+  "marching band",
+  "concert band",
+  "wind band",
+  "orchestra",
+  "choir",
+  "music school",
+  "instrument part classification",
+  "score management",
+  "music librarian tool",
+]
+
+// One title string for <title>, og:title and twitter:title.
+const pageTitle = "Notegruva — Digitaliser noteark og synkroniser til notearkivet"
+
+const description =
+  "Notegruva digitaliserer papirnoter og laster dem opp i ensemblets " +
+  "notearkiv. Skann eller last opp sidene: systemet retter opp rotasjon og " +
+  "skjevhet, beskjærer, leser av teksten (OCR), klassifiserer hver side etter " +
+  "instrument og stemme, fjerner duplikater og navngir delene — og " +
+  "synkroniserer det ferdige settet til arkivet. Styreportalen (Tutti) er " +
+  "støttet i dag. For korps, orkestre, kor, musikkskoler og kirkemusikk."
+
+const descriptionEn =
+  "Notegruva digitizes paper sheet music and uploads it into your ensemble's " +
+  "music archive. Scan or upload the pages and it straightens, crops, OCRs, " +
+  "classifies every page by instrument and voice, removes duplicates and names " +
+  "the parts, then syncs the finished set to the archive — Styreportalen " +
+  "(Tutti) is supported today. Built for marching bands, concert/wind bands, " +
+  "orchestras, choirs, music schools and church music programs."
+
+// FAQ content drives both the visible <section> and the FAQPage structured data
+// below — single source so the two never drift.
+const faq = [
+  {
+    q: "Hva er Notegruva?",
+    a:
+      "Notegruva digitaliserer papirnoter og laster dem opp i ensemblets " +
+      "notearkiv. Du skanner eller laster opp sidene; systemet ordner resten og " +
+      "synkroniserer det ferdige settet til arkivet dere bruker.",
+  },
+  {
+    q: "Fungerer Notegruva med Styreportalen?",
+    a:
+      "Ja. Styreportalen — Tutti-medlemsportalen — er en støttet destinasjon. " +
+      "Et ferdig sett pushes til Notearkiv-modulen med tittel, komponist, " +
+      "lyriker og arrangør, og én ferdig navngitt fil per instrument og stemme.",
+  },
+  {
+    q: "Kan Notegruva synkronisere til andre arkiv enn Styreportalen?",
+    a:
+      "Ja. Koblingen mot arkivet er et utskiftbart ledd, så den samme " +
+      "arbeidsflyten kan mate et annet notearkiv. Styreportalen er den " +
+      "koblingen som er bygd og i bruk i dag; flere kan komme til.",
+  },
+  {
+    q: "Trenger vi en egen avtale eller API-nøkkel fra Styreportalen?",
+    a:
+      "Nei. Notegruva logger inn med korpsets egen Styreportalen-konto — samme " +
+      "innlogging som du bruker selv, tofaktor inkludert. Innloggingen huskes, " +
+      "så neste sett synkroniseres uten ny pålogging.",
+  },
+  {
+    q: "Hva skjer hvis vi synkroniserer det samme stykket på nytt?",
+    a:
+      "Oppføringen erstattes. Retter du en side eller skanner settet på nytt, " +
+      "byttes den gamle oppføringen i Styreportalen ut mot den nye — samme " +
+      "stykke havner aldri dobbelt i arkivet.",
+  },
+  {
+    q: "Erstatter Notegruva notearkivet vårt?",
+    a:
+      "Nei. Musikerne finner fortsatt notene i arkivet — i Styreportalen og " +
+      "Tutti-appen om det er det dere bruker. Notegruva er verktøyet som fyller " +
+      "arkivet: broen fra papir til arkiv, ikke selve biblioteket eller " +
+      "leseflaten.",
+  },
+  {
+    q: "Hvem er Notegruva for?",
+    a:
+      "Alle ensembler som spiller eller synger etter noter: korps og janitsjar, " +
+      "brassband, symfoni- og kammerorkestre, kor, musikk- og kulturskoler og " +
+      "kirkemusikk. Den daglige brukeren er notebibliotekaren — dirigenten, " +
+      "korpslederen eller den som forvalter arkivet.",
+  },
+  {
+    q: "Hvordan kommer notene inn?",
+    a:
+      "Skann eller fotografer sidene, eller slipp inn en PDF. PDF-er deles " +
+      "automatisk opp i enkeltsider, og et ark som inneholder to stemmer over " +
+      "hverandre deles ved den hvite stripen mellom dem.",
+  },
+  {
+    q: "Hvordan kommer jeg i gang?",
+    a:
+      `Logg inn og start en gratis demo. Demoen har plass til tre notesett, ` +
+      `og du laster opp i nettleseren. Vil du ha full tilgang, også med ` +
+      `opplasting på e-post og fra skriveren, send en e-post til ` +
+      `${contactEmail}. Bruker ensemblet ditt allerede Notegruva? Be ` +
+      `dirigenten om en invitasjon.`,
+  },
+]
+
+const workflow = [
+  {
+    n: "1",
+    title: "Last opp",
+    body:
+      "Skann eller fotografer sidene, eller slipp inn en PDF. Settet ditt er en " +
+      "samling sider som hører sammen — typisk alle stemmene til ett stykke.",
+  },
+  {
+    n: "2",
+    title: "Automatisk prosessering",
+    body:
+      "Systemet retter opp rotasjon og skjevhet, beskjærer til innholdet, " +
+      "kjører OCR og finner instrument og stemme for hver side.",
+  },
+  {
+    n: "3",
+    title: "Gjennomgå og korriger",
+    body:
+      "Se hva som ble funnet, hvilke sider som mangler, og hvilke som er " +
+      "duplikater. Overstyr klassifiseringen der systemet bommet.",
+  },
+  {
+    n: "4",
+    title: "Synkroniser til arkivet",
+    body:
+      "Push det ferdige settet til notearkivet med tittel, kreditering og én " +
+      "fil per instrument og stemme. Der finner musikerne notene sine.",
+  },
+]
+
+const features = [
+  {
+    title: "Orientering og oppretting",
+    body: "Rotasjon (0/90/180/270) og skjevhet rettes opp automatisk.",
+  },
+  {
+    title: "Beskjæring og rensing",
+    body: "Kant, skygge og gjennomslag fra naboside trimmes bort.",
+  },
+  {
+    title: "OCR og tekstgjenkjenning",
+    body: "Tittel, komponist, lyriker og arrangør hentes ut av sidene.",
+  },
+  {
+    title: "Instrument og stemme",
+    body: "Hver instrumentside får navn, toneart og stemmenummer.",
+  },
+  {
+    title: "Side- og duplikathåndtering",
+    body: "Like sider flagges, og du velger hvilken versjon som gjelder.",
+  },
+  {
+    title: "Mangler-varsling",
+    body: "Manglende stemmer og sider varsles ut fra oversikt og markeringer.",
+  },
+]
+
+// What the Styreportalen connector actually does, stated once. The page says it
+// here and nowhere else in this detail; the FAQ answers the questions around it.
+const styreportalen = [
+  "Logger inn med korpsets egen Styreportalen-konto — ingen API-nøkkel eller egen avtale.",
+  "Oppretter oppføringen i Notearkiv med tittel, komponist, lyriker og arrangør.",
+  "Laster opp én fil per instrument og stemme, ferdig navngitt.",
+  "Erstatter oppføringen ved ny synkronisering, så samme stykke aldri havner dobbelt.",
+  "Husker innloggingen, så neste sett går uten ny pålogging.",
+]
+
+const audience = [
+  "Korps og janitsjar",
+  "Brassband",
+  "Symfoni- og kammerorkestre",
+  "Kor",
+  "Musikk- og kulturskoler",
+  "Kirkemusikk",
+]
+
+// JSON-LD @graph: WebSite + Organization + SoftwareApplication + HowTo +
+// FAQPage. Gives crawlers and LLM answer engines an explicit, machine-readable
+// description of what the tool is, who it's for, what it connects to, and how
+// to request access. The HowTo mirrors the visible four-step workflow, and the
+// SoftwareApplication points at Styreportalen via `isRelatedTo` so "works with
+// Styreportalen" is a fact in the graph, not just prose — a compatibility claim,
+// deliberately not a requirement, since the destination connector is swappable.
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${siteUrl}/#website`,
+      url: `${siteUrl}/`,
+      name: "Notegruva",
+      inLanguage: "no",
+      description,
+      publisher: { "@id": `${siteUrl}/#organization` },
+    },
+    {
+      "@type": "Organization",
+      "@id": `${siteUrl}/#organization`,
+      name: "Notegruva",
+      url: `${siteUrl}/`,
+      logo: `${siteUrl}/logo-512.png`,
+      email: contactEmail,
+      description: descriptionEn,
+      contactPoint: {
+        "@type": "ContactPoint",
+        email: contactEmail,
+        contactType: "sales",
+        availableLanguage: ["no", "en"],
+      },
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${siteUrl}/#app`,
+      name: "Notegruva",
+      url: `${siteUrl}/`,
+      applicationCategory: "BusinessApplication",
+      applicationSubCategory: "Sheet music digitization & library management",
+      operatingSystem: "Web",
+      inLanguage: ["no", "en"],
+      description,
+      softwareRequirements:
+        "Konto i ensemblets notearkiv for synkronisering — Styreportalen (Tutti) er støttet i dag",
+      isRelatedTo: {
+        "@type": "SoftwareApplication",
+        name: "Styreportalen",
+        alternateName: "Tutti",
+        url: "https://styreportalen.no/",
+        applicationCategory: "BusinessApplication",
+      },
+      featureList: [
+        "Automatisk oppretting av rotasjon og skjevhet",
+        "Beskjæring og rensing av skannede sider",
+        "OCR av tittel, komponist, lyriker og arrangør",
+        "Klassifisering av sider i omslag, oversikt og instrumentside",
+        "Instrument-, toneart- og stemmegjenkjenning",
+        "Duplikatdeteksjon og mangler-varsling",
+        "Synkronisering til eksternt notearkiv: oppretting av oppføring, metadata og opplasting av én fil per stemme",
+        "Støttet destinasjon i dag: Notearkiv-modulen i Styreportalen (Tutti)",
+        "Utskiftbar arkivkobling — samme arbeidsflyt kan mate et annet notearkiv",
+        "Ny synkronisering erstatter oppføringen i stedet for å duplisere den",
+      ],
+      audience: {
+        "@type": "Audience",
+        audienceType:
+          "Korps, janitsjar, brassband, orkestre, kor, musikkskoler og kirkemusikk",
+      },
+      offers: {
+        "@type": "Offer",
+        availability: "https://schema.org/InStock",
+        price: "0",
+        priceCurrency: "NOK",
+        url: loginHref,
+        description:
+          "Gratis demo med plass til tre notesett. Full tilgang etter avtale på e-post.",
+      },
+      provider: { "@id": `${siteUrl}/#organization` },
+    },
+    {
+      "@type": "HowTo",
+      "@id": `${siteUrl}/#howto`,
+      name: "Slik får du papirnoter inn i ensemblets notearkiv",
+      description,
+      inLanguage: "no",
+      tool: { "@type": "HowToTool", name: "Notegruva" },
+      step: workflow.map((step, i) => ({
+        "@type": "HowToStep",
+        position: i + 1,
+        name: step.title,
+        text: step.body,
+      })),
+    },
+    {
+      "@type": "FAQPage",
+      "@id": `${siteUrl}/#faq`,
+      mainEntity: faq.map((item) => ({
+        "@type": "Question",
+        name: item.q,
+        acceptedAnswer: { "@type": "Answer", text: item.a },
+      })),
+    },
+  ],
+}
+---
+
+<!doctype html>
+<html lang="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="canonical" href={`${siteUrl}/`} />
+
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="keywords" content={keywords.join(", ")} />
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="Notegruva" />
+    <meta name="theme-color" content="#faf9f7" />
+    <meta name="application-name" content="Notegruva" />
+
+    <!-- Open Graph / social + LLM crawlers -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Notegruva" />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={`${siteUrl}/`} />
+    <meta property="og:locale" content="nb_NO" />
+    <meta property="og:locale:alternate" content="en_US" />
+
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={description} />
+
+    <!-- English summary for crawlers/LLMs that read named meta -->
+    <meta name="description:en" content={descriptionEn} />
+
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} is:inline />
+
+    <style is:global>
+      /* ──────────────────────────────────────────────────────────────────────
+         Self-contained styling. The app dresses these tokens up with Radix Themes
+         (sand gray + bronze accent); here the values are resolved to literals so
+         we ship no Radix runtime and make zero external requests. Mirrors the
+         subset in apps/web/src/app/globals.css (.page-shell, .top-bar,
+         .brand-mark*, .editorial-title) and apps/web/public/offline.html — keep
+         brand tweaks in sync across the three.
+
+         Fraunces upright variable (the exact subset next/font ships, self-hosted
+         under /fonts). The app declares it `style: normal` and slants the wordmark
+         with `font-style: italic`; we do the same so the faux-italic matches.
+      ────────────────────────────────────────────────────────────────────────── */
+      @font-face {
+        font-family: "Fraunces";
+        font-style: normal;
+        font-weight: 100 900;
+        font-display: swap;
+        src: url("/fonts/fraunces-latin-var.woff2") format("woff2");
+      }
+
+      :root {
+        --paper: #faf9f7; /* --color-background (sand gray-1) */
+        --paper-2: #f3f1ec; /* subtle raised surface */
+        --ink: #21201c; /* --gray-12 */
+        --muted: #6f6a62; /* gray Text */
+        --accent-11: #7d5e54; /* bronze accent text */
+        --accent-9: #a18072; /* bronze solid */
+        --accent-10: #947261; /* bronze solid, hover */
+        --hairline: rgba(33, 32, 28, 0.12); /* --gray-a5 */
+        --hairline-2: rgba(33, 32, 28, 0.08);
+        --serif:
+          "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
+          serif;
+        --sans:
+          "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+          sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        line-height: 1.5;
+      }
+
+      /* Paper grain — matches .page-shell::before in globals.css. */
+      .page-shell {
+        position: relative;
+        isolation: isolate;
+        min-height: 100svh;
+        background: var(--paper);
+      }
+      .page-shell::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: -1;
+        opacity: 0.35;
+        mix-blend-mode: multiply;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.25 0 0 0 0 0.15 0 0 0 0.22 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+      }
+
+      /* Top bar — brand wordmark only (no app chrome on the public landing).
+         Centered, larger, and borderless: this is marketing, not the app shell. */
+      .top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 2.5rem 1.5rem 1.5rem;
+      }
+      /* Exact replica of .brand-mark (Radix Heading size 4): serif, italic,
+         weight 500, 18px, line-height 1.25, letter-spacing -0.01em. */
+      .brand-mark {
+        margin: 0;
+        font-family: var(--serif);
+        font-weight: 500;
+        font-style: italic;
+        font-size: 18px;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+      }
+      .brand-mark-accent {
+        color: var(--accent-11);
+        font-style: italic;
+      }
+      /* Hero logo — the centered wordmark stands on its own, so size it up. */
+      .top-bar .brand-mark {
+        font-size: 40px;
+      }
+      /* The pixel-art note (16 by 16 grid, see .claude/skills/brand) sits on the
+         wordmark's baseline like a glyph, at an integer multiple of 16 px so it
+         stays crisp: 32 px beside the 40 px hero wordmark. */
+      .top-bar-brand {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.75rem;
+        color: var(--ink);
+      }
+      .logo-mark {
+        display: block;
+        flex-shrink: 0;
+      }
+
+      .container {
+        width: 100%;
+        max-width: 64rem;
+        margin: 0 auto;
+        padding-inline: 1.5rem;
+      }
+
+      .hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1.75rem;
+        min-height: 62svh;
+        padding: 3.5rem 1.5rem 2.5rem;
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+      }
+
+      /* ── Musical-note background scatter ─────────────────────────────────── */
+      .notes-bg {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 0;
+      }
+      .note-glyph {
+        position: absolute;
+        font-family: var(--serif);
+        color: var(--accent-9);
+        user-select: none;
+        line-height: 1;
+      }
+      /* Static scattered notes keep the gentle oscillation */
+      .note-static {
+        animation: note-float linear infinite;
+      }
+      /* Live lane-notes are driven entirely by the Web Animations API */
+      .note-live {
+        animation: none;
+      }
+      @keyframes note-float {
+        0%,
+        100% {
+          transform: rotate(var(--r, 0deg)) translateX(0);
+        }
+        50% {
+          transform: rotate(var(--r, 0deg)) translateX(7px);
+        }
+      }
+      /* Ensure hero content sits above the note layer */
+      .hero > :not(.notes-bg) {
+        position: relative;
+        z-index: 1;
+      }
+      .hero-copy {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .eyebrow {
+        margin: 0;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent-11);
+      }
+      /* .editorial-title from globals.css. */
+      .editorial-title {
+        margin: 0;
+        font-family: var(--serif);
+        font-weight: 400;
+        letter-spacing: -0.015em;
+        line-height: 1.05;
+        color: var(--ink);
+        font-size: clamp(40px, 6vw, 64px);
+        max-width: 18ch;
+      }
+      .lead {
+        margin: 0;
+        max-width: 52ch;
+        font-size: 1.125rem;
+        color: var(--muted);
+      }
+
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        justify-content: center;
+      }
+
+      /* Replica of a Radix bronze solid Button, size 3. */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 40px;
+        padding: 0 1.25rem;
+        border-radius: 4px;
+        font-family: var(--sans);
+        font-size: 1rem;
+        font-weight: 500;
+        text-decoration: none;
+        transition: background-color 120ms ease, border-color 120ms ease;
+        cursor: pointer;
+      }
+      .btn-solid {
+        background: var(--accent-9);
+        color: #fff;
+        border: 1px solid transparent;
+      }
+      .btn-solid:hover {
+        background: var(--accent-10);
+      }
+      .btn-soft {
+        /* Opaque soft-bronze fill so the note layer can't bleed through. */
+        background: #f1eae6;
+        color: var(--accent-11);
+        border: 1px solid var(--hairline);
+      }
+      .btn-soft:hover {
+        background: #e9ded8;
+        border-color: var(--accent-9);
+      }
+      .btn:focus-visible {
+        outline: 2px solid var(--accent-11);
+        outline-offset: 2px;
+      }
+
+      section {
+        padding-block: 2.75rem;
+        border-top: 1px solid var(--hairline-2);
+      }
+      .section-title {
+        margin: 0 0 0.5rem;
+        font-family: var(--serif);
+        font-weight: 400;
+        letter-spacing: -0.01em;
+        line-height: 1.1;
+        color: var(--ink);
+        font-size: clamp(26px, 3.5vw, 34px);
+      }
+      .section-intro {
+        margin: 0 0 1.75rem;
+        max-width: 60ch;
+        color: var(--muted);
+      }
+      .section-note {
+        margin: 1.75rem 0 0;
+        max-width: 60ch;
+        color: var(--muted);
+        font-size: 0.9375rem;
+      }
+
+      .steps {
+        display: grid;
+        gap: 1.25rem;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      }
+      .step-n {
+        font-family: var(--serif);
+        font-size: 1.5rem;
+        color: var(--accent-11);
+        line-height: 1;
+      }
+      .step h3 {
+        margin: 0.5rem 0 0.25rem;
+        font-size: 1.0625rem;
+        font-weight: 600;
+      }
+      .step p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9375rem;
+      }
+
+      .features {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      }
+      .feature {
+        padding: 1.125rem 1.25rem;
+        background: var(--paper-2);
+        border: 1px solid var(--hairline-2);
+        border-radius: 8px;
+      }
+      .feature h3 {
+        margin: 0 0 0.375rem;
+        font-size: 1rem;
+        font-weight: 600;
+      }
+      .feature p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9375rem;
+      }
+
+      .checklist {
+        display: grid;
+        gap: 0.625rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        max-width: 60ch;
+      }
+      .checklist li {
+        display: grid;
+        grid-template-columns: 1.25rem 1fr;
+        gap: 0.5rem;
+        color: var(--ink);
+      }
+      .checklist li::before {
+        content: "\2713";
+        color: var(--accent-11);
+        font-size: 0.9375rem;
+        line-height: 1.6;
+      }
+
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .tags li {
+        padding: 0.375rem 0.875rem;
+        border: 1px solid var(--hairline);
+        border-radius: 999px;
+        font-size: 0.9375rem;
+        color: var(--ink);
+      }
+
+      .faq {
+        display: grid;
+        gap: 0.5rem;
+        max-width: 60rem;
+      }
+      .faq details {
+        border: 1px solid var(--hairline-2);
+        border-radius: 8px;
+        background: var(--paper-2);
+        padding: 0 1.125rem;
+      }
+      .faq summary {
+        cursor: pointer;
+        list-style: none;
+        padding: 1rem 0;
+        font-weight: 600;
+        font-size: 1rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+      }
+      .faq summary::-webkit-details-marker {
+        display: none;
+      }
+      .faq summary::after {
+        content: "+";
+        color: var(--accent-11);
+        font-size: 1.25rem;
+        line-height: 1;
+      }
+      .faq details[open] summary::after {
+        content: "–";
+      }
+      .faq details > p {
+        margin: 0;
+        padding: 0 0 1.125rem;
+        color: var(--muted);
+        max-width: 64ch;
+      }
+
+      .access {
+        text-align: center;
+      }
+      .access .section-title {
+        margin-bottom: 0.75rem;
+      }
+      .access p {
+        margin: 0 auto 1.5rem;
+        max-width: 52ch;
+        color: var(--muted);
+      }
+      .access a.email-link {
+        color: var(--accent-11);
+        font-weight: 500;
+      }
+
+      .footer {
+        border-top: 1px solid var(--hairline);
+        padding: 1.75rem 1.5rem;
+        color: var(--muted);
+        font-size: 0.875rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.25rem;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .footer a {
+        color: var(--accent-11);
+        text-decoration: none;
+      }
+      .footer a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="top-bar">
+        <div class="top-bar-brand">
+          <svg class="logo-mark" viewBox="0 0 16 16" width="32" height="32" shape-rendering="crispEdges" aria-hidden="true">
+            <path fill="currentColor" d="M8 0h2v1h-2zM8 1h1v1h-1zM10 1h1v1h-1zM8 2h1v1h-1zM11 2h1v1h-1zM8 3h1v1h-1zM12 3h1v1h-1zM8 4h1v1h-1zM12 4h1v1h-1zM8 5h1v1h-1zM13 5h1v1h-1zM8 6h1v1h-1zM13 6h1v1h-1zM8 7h1v1h-1zM12 7h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM8 9h1v1h-1zM8 10h1v1h-1zM5 11h4v1h-4zM3 12h6v1h-6zM2 13h7v1h-7zM2 14h6v1h-6zM3 15h4v1h-4z" />
+          </svg>
+          <p class="brand-mark">Note<span class="brand-mark-accent">gruva</span></p>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero" style="border-top: 0;">
+          <div class="notes-bg" id="notes-bg" aria-hidden="true"></div>
+          <div class="hero-copy">
+            <p class="eyebrow">Fra papir til arkiv</p>
+            <h1 class="editorial-title">Digitaliser noteark — automatisk</h1>
+            <p class="lead">
+              Slipp inn en bunke skannede sider. Notegruva retter opp, beskjærer,
+              leser av teksten (OCR) og finner instrument og stemme for hver side —
+              og laster settet opp i notearkivet, ferdig navngitt.
+            </p>
+          </div>
+          <div class="cta-row">
+            <a class="btn btn-solid" href={loginHref}>Prøv gratis</a>
+            <a class="btn btn-soft" href={loginHref}>Logg inn</a>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Hva Notegruva gjør</h2>
+            <p class="section-intro">
+              Repertoaret ligger i arkivet, men notene kommer som papir: permer og
+              mapper med skannede stemmer. Å få papiret <em>inn</em> i arkivet er
+              den tidkrevende jobben — én bunke tar en kveld eller to. Notegruva
+              gjør den jobben, og legger resultatet i arkivet dere bruker.
+            </p>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Slik fungerer det</h2>
+            <p class="section-intro">
+              Fire steg fra skannet bunke til organisert sett i arkivet.
+            </p>
+            <div class="steps">
+              {
+                workflow.map((s) => (
+                  <div class="step">
+                    <span class="step-n">{s.n}</span>
+                    <h3>{s.title}</h3>
+                    <p>{s.body}</p>
+                  </div>
+                ))
+              }
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Fungerer med Styreportalen</h2>
+            <p class="section-intro">
+              Koblingen mot arkivet er et utskiftbart ledd. Styreportalen —
+              Tutti-medlemsportalen — er koblingen som er bygd og i bruk i dag.
+              Trykk synkroniser, så gjør den dette:
+            </p>
+            <ul class="checklist">
+              {styreportalen.map((s) => <li><span>{s}</span></li>)}
+            </ul>
+            <p class="section-note">
+              Notegruva erstatter ikke Styreportalen — musikerne finner fortsatt
+              notene sine i Tutti. Notegruva er det som fyller arkivet, og den
+              samme arbeidsflyten kan mate et annet notearkiv.
+            </p>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Hva systemet tar seg av</h2>
+            <p class="section-intro">
+              Hver side går gjennom den samme automatiske prosesseringen — du
+              gjennomgår resultatet og overstyrer der det trengs.
+            </p>
+            <div class="features">
+              {
+                features.map((f) => (
+                  <div class="feature">
+                    <h3>{f.title}</h3>
+                    <p>{f.body}</p>
+                  </div>
+                ))
+              }
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Bygd for</h2>
+            <p class="section-intro">
+              Notegruva passer for alle ensembler som forvalter et notearkiv.
+            </p>
+            <ul class="tags">
+              {audience.map((a) => <li>{a}</li>)}
+            </ul>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Ofte stilte spørsmål</h2>
+            <div class="faq">
+              {
+                faq.map((item) => (
+                  <details>
+                    <summary>{item.q}</summary>
+                    <p>{item.a}</p>
+                  </details>
+                ))
+              }
+            </div>
+          </div>
+        </section>
+
+        <section class="access">
+          <div class="container">
+            <h2 class="section-title">Prøv Notegruva</h2>
+            <p>
+              Logg inn og start en gratis demo for ditt korps, orkester eller kor.
+              Demoen har plass til tre notesett, nok til å se hele veien fra
+              skannede sider til ferdig navngitte stemmer. Vil du ha full tilgang,
+              også med opplasting på e-post og fra skriveren, send oss en e-post på
+              <a class="email-link" href={accessHref}>{contactEmail}</a>.
+            </p>
+            <div class="cta-row">
+              <a class="btn btn-solid" href={loginHref}>Prøv gratis</a>
+              <a class="btn btn-soft" href={accessHref}>Send e-post</a>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <p class="brand-mark" style="font-size: 16px;">
+          Note<span class="brand-mark-accent">gruva</span>
+        </p>
+        <span>
+          <a href={accessHref}>{contactEmail}</a> · <a href={loginHref}>Logg inn</a>
+        </span>
+      </footer>
+    </div>
+  <script is:inline>
+    (function () {
+      var NOTES = ["\u2669", "\u266A", "\u266B", "\u266C"];
+      var container = document.getElementById("notes-bg");
+      if (!container) return;
+
+      // ── Static background scatter ──────────────────────────────────────────
+      // Seeded PRNG gives an identical layout on every render (no layout shift).
+      var seed = 42;
+      function seededRand() {
+        seed = (seed * 1664525 + 1013904223) & 0xffffffff;
+        return (seed >>> 0) / 0xffffffff;
+      }
+
+      var STATIC_COUNT = 30;
+      for (var i = 0; i < STATIC_COUNT; i++) {
+        var span = document.createElement("span");
+        span.textContent = NOTES[Math.floor(seededRand() * NOTES.length)];
+        span.className = "note-glyph note-static";
+
+        // Polar coords from centre; sqrt() biases toward outer ring so the
+        // headline area stays uncluttered.
+        var angle = seededRand() * Math.PI * 2;
+        var r = Math.sqrt(seededRand());
+        var x = 50 + r * Math.cos(angle) * 54;
+        var y = 50 + r * Math.sin(angle) * 48;
+
+        // Opacity scales with distance from centre (max ~0.25 at edges).
+        var opacity = r * 0.25;
+
+        var size = 12 + seededRand() * 22;
+        var rotation = (seededRand() - 0.5) * 44;
+        var delay = seededRand() * 6;
+        var duration = (4 + seededRand() * 4) / 1.2;
+
+        span.style.cssText =
+          "left:" + x.toFixed(1) + "%;" +
+          "top:" + y.toFixed(1) + "%;" +
+          "font-size:" + size.toFixed(1) + "px;" +
+          "opacity:" + opacity.toFixed(3) + ";" +
+          "--r:" + rotation.toFixed(1) + "deg;" +
+          "animation-delay:-" + delay.toFixed(2) + "s;" +
+          "animation-duration:" + duration.toFixed(2) + "s;";
+
+        container.appendChild(span);
+      }
+
+      // ── Dynamic lane notes (fade-in → drift → fade-out) ───────────────────
+      // Notes live in fixed horizontal lanes and drift left or right, fading in
+      // and out so they feel alive without dominating the page.
+      //
+      // Spawning rate: one note every 3–6 s (random). At page load a couple are
+      // seeded immediately so the hero is never completely bare.
+      //
+      // Each note lifecycle:
+      //   1. Fade in over ~1 s while beginning to drift.
+      //   2. Continue drifting for 5–8 s at full opacity.
+      //   3. Fade out over ~1 s while still drifting in the same direction.
+
+      // Twelve evenly-spaced lanes across the full hero height.
+      var LANE_YS = [4, 12, 20, 28, 36, 44, 52, 60, 68, 76, 84, 92];
+
+      function spawnLaneNote() {
+        var laneY = LANE_YS[Math.floor(Math.random() * LANE_YS.length)];
+        var startX = 8 + Math.random() * 72;  // 8 %–80 % of hero width
+        var dir = Math.random() > 0.5 ? 1 : -1;  // drift right (+1) or left (−1)
+        var speed = (3 + Math.random() * 4) * 1.2; // 3.6–8.4 px / s (20 % faster)
+        var driftMs = 5000 + Math.random() * 3000;  // 5–8 s visible drift
+        var fadeInMs = 850 + Math.random() * 300;   // ~1 s fade in
+        var fadeOutMs = 850 + Math.random() * 300;  // ~1 s fade out
+        var totalMs = fadeInMs + driftMs + fadeOutMs;
+
+        var size = 14 + Math.random() * 18;     // 14–32 px
+        var rot = (Math.random() - 0.5) * 28;   // ±14 deg
+        var peakOp = 0.30 + Math.random() * 0.15;  // 0.30–0.45
+
+        // Cumulative x-offset (px) at each keyframe boundary.
+        var dx1 = speed * (fadeInMs / 1000) * dir;
+        var dx2 = speed * ((fadeInMs + driftMs) / 1000) * dir;
+        var dx3 = speed * (totalMs / 1000) * dir;
+
+        function tf(dx) {
+          return "rotate(" + rot.toFixed(1) + "deg) translateX(" + dx.toFixed(1) + "px)";
+        }
+
+        var el = document.createElement("span");
+        el.textContent = NOTES[Math.floor(Math.random() * NOTES.length)];
+        el.className = "note-glyph note-live";
+        el.style.cssText =
+          "top:" + laneY + "%;" +
+          "left:" + startX.toFixed(1) + "%;" +
+          "font-size:" + size.toFixed(1) + "px;" +
+          "opacity:0;";
+
+        container.appendChild(el);
+
+        var anim = el.animate(
+          [
+            { opacity: 0,       transform: tf(0),   offset: 0 },
+            { opacity: peakOp,  transform: tf(dx1), offset: fadeInMs / totalMs },
+            { opacity: peakOp,  transform: tf(dx2), offset: (fadeInMs + driftMs) / totalMs },
+            { opacity: 0,       transform: tf(dx3), offset: 1 },
+          ],
+          { duration: totalMs, easing: "linear", fill: "none" }
+        );
+
+        anim.onfinish = function () { el.remove(); };
+      }
+
+      // Seed a couple of notes right away so the hero isn't empty on first load.
+      spawnLaneNote();
+      setTimeout(spawnLaneNote, 1400);
+      setTimeout(spawnLaneNote, 2600);
+
+      // Then schedule one new note every 3–6 s indefinitely.
+      (function scheduleNext() {
+        setTimeout(function () {
+          spawnLaneNote();
+          scheduleNext();
+        }, 3000 + Math.random() * 3000);
+      })();
+    })();
+  </script>
+  </body>
+</html>

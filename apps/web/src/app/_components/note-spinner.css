@@ -1,0 +1,25 @@
+/* A still eighth note inside a spinning ring. */
+
+.note-spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.2em;
+  color: var(--accent-9);
+}
+
+.note-spinner-arc {
+  transform-origin: 9px 9px;
+  animation: note-spinner-turn 0.9s linear infinite;
+}
+
+@keyframes note-spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-spinner-arc {
+    animation-duration: 2.4s;
+  }
+}

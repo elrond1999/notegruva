@@ -1,0 +1,71 @@
+# Notegruva
+
+> Notegruva digitizes paper sheet music and uploads it into an ensemble's
+> digital music archive. The destination connector is a swappable piece;
+> **Styreportalen** (the Tutti member portal), specifically its *Notearkiv*
+> module, is the destination built and supported today.
+> Site: https://notegruva.no · App: https://app.notegruva.no ·
+> Contact: hei@notegruva.no · Visible site language: Norwegian (bokmål).
+
+## What it does
+
+A note set is a stack of pages that belong together — typically every part of
+one piece. For each page Notegruva:
+
+- corrects rotation (0/90/180/270) and skew, then crops and cleans the scan
+  (edge, shadow, bleed-through from the facing page);
+- splits PDFs into single pages, and splits a sheet holding two parts stacked
+  vertically at the white band between them;
+- runs OCR to read title, composer, lyricist and arranger;
+- classifies each page as cover, overview or instrument page, and identifies
+  instrument, key and voice number;
+- flags duplicate pages and warns about missing parts or pages;
+- lets the user override anything the system proposed.
+
+## Archive synchronization (Styreportalen supported today)
+
+When a set is finished, Notegruva pushes it to the ensemble's archive. Against
+Styreportalen that means:
+
+- it signs in with the ensemble's own Styreportalen account — no API key and no
+  separate agreement with Styreportalen are required; the login (including
+  two-factor) is captured once and reused;
+- it creates the Notearkiv entry with title, composer, lyricist and arranger;
+- it uploads one named file per instrument and voice;
+- re-syncing **replaces** the existing entry rather than adding a second one, so
+  a corrected or re-scanned set never duplicates in the archive.
+
+The sink is a destination-agnostic interface, so the same workflow can feed a
+different archive by swapping the connector; Styreportalen is the connector that
+exists today, not a dependency of the product.
+
+Notegruva does not replace the archive. Musicians still read their parts there —
+in Styreportalen and the Tutti app if that is what the ensemble uses; Notegruva
+is the tool that fills it.
+
+## Who it is for
+
+Ensembles that keep a sheet-music archive: marching bands and wind/concert bands
+(korps, janitsjar), brass bands, symphony and chamber orchestras, choirs, music
+and culture schools (musikk- og kulturskoler), and church music programs
+(kirkemusikk). The day-to-day user is the music librarian — the conductor, the
+band manager, or whoever maintains the archive.
+
+## Access
+
+Free demo: sign in at https://app.notegruva.no/login and start a demo with room
+for three note sets (browser upload). For full access, including upload by email
+and from a network scanner (SFTP), email hei@notegruva.no. Members of an
+ensemble that already uses Notegruva ask their director for an invite.
+
+## Norsk sammendrag
+
+Notegruva digitaliserer papirnoter og laster dem opp i ensemblets notearkiv. Du
+skanner eller laster opp sidene; systemet retter opp rotasjon og skjevhet,
+beskjærer, kjører OCR, klassifiserer hver side etter instrument og stemme,
+flagger duplikater, varsler om manglende stemmer og navngir delene — og
+synkroniserer det ferdige settet til arkivet. Arkivkoblingen er utskiftbar;
+Styreportalen (Tutti) er den som er bygd og i bruk i dag, og der går settet til
+Notearkiv-modulen. Ny synkronisering erstatter oppføringen, så samme stykke
+havner aldri dobbelt. Notegruva krever ingen API-nøkkel eller egen avtale med
+Styreportalen; den bruker korpsets egen innlogging.

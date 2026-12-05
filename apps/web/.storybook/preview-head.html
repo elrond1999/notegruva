@@ -1,0 +1,16 @@
+<!--
+  The app loads its fonts through next/font in app/layout.tsx, which no story
+  renders. Load the same families from Google Fonts so stories show real type,
+  under the variable names next/font would set.
+-->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Inter+Tight:wght@400;500;600&display=swap"
+/>
+<style>
+  :root {
+    --font-sans: "Inter Tight";
+    --font-serif: "Fraunces";
+  }
+</style>

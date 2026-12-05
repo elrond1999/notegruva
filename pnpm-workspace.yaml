@@ -1,0 +1,47 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+
+allowBuilds:
+  # no postinstall script; nothing to build
+  '@google/genai': false
+  '@swc/core': true
+  esbuild: true
+  msw: true
+  onnxruntime-node: true
+  # postinstall only generates optional cli aliases; not needed at runtime
+  protobufjs: false
+  sharp: true
+  # ssh2's optional native crypto binding; the pure-JS fallback is enough
+  ssh2: false
+  cpu-features: false
+
+minimumReleaseAge: 10080
+# Packages whose npm registry metadata is missing the "time" field, so the
+# cooldown check can't evaluate them. Trusted transitive deps only.
+minimumReleaseAgeExclude:
+  - "@smithy/signature-v4"
+  - "@smithy/is-array-buffer"
+  - "@babel/helper-compilation-targets"
+  - "playwright-core"
+
+# Sentry's OpenTelemetry tree resolves to versions published inside the
+# minimumReleaseAge window above (npm's metadata for these packages has no
+# "time" field, so the cooldown check cannot hold them back on its own). Pin the
+# newest releases that ARE past the cooldown — the ones @sentry/node 10.71.0 was
+# published against.
+overrides:
+  "@opentelemetry/core": "2.10.0"
+  "@opentelemetry/resources": "2.10.0"
+  "@opentelemetry/sdk-trace": "2.10.0"
+  "@opentelemetry/sdk-trace-base": "2.10.0"
+  "import-in-the-middle": "3.3.3"
+  # ppu-paddle-ocr (through ppu-ocv) draws from a full-page canvas to decode,
+  # resize and crop the page. Before 1.0.8 (upstream PR #1325) every drawImage
+  # from a canvas copied the whole canvas, 64 MB for a 400 DPI A4 scan; with it
+  # a page peaks ~0.4 GB lower on top of installBoxPixelCrop (diagnose skill,
+  # "Per-page memory peak"). ppu-ocv 3.2.0 and later ask for ^1.0.0 themselves
+  # (the lockfile holds 3.3.0; 3.1.0 asked for ^0.1.69), so this line is a
+  # ceiling: 1.1.0 changes the default text renderer, which PDF page renders
+  # use, so stay on 1.0.x until that is checked.
+  "@napi-rs/canvas": "~1.0.13"

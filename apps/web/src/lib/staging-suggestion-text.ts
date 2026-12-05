@@ -1,0 +1,32 @@
+/**
+ * The words for a suggestion that unsorted pages may belong to a note set
+ * (lib/staging-suggestions.ts), shared by the staging area and the banner on
+ * the set's page. Pure, so both sides of the app can use it.
+ */
+import type { SuggestionReason } from "@notegruva/core/pipeline"
+
+export function pagesText(count: number): string {
+  return count === 1 ? "1 side" : `${count} sider`
+}
+
+/** "samme katalognummer BDM00030 og samme tittel «Loch Lomond»" */
+export function suggestionReasonText(reasons: SuggestionReason[]): string {
+  const catalogs = reasons.flatMap((r) => (r.kind === "catalog" ? [r.catalog] : []))
+  const orders = reasons.flatMap((r) => (r.kind === "order" ? [r.order] : []))
+  const titles = reasons.flatMap((r) => (r.kind === "title" ? [`«${r.title}»`] : []))
+  return [
+    catalogs.length > 0 ? `samme katalognummer ${catalogs.join(", ")}` : null,
+    orders.length > 0 ? `samme ordrenummer ${orders.join(", ")}` : null,
+    titles.length > 0 ? `samme tittel ${titles.join(", ")}` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" og ")
+}
+
+/** The banner's heading on the set's page. */
+export function suggestionBannerTitle(count: number): string {
+  return count === 1 ? "1 usortert side kan høre til her" : `${count} usorterte sider kan høre til her`
+}
+
+/** Where the staging area shows its suggestions, for "Se sidene". */
+export const SUGGESTIONS_ANCHOR = "forslag"

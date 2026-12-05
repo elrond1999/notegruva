@@ -1,0 +1,80 @@
+# Tear down a PR's marketing-site previews when the PR closes (merged or not).
+# Cloudflare keeps every branch deploy around until deleted, so without this each
+# PR would leave its `pr-<number>` preview live forever. wrangler has no
+# "delete deployments for a branch" command, so we list the project's preview
+# deployments via the Cloudflare API and delete the ones whose trigger branch is
+# this PR's `pr-<number>` (force=true is required to remove the aliased latest
+# deployment). It runs only for a PR that changed the same paths
+# marketing-preview.yml deploys for: no other PR has a preview, and every run
+# costs a billed minute. Deleting a non-existent set is a harmless no-op.
+#
+# Same secrets as the deploy (the "Cloudflare Pages: Edit" token can also delete
+# deployments). Like the deploy, this needs repo secrets, so it is effective only
+# for same-repo PRs (fork PRs never produced a preview to clean up anyway).
+name: Marketing Preview Teardown
+
+on:
+  pull_request:
+    types: [closed]
+    # Keep in step with marketing-preview.yml.
+    paths:
+      - "apps/marketing/**"
+      - ".github/workflows/marketing-preview.yml"
+
+concurrency:
+  group: marketing-preview-teardown-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  teardown:
+    name: Delete preview deployments
+    runs-on: ubuntu-latest
+    env:
+      CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PROJECT: notegruva-marketing
+      BRANCH: pr-${{ github.event.pull_request.number }}
+    steps:
+      - name: Delete Cloudflare Pages deployments for this PR branch
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/${PROJECT}/deployments"
+
+          # Collect deployment ids for this PR branch, paging through the preview
+          # env (a PR accrues one deployment per push). Cap pages as a safety net.
+          ids=""
+          page=1
+          while [ "$page" -le 50 ]; do
+            resp=$(curl -fsSL -H "Authorization: Bearer ${CF_API_TOKEN}" \
+              "${api}?env=preview&per_page=25&page=${page}")
+            if [ "$(echo "$resp" | jq -r '.success')" != "true" ]; then
+              echo "Cloudflare API list error:" >&2
+              echo "$resp" | jq -r '.errors' >&2
+              exit 1
+            fi
+            count=$(echo "$resp" | jq '.result | length')
+            [ "$count" -eq 0 ] && break
+            page_ids=$(echo "$resp" | jq -r --arg b "$BRANCH" \
+              '.result[] | select(.deployment_trigger.metadata.branch == $b) | .id')
+            ids="${ids} ${page_ids}"
+            page=$((page + 1))
+          done
+
+          ids=$(echo "$ids" | tr ' ' '\n' | grep -v '^$' || true)
+          if [ -z "$ids" ]; then
+            echo "No preview deployments found for branch ${BRANCH}."
+            exit 0
+          fi
+
+          echo "Deleting preview deployments for ${BRANCH}:"
+          for id in $ids; do
+            echo "  - ${id}"
+            curl -fsSL -X DELETE -H "Authorization: Bearer ${CF_API_TOKEN}" \
+              "${api}/${id}?force=true" \
+              | jq -e '.success == true' > /dev/null \
+              || { echo "    failed to delete ${id}" >&2; exit 1; }
+          done
+          echo "Teardown complete."

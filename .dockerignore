@@ -1,0 +1,36 @@
+# Workspace artifacts the image must build fresh
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/build
+**/.vite
+**/.cache
+
+# VCS + editor
+.git
+.gitignore
+.DS_Store
+**/.DS_Store
+
+# Local-only state and secrets
+.env.local
+.env.worker
+**/.env.local
+**/.env.worker
+.vercel
+
+# Local pipeline data — never ship to the container
+data
+tmp
+
+# Things the runtime doesn't need
+docs
+examples
+scripts
+README.md
+CLAUDE.md
+.claude
+*.tsbuildinfo
+**/*.tsbuildinfo
+*.log

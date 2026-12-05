@@ -1,0 +1,247 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Paper Stack Animation — queue → processing → done
+   Inspired by editorial paper piles. Each sheet is a rectangle with
+   a hairline border, slight shadow, and tiny random tilt.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.paper-stack-root {
+  --sheet-width: 88px;
+  --sheet-height: 118px;
+  --page-width: 80px;
+  --page-height: 2.5px;
+  --zone-height: 180px;
+  user-select: none;
+}
+
+.paper-zone {
+  position: relative;
+  width: var(--sheet-width);
+  height: var(--zone-height);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.paper-zone-processing {
+  width: 140px;
+}
+
+.paper-zone-done {
+  width: 120px;
+  overflow: visible;
+}
+
+.paper-zone-empty {
+  color: var(--gray-8);
+  font-size: 14px;
+  font-family: var(--heading-font-family);
+  font-style: italic;
+  align-self: center;
+  padding-bottom: 16px;
+}
+
+/* ── PDF sheet (queue) ──────────────────────────────────────────────────── */
+
+.paper-pdf {
+  position: absolute;
+  bottom: 0;
+  width: var(--sheet-width);
+  height: var(--sheet-height);
+  background: var(--gray-1);
+  border: 1px solid var(--gray-a6);
+  border-radius: 2px;
+  box-shadow:
+    0 1px 0 var(--gray-a3),
+    0 2px 6px -2px var(--gray-a5);
+  transform-origin: bottom center;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 8px 6px;
+  animation: sheet-drop 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.dark .paper-pdf {
+  background: var(--gray-2);
+}
+
+/* Subtle "lines of content" drawn as ::before */
+.paper-pdf::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 26px;
+  bottom: 14px;
+  background:
+    linear-gradient(var(--gray-a4), var(--gray-a4)) 0 0 / 100% 1px no-repeat,
+    linear-gradient(var(--gray-a4), var(--gray-a4)) 0 6px / 80% 1px no-repeat,
+    linear-gradient(var(--gray-a4), var(--gray-a4)) 0 12px / 92% 1px no-repeat,
+    linear-gradient(var(--gray-a4), var(--gray-a4)) 0 18px / 60% 1px no-repeat,
+    linear-gradient(var(--gray-a4), var(--gray-a4)) 0 24px / 75% 1px no-repeat;
+}
+
+.paper-pdf-label {
+  font-family: var(--default-font-family);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--accent-11);
+  background: var(--accent-a3);
+  padding: 1px 4px;
+  border-radius: 2px;
+  position: relative;
+  z-index: 1;
+}
+
+/* ── Processing sheet ───────────────────────────────────────────────────── */
+
+.paper-processing-sheet {
+  position: relative;
+  width: calc(var(--sheet-width) + 12px);
+  height: calc(var(--sheet-height) + 16px);
+  background: var(--gray-1);
+  border: 1px solid var(--accent-a8);
+  border-radius: 2px;
+  padding: 10px 8px;
+  box-shadow:
+    0 1px 0 var(--gray-a3),
+    0 6px 20px -6px var(--accent-a6);
+  overflow: hidden;
+  animation: processing-breathe 2.4s ease-in-out infinite;
+}
+
+.dark .paper-processing-sheet {
+  background: var(--gray-2);
+}
+
+.paper-processing-sheet::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 32px;
+  bottom: 26px;
+  background:
+    linear-gradient(var(--gray-a5), var(--gray-a5)) 0 0 / 100% 1px no-repeat,
+    linear-gradient(var(--gray-a5), var(--gray-a5)) 0 8px / 82% 1px no-repeat,
+    linear-gradient(var(--gray-a5), var(--gray-a5)) 0 16px / 94% 1px no-repeat,
+    linear-gradient(var(--gray-a5), var(--gray-a5)) 0 24px / 58% 1px no-repeat,
+    linear-gradient(var(--gray-a5), var(--gray-a5)) 0 32px / 76% 1px no-repeat,
+    linear-gradient(var(--gray-a5), var(--gray-a5)) 0 40px / 88% 1px no-repeat;
+}
+
+.paper-processing-sheet .scan-bar {
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--accent-a7) 50%,
+    transparent 100%
+  );
+  box-shadow: 0 0 12px 2px var(--accent-a5);
+}
+
+.paper-progress {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--gray-a4);
+  overflow: hidden;
+  z-index: 3;
+}
+
+.paper-progress-fill {
+  height: 100%;
+  background: var(--accent-9);
+  border-radius: 2px;
+  transition: width 260ms ease-out;
+}
+
+.paper-processing-more {
+  position: absolute;
+  top: -8px;
+  right: -10px;
+  background: var(--accent-9);
+  color: var(--accent-contrast);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  box-shadow: 0 2px 6px var(--gray-a6);
+}
+
+/* ── Individual page (done stack) ───────────────────────────────────────── */
+
+.paper-page {
+  position: absolute;
+  left: 50%;
+  width: var(--page-width);
+  height: var(--page-height);
+  margin-left: calc(var(--page-width) / -2);
+  background: var(--gray-1);
+  border: 1px solid var(--gray-a5);
+  border-radius: 1px;
+  box-shadow: 0 0.5px 0 var(--gray-a3);
+  animation: page-fly-in 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  transform-origin: center;
+}
+
+.dark .paper-page {
+  background: var(--gray-3);
+}
+
+/* ── Keyframes ──────────────────────────────────────────────────────────── */
+
+@keyframes sheet-drop {
+  from {
+    transform: translate(var(--tx, 0), -24px) rotate(var(--rot, 0deg));
+    opacity: 0;
+  }
+}
+
+/*
+ * Page fly-in: straight horizontal slide from the processing sheet. Animates
+ * the separate `translate` property so it composes with the inline `transform`
+ * (resting wobble) rather than fighting it.
+ */
+@keyframes page-fly-in {
+  from {
+    translate: -180px 0;
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes processing-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 1px 0 var(--gray-a3),
+      0 6px 20px -6px var(--accent-a6);
+  }
+  50% {
+    box-shadow:
+      0 1px 0 var(--gray-a3),
+      0 10px 28px -6px var(--accent-a7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-pdf,
+  .paper-page,
+  .paper-processing-sheet {
+    animation: none !important;
+  }
+  .paper-processing-sheet .scan-bar {
+    display: none;
+  }
+}

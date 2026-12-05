@@ -1,0 +1,59 @@
+/**
+ * App-level auth gate (M10) — WorkOS AuthKit.
+ *
+ * Next 16 runs `proxy.ts` (the renamed `middleware.ts`) in the Node.js runtime
+ * by default, so `process.env.WORKOS_*` is read at request time from the
+ * container env (Fly secrets / local `.env.local`) — nothing is baked into the
+ * image. The one exception is `NEXT_PUBLIC_WORKOS_REDIRECT_URI`, which Next
+ * inlines at build time; it's a non-secret URL supplied as a Docker build arg.
+ *
+ * Auth is enforced everywhere, including local dev — `WORKOS_*` must be set for
+ * the app to run. (`INGEST_CLAIM_TOKEN` is the only auth value that stays
+ * optional locally, since the worker drain runs in-process in dev.)
+ */
+import { authkitProxy } from "@workos-inc/authkit-nextjs"
+
+export default authkitProxy({
+  middlewareAuth: {
+    enabled: true,
+    // Everything else requires a user session. Exemptions:
+    // - `/`               public landing / sign-in fallback.
+    // - `/login`          sign-in entry point (redirects to the hosted flow).
+    // - `/callback`       the AuthKit redirect target.
+    // - `/api/health`     Fly liveness + cold-start probe.
+    // - `/api/health/db`  database probe, called by the deploy workflow.
+    // - `/api/ingest/claim` machine-to-machine worker drain (no session);
+    //                     auth'd by its own INGEST_CLAIM_TOKEN instead.
+    // - `/api/external/sync/kick` machine-to-machine wake-up of the sync
+    //                     machine (no session); auth'd by INGEST_CLAIM_TOKEN.
+    // - `/api/ingest/sweep` the post-deploy recovery sweep from CI; auth'd by
+    //                     SFTP_INGEST_TOKEN like the gateway's own sweep.
+    // - `/api/ingest/email` inbound mail from the Cloudflare Email Worker. Mail
+    //                     carries no session either; auth'd by EMAIL_INGEST_TOKEN,
+    //                     then by recipient token + sender allowlist in the route.
+    unauthenticatedPaths: [
+      "/",
+      "/login",
+      "/callback",
+      "/api/health",
+      "/api/health/db",
+      "/api/ingest/claim",
+      "/api/external/sync/kick",
+      "/api/ingest/email",
+      "/api/ingest/sftp/auth",
+      "/api/ingest/sftp/upload",
+      "/api/ingest/sftp/close",
+      "/api/ingest/sftp/sweep",
+      "/api/ingest/sweep",
+    ],
+  },
+})
+
+export const config = {
+  matcher: [
+    // Gate everything except Next internals, public static assets, the icon
+    // files Next serves from src/app (a signed-out browser still asks for the
+    // favicon), and the iOS splash images in public/splash/.
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|sw.js|offline.html|fonts/|splash/).*)",
+  ],
+}

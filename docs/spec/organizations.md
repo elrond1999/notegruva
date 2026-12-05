@@ -1,0 +1,79 @@
+# Organizations and members
+
+Part of the technical specification. The index is `docs/spec.md`.
+
+## Organizations and members
+
+Users, organizations, memberships and roles all live in WorkOS; the database stores none of them, only an `org_id` on org-scoped rows. The session's active org comes from the WorkOS `organizationId` claim (`lib/auth.ts` → `resolveOrgContext`). "Director" is the WorkOS role slug `admin`; `assertDirector` guards every director-only action and route. Work any member may do goes through `memberGuard` (signed in, acting as an org): the Styreportalen upload routes (`/api/ingest/external` and the routes under it, `/api/external/login/password`).
+
+- **Member management** (UC-7) is WorkOS's `UsersManagement` widget (`@workos-inc/widgets`), embedded on `/innstillinger` for directors only (`innstillinger/_components/members-widget.tsx`). It runs in the browser and calls WorkOS directly. Its token comes from the `getMembersWidgetToken` server action, which asserts the director role and calls `workos.widgets.createToken` with scope `widgets:users-table:manage` for the active org. Tokens last one hour; the widget gets a new one through the same action when needed.
+- **Theme**: the widget is built on Radix Themes, so `WorkOsWidgets` gets the same theme props as the app's root `<Theme>`.
+- **Language**: English only for now (WorkOS has not published its widget translation package). Switch to Norwegian once the SDK supports it.
+- **WorkOS dashboard setup** (per environment): the `admin` role must hold the `widgets:users-table:manage` permission, and each app origin (`https://app.notegruva.no`, `http://localhost:3000`) must be an allowed web origin (Sessions tab), or the widget's browser calls fail CORS.
+- **Membership cache**: `listMemberships` caches a user's memberships for 60 seconds. Changes made in the widget never pass through our server, so the short TTL is what bounds how long a removed member keeps resolving into the org.
+
+### Demo orgs
+
+A signed-in user with no organization (`resolveOrgContext` → `none`) sees `DemoOffer` instead of the app (UC-8). **Start demo** calls the `startDemo` server action (`_components/org-actions.ts`), which:
+
+1. re-reads the user's memberships uncached and refuses if they have any;
+2. creates a WorkOS organization with metadata `plan: demo` and the user as `admin` (`createDemoOrganization` in `lib/auth.ts`; if the membership fails, the org is deleted again);
+3. mails the team (`lib/demo-signup-notify.ts`, to `DEMO_SIGNUP_NOTIFY_TO`, default `hei@notegruva.no`; a failed send is logged, never shown to the user);
+4. `switchToOrganization` into the new org.
+
+**The plan lives in WorkOS, not our DB.** `getOrgPlan(orgId)` reads the org's metadata: `plan: demo` is a demo, anything else (or no key) is full. Cached 60 seconds per org, like memberships, so an org opened in the WorkOS dashboard (edit metadata, set `plan` to `full`) is open within a minute. Orgs created before demos have no key, so they stay full.
+
+**The limit** (`lib/org-plan.ts`, `DEMO_NOTE_SET_LIMIT = 3`) is checked with `assertCanCreateNoteSet` before anything that makes a set or starts a batch: `createNoteSet`, `createNoteSetForDrop`, `openUploadBatch`. Usage (`countNoteSetsUsed`, `lib/org-usage.ts`) is `org_usage.note_sets_created` plus one per batch not yet `grouped`. The counter is raised by the manual create actions and by batch grouping (every outcome entry that is not `added`, the reused staging set included), and a deleted set stays counted. It is lowered in one case only (`refundNoteSetCreated`): a batch set waiting in "Trenger tilsyn" that the director moves into another set ("Hører til…", "Slå sammen"). Grouping made that set only to ask, since it never adds to an existing set by itself, so a re-scan of a song does not use up a note set. It is kept for every org, not only demos. The check runs at the start only, so one drop can end above the limit; that is on purpose (nothing uploaded is thrown away). The in-flight term stops parallel drops from slipping past.
+
+**Email and SFTP** need full access. In a demo org the *SFTP* and *E-post* tabs render `PlanGate` instead of the channel, so no inbox token or SFTP login is ever made. As a backstop, `rotateInboxAddress`, `approveSender` and `issueSftpLogin` call `assertFullPlan`, the email route rejects a demo org's mail as `rejected_unknown_address`, `/api/ingest/sftp/auth` answers `ok: false`, and `/api/ingest/sftp/upload` refuses the file.
+
+Not limited: pages added to an existing set (upload on a set's page), re-analysis and sync.
+
+### Organization feature flags
+
+A feature that only some orgs get is a flag in the org's WorkOS metadata, next to `plan`. The org has the feature when the key's value is exactly `enabled`; no key, or any other value, means it does not. The owner sets it in the WorkOS dashboard. Every flag is opt-in.
+
+`lib/org-features.ts` holds the flags and the two ways to use one. Each takes a flag's key (`"ai"`) or its definition (`ORG_FEATURES.ai`):
+
+- **`orgHasFeature(orgId, feature)`** answers yes or no.
+- **`withOrgFeature(orgId, feature, fn)`** runs `fn` with the answer applied to it, for a flag that code below the web app asks about. Such a flag's definition has a `scope` function that carries the answer into the work. `withNoteSetFeature` is the same for work that only knows its note set.
+
+A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The metadata comes from `getOrgMetadata(orgId)` in `lib/auth.ts`, one cached WorkOS lookup (60 seconds, per machine) shared with the plan, so a change in the dashboard reaches every machine within a minute. If WorkOS cannot be reached, the machine's last answer for the org is used for another minute, so a short outage changes nothing. With no earlier answer the flag counts as disabled and a warning is logged.
+
+### AI is opt-in per organization
+
+Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then sets the org's `ai` feature flag (WorkOS metadata `ai: enabled`, see *Organization feature flags*). A demo org starts without it.
+
+**What the flag gates.** All three model calls: `ocr-vision` and `rehearsal-marks` (the page image, `packages/core/src/vlm-tasks/`) and `analyze-metadata` (OCR text, the analyze stage). Without the flag the pipeline runs as it does with no provider configured: OCR is Paddle and Tesseract only, rehearsal marks come from the local detector only, and the title and credits come from the heuristic. Analysis records no `llmError` for this, since nothing failed.
+
+**How it is enforced.** The packages know nothing about orgs. They have an ambient AI policy (`packages/vlm/src/ai-policy.ts`, re-exported as `@notegruva/core/ai-policy`): `runWithAi(allowed, fn)` scopes a piece of work with `AsyncLocalStorage`, and each model call asks `aiAllowed()` right before it calls. `runWithAi` is the `ai` flag's `scope`, so `withOrgFeature(orgId, "ai", fn)` runs `fn` with the org's answer. Outside any scope the answer is the process default, and that is **not allowed, everywhere**: in the web app (`instrumentation.ts` also says `setAiDefault(false)`), in the CLI, in a script and in a test. So a code path nobody wrapped sends nothing, instead of leaking, and running the pipeline on real pages on a developer's machine with an API key in the environment sends nothing either. A test of a model task registers a fake provider and allows calls for its own file (`setAiDefault(true)`).
+
+**Where the web app opens a scope:** each claimed page in `drainQueue` (which covers the re-extract and "Kjør AI OCR" re-runs, read on the workers) and `runAnalyze`. `rerunVisionOcr` returns at once for an org without the flag, so it queues nothing. A new feature that sends org data to a model must run inside one of these scopes, or open its own.
+
+### Pages shown to a development agent
+
+The same licence reason reaches development. A coding agent that opens an image sends it to its model vendor, so an agent never sees a real page as scanned. It looks at a **masked copy**: the scan with every staff under a grey block, and the title, part name, credits, footer, the labels beside the staves and the margin text as they are. Development tooling only; nothing in the product calls it.
+
+**The mask** (`packages/core/src/mask/`, `maskSheetImage`, exported as `@notegruva/core/mask`). It is not `detectMusicRegions`: that one tells OCR where the music is and must not swallow header text, so it reads an upright page and returns full-width bands. The mask leans the other way, to covering too much, and has to find every staff on a page that lies on its side, is tilted or is faint.
+
+- **Ink** is a pixel clearly darker than the paper around it, per tile, so a grey scan does not hide faint lines.
+- **A line** is a long, thin, nearly unbroken run of ink, read along rows tilted up to 45° either way, and again on the transposed raster, so a line in any direction is found.
+- **A staff** is three or more lines stacked about one staff space apart, at least eight spaces long, with lines that are thin next to the space between them (small print stacked close is not). Whatever lies between two pieces of staff on the same row is staff too. A stack of eight or more lines that are all the same distance apart is a ruled table: its rules are covered as lines and its text stays.
+- **The cover** of a staff runs from its first to its last line plus three staff spaces, and further where ink connected to the staff reaches (a stem and its note high above), in coarse steps so the edge does not trace the notes. A long lone line with many stem-sized strokes through it is a one-line percussion staff and is covered the same way.
+- The search runs three times: with settings that only real lines pass, with eager settings for faint and broken lines (staves only, since small print can pass as a line there), and with the rows smoothed first, for the hairlines of a full score printed small.
+
+**It fails closed**, with two checks on its own result. First the eager search again on the covered page: what it finds is covered too, and a page that still shows a staff after three rounds is given up. Then `detectMusicRegions`, which works in another way (ink per row) and so does not share the mask's blind spots: a band it still calls music is covered edge to edge, plus 3% of the page on each side. Colour photos are left out of that check, as the extract stage leaves them out, or every cover would lose its picture. Lines covered on their own (a box frame, an underline) are blanked for the checks only when they are surely no staff line; the rest stay in, since a missed staff whose lines were blanked would pass every check with its notes in view. If music is still found, or the image cannot be read, the result holds **no pixel of the scan**: it is a drawing of the page's OCR lines where they sit (`kind: "text-only"`).
+
+**Known limits.** A stub of staff shorter than 5% of the page's short side at the very edge is not read as a line. A ruled table can be covered, and on a cover the photo band often is. The second check does not see every staff (a staff whose rows are full of notes reads as one slab to it, and it misses hairlines), so it is a second net, not a proof. Measured on 2026-11-20 on the 52 fixture pages as the pipeline cleans them, and on 30 of them as scanned (sideways, upside down, tilted): all covered, none needing the text-only drawing. `.claude/skills/diagnose/mask-check.mts` repeats the measurement.
+
+**The mark and the gate.** A masked copy carries the text `notegruva:image-ok:` (a PNG text chunk, `stampPng`). `.claude/hooks/sheet-image-gate.sh`, a Claude Code PreToolUse hook, lets an agent Read an image or PDF only when the file holds that mark or sits in a folder of app assets, and refuses a browser tool that opens a stored page image directly. The screenshot tools write the mark on what they shoot (`.claude/hooks/mark-image.mjs`): Storybook draws fake sheets. The gate stops mistakes, not intent: a mark can be written by hand, and a browser screenshot of the running app with pages in view passes no gate. Those two stay rules for the agent (the diagnose, preview-ui and dev-env skills).
+
+**The tools.** `.claude/skills/diagnose/mask-page.mts` writes the masked copy of a local image or a blob URL (fetched into memory, never written unmasked). `contact-sheet.mts` masks every page before it puts them on a sheet.
+
+### The data processing agreement
+
+Each org is the controller of its members' personal data, and Notegruva is the processor. The agreement between them (databehandleravtale, GDPR article 28) lives in code: `lib/agreement.ts`. It holds the Norwegian text, based on the Datatilsynet template, its `AGREEMENT_VERSION`, and `SUB_PROCESSORS`, the vendors that can see org data, with location and transfer basis. The text lists the sub-processors from that array, so the agreement and the public list cannot drift apart. `agreementHash()` is the SHA-256 of the text, stored with an acceptance as proof of what was agreed.
+
+Any change to the text is a new version, and admins accept it again. The AI vendors are not sub-processors here: AI is agreed with each org outside the agreement (see *AI is opt-in per organization*).
+
+Version 0 still has placeholders (the processor's name and address, Sentry's region). `agreementHasPlaceholders()` reports them, and the accept page must not go live while it is true. Acceptance in the app and the 30-day read-only limit are not built yet.

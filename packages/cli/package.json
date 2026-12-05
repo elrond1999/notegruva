@@ -1,0 +1,25 @@
+{
+  "name": "@notegruva/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "gruva": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@clack/prompts": "^0.10.0",
+    "@notegruva/core": "workspace:*",
+    "@notegruva/parser": "workspace:*",
+    "citty": "^0.1.6",
+    "commander": "^14.0.3",
+    "consola": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,34 @@
+/**
+ * Which pages move when some pages of a note set go to another set, and which
+ * duplicate links must be cut (lib/note-set-split.ts). Pure, so it can be
+ * tested without the DB.
+ */
+
+export interface MovablePage {
+  id: string
+  duplicateOfId: string | null
+}
+
+export interface PageMovePlan {
+  /** The rows that move: the picked pages and their duplicate children. */
+  movedIds: string[]
+  /** Rows whose duplicate link would cross the set boundary; it is cut. */
+  unlinkIds: string[]
+}
+
+/**
+ * A duplicate child is the same physical page as its primary, so it follows
+ * the primary. A child picked without its primary moves alone and becomes a
+ * primary of its own in the target; a link to a page left behind would point
+ * across sets, which nothing expects.
+ */
+export function planPageMove(pages: MovablePage[], selectedIds: ReadonlySet<string>): PageMovePlan {
+  const moved = new Set(pages.filter((p) => selectedIds.has(p.id)).map((p) => p.id))
+  for (const p of pages) {
+    if (p.duplicateOfId != null && moved.has(p.duplicateOfId)) moved.add(p.id)
+  }
+  const unlinkIds = pages
+    .filter((p) => p.duplicateOfId != null && moved.has(p.id) !== moved.has(p.duplicateOfId))
+    .map((p) => p.id)
+  return { movedIds: pages.filter((p) => moved.has(p.id)).map((p) => p.id), unlinkIds }
+}

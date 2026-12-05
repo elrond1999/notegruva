@@ -1,0 +1,209 @@
+import { printedOrderNumber } from "@notegruva/parser"
+import { arrangersConflict, normalizeNames, titlesMatch, usableTitle } from "./group-pages.js"
+
+/**
+ * What the staging area (*Usorterte sider*) can say about its pages without
+ * moving any: which note set a page may belong to, and which pages read the
+ * same title as each other. A person decides; nothing here places a page.
+ * See docs/spec.md, *Unsorted pages* → *Suggestions*.
+ *
+ * Pure: no I/O, deterministic.
+ */
+
+export interface StagedPageEvidence {
+  id: string
+  /** Title the parser picked for the page ("" when none). */
+  title: string
+  /** Arranger names the parser found on the page. */
+  arrangers: string[]
+  /** Fingerprints of the print (`footerFingerprints` and `orderFingerprint`
+   *  in @notegruva/parser). */
+  fingerprints: string[]
+}
+
+export interface SuggestableSet {
+  id: string
+  /** The set's title, or the OCR title it was grouped under. */
+  title: string | null
+  arrangers: string[]
+  /** The fingerprints that name a print by themselves, read on the set's
+   *  pages: catalog numbers ("cat:BDM00030") and store order numbers
+   *  ("order:49457"). */
+  printIds: string[]
+}
+
+export type SuggestionReason =
+  | { kind: "catalog"; catalog: string }
+  | { kind: "order"; order: string }
+  | { kind: "title"; title: string }
+
+export interface PageSuggestion {
+  pageId: string
+  /** The sets the page may belong to: one, or several equally likely. */
+  setIds: string[]
+  reason: SuggestionReason
+}
+
+/** Catalog numbers and store order numbers: each names one print, a piece
+ *  or a purchase, by itself. */
+const printIdsOf = (fingerprints: string[]) => fingerprints.filter((fp) => fp.startsWith("cat:") || fp.startsWith("order:"))
+
+/** A catalog number as printed ("BDM00030"), or an order number with the
+ *  store's zeros in front ("000049457"). */
+function printReason(fp: string): SuggestionReason {
+  return fp.startsWith("order:")
+    ? { kind: "order", order: printedOrderNumber(fp.slice("order:".length)) }
+    : { kind: "catalog", catalog: fp.slice("cat:".length) }
+}
+
+/**
+ * The note sets each staged page may belong to, by the two signals strong
+ * enough to suggest a place for a page nobody could place:
+ *
+ * - **The same catalog number**, letter for letter, as a page of the set. A
+ *   catalog number names one print. It wins over a title: a page may print
+ *   a song of a medley as its title, while the number names the medley. A
+ *   store's **order number** in the margin counts the same way: every page
+ *   of one purchase carries it.
+ * - **The set's title**, read on the page, by the rules grouping uses
+ *   (`titlesMatch`), unless the page names another arranger.
+ *
+ * Never a near title, never a copyright line: both name too much. `excluded`
+ * says which sets not to suggest for a page: the ones a person said no to,
+ * and the set a person moved the page out of. A page with no candidate is
+ * left out of the result.
+ */
+export function suggestSetsForStagedPages(
+  pages: StagedPageEvidence[],
+  sets: SuggestableSet[],
+  excluded: (pageId: string, setId: string) => boolean = () => false,
+): PageSuggestion[] {
+  const titled = sets.flatMap((set) => {
+    const title = set.title ? usableTitle(set.title) : null
+    return title ? [{ set, title, arrangers: normalizeNames(set.arrangers) }] : []
+  })
+  return pages.flatMap((page): PageSuggestion[] => {
+    const open = (setId: string) => !excluded(page.id, setId)
+    for (const fp of printIdsOf(page.fingerprints)) {
+      const setIds = sets.filter((s) => open(s.id) && s.printIds.includes(fp)).map((s) => s.id)
+      if (setIds.length > 0) return [{ pageId: page.id, setIds, reason: printReason(fp) }]
+    }
+    const title = usableTitle(page.title)
+    if (!title) return []
+    const arrangers = normalizeNames(page.arrangers)
+    const setIds = titled
+      .filter((t) => open(t.set.id) && titlesMatch(t.title, title) && !arrangersConflict(arrangers, t.arrangers))
+      .map((t) => t.set.id)
+    return setIds.length > 0 ? [{ pageId: page.id, setIds, reason: { kind: "title", title: page.title.trim() } }] : []
+  })
+}
+
+export interface SuggestionGroup {
+  /** The sets every page of the group may belong to. */
+  setIds: string[]
+  pageIds: string[]
+  /** Each distinct reason once: catalog numbers, then order numbers, then
+   *  titles. */
+  reasons: SuggestionReason[]
+}
+
+function reasonKey(r: SuggestionReason): string {
+  if (r.kind === "catalog") return `cat:${r.catalog}`
+  if (r.kind === "order") return `order:${r.order}`
+  return `title:${usableTitle(r.title)}`
+}
+
+/**
+ * Suggestions shown together: the pages that may belong to the same set (or
+ * the same few sets), in the order the pages were given.
+ */
+export function groupSuggestions(suggestions: PageSuggestion[]): SuggestionGroup[] {
+  const groups = new Map<string, SuggestionGroup>()
+  for (const s of suggestions) {
+    const key = [...s.setIds].sort().join(" ")
+    const group = groups.get(key) ?? { setIds: s.setIds, pageIds: [], reasons: [] }
+    group.pageIds.push(s.pageId)
+    if (!group.reasons.some((r) => reasonKey(r) === reasonKey(s.reason))) group.reasons.push(s.reason)
+    groups.set(key, group)
+  }
+  return [...groups.values()].map((g) => ({
+    ...g,
+    reasons: (["catalog", "order", "title"] as const).flatMap((kind) => g.reasons.filter((r) => r.kind === kind)),
+  }))
+}
+
+export type StagedCluster =
+  | { kind: "catalog"; catalog: string; pageIds: string[] }
+  | { kind: "order"; order: string; pageIds: string[] }
+  | { kind: "title"; title: string; pageIds: string[] }
+  | { kind: "loose"; pageIds: string[] }
+
+/**
+ * Sort staged pages into what reads as belonging together, for a person to
+ * place with one pick: pages sharing a catalog number or a store's order
+ * number (named by the one its first page read), then pages reading the
+ * same title (and no two arrangers), then the rest, loose. Each group in the
+ * order its first page was scanned; one page alone is no group.
+ *
+ * The title groups were added on 2026-11-17: of the 90 pages left unsorted by
+ * that day's printer sessions, 12 read "Highlights from Frozen", 5 "For the
+ * first time in forever" and 4 "Musikk fra Snøfall", and no set had either
+ * title yet. Scan order and a shared copyright line still group nothing.
+ */
+export function clusterStagedPages(
+  pages: Array<{ id: string; fingerprints: string[]; title?: string; arrangers?: string[] }>,
+): StagedCluster[] {
+  // Exact only: BDM00030 and BDM00031 are two pieces of one series, and
+  // here nothing else would catch the mix-up.
+  // A page may read two numbers (a dashed one under the title and one in the
+  // footer), so a group keeps every number its pages read.
+  const byCatalog: Array<{ print: string; prints: Set<string>; pageIds: string[] }> = []
+  for (const page of pages) {
+    const catalogs = printIdsOf(page.fingerprints)
+    if (catalogs.length === 0) continue
+    const cluster = byCatalog.find((c) => catalogs.some((fp) => c.prints.has(fp)))
+    if (cluster) {
+      cluster.pageIds.push(page.id)
+      for (const fp of catalogs) cluster.prints.add(fp)
+    } else {
+      byCatalog.push({ print: catalogs[0], prints: new Set(catalogs), pageIds: [page.id] })
+    }
+  }
+  const catalogGroups = byCatalog.filter((c) => c.pageIds.length >= 2)
+  const inCatalogGroup = new Set(catalogGroups.flatMap((c) => c.pageIds))
+  const byTitle: Array<{ title: string; titles: string[]; arrangers: string[]; pageIds: string[] }> = []
+  for (const page of pages) {
+    if (inCatalogGroup.has(page.id)) continue
+    const title = page.title ? usableTitle(page.title) : null
+    if (!title) continue
+    const arrangers = normalizeNames(page.arrangers ?? [])
+    const cluster = byTitle.find((c) => titlesMatch(c.title, title) && !arrangersConflict(c.arrangers, arrangers))
+    if (cluster) {
+      cluster.pageIds.push(page.id)
+      cluster.titles.push(page.title?.trim() ?? title)
+      cluster.arrangers = [...new Set([...cluster.arrangers, ...arrangers])]
+    } else {
+      byTitle.push({ title, titles: [page.title?.trim() ?? title], arrangers, pageIds: [page.id] })
+    }
+  }
+  const titleGroups = byTitle.filter((c) => c.pageIds.length >= 2)
+  const grouped = new Set([...inCatalogGroup, ...titleGroups.flatMap((c) => c.pageIds)])
+  const loose = pages.map((p) => p.id).filter((id) => !grouped.has(id))
+  return [
+    ...catalogGroups.map((c): StagedCluster => {
+      const reason = printReason(c.print)
+      return reason.kind === "order"
+        ? { kind: "order", order: reason.order, pageIds: c.pageIds }
+        : { kind: "catalog", catalog: c.print.slice("cat:".length), pageIds: c.pageIds }
+    }),
+    ...titleGroups.map((c): StagedCluster => ({ kind: "title", title: mostCommon(c.titles), pageIds: c.pageIds })),
+    ...(loose.length > 0 ? [{ kind: "loose" as const, pageIds: loose }] : []),
+  ]
+}
+
+/** The spelling read most often, the first one read on a tie. */
+function mostCommon(values: string[]): string {
+  const counts = new Map<string, number>()
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1)
+  return [...counts].reduce((best, next) => (next[1] > best[1] ? next : best))[0]
+}
