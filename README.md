@@ -174,3 +174,9 @@ hey-baby--arr-smith/
   alto-sax-1.png
   snare-1.png
 ```
+
+## License
+
+Notegruva is free software under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). You may run, change and share it. If you run a changed version as a service for others, you must offer them its source code under the same license.
+
+Copyright (C) 2026 Håkon Krogh.
