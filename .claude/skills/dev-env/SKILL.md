@@ -25,6 +25,8 @@ mid-session (`hk/investigate-...` became `hk/director-score-parts-...` while the
 kept the old name). Read `git branch --show-current` before checkout, commit or push;
 never type the branch name from the path.
 
+**The repo is public (since 2026-12-05, AGPL-3.0).** Every commit, branch, PR title, PR body, review note and comment can be read by anyone, and a pushed commit stays reachable even after a force-push. So never put in them: a real page image (fixtures live in `~/notegruva-fixtures`, see the common skill), a member's or sender's name or address, an org's private details, prices or deal terms, secrets, or production row ids. Counts, stage names and song titles are fine. Write "a set in prod" rather than its id, and keep prod evidence in the session, not the PR. The old history is in the private `hakonkrogh/notegruva-archive` (git remote `archive`), and its PR numbers (1 to 286) are not the new repo's.
+
 **Since 2026-11-17 the user-level review gate skips this repo** (any repo under `~/code/private`): `gh pr create` opens with no marker and no forced reviews (PR 223). Run the reviews when the user asks. The rest of this paragraph and the next is how the gate works where it still applies.
 
 **`gh pr create` is gated by a hook.** It blocks the whole Bash command until you have
