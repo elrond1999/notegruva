@@ -13,6 +13,7 @@
  * and 212 mm wide, so A4 cuts too.
  */
 import sharp from "sharp"
+import { detectWithTesseract } from "@notegruva/ocr"
 
 export type ScanEdge = "top" | "bottom" | "left" | "right"
 
@@ -38,8 +39,88 @@ const MIN_INK = 0.006
 const BORDER_INK = 0.6
 const BORDER_ROWS = 1
 
-/** The closest edge the ink comes to, when it is close enough. Pure, for tests. */
-export function findScanCut(gray: Uint8Array, width: number, height: number): ScanCut | null {
+/** Read only a narrow strip at the suspected edge, with the edge at the
+ * bottom. A page footer is upright there regardless of how the sheet was fed. */
+const FOOTER_STRIP = 0.055
+const FOOTER_ROTATION: Record<ScanEdge, number> = { top: 180, bottom: 0, left: 270, right: 90 }
+const FOOTER_BOX_PADDING = 2
+
+interface InkBox {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+function originalBox(box: InkBox, edge: ScanEdge, width: number, height: number): InkBox {
+  switch (edge) {
+    case "bottom": return box
+    case "top": return { ...box, left: width - box.left - box.width, top: height - box.top - box.height }
+    case "left": return { left: width - box.top - box.height, top: box.left, width: box.height, height: box.width }
+    case "right": return { left: box.top, top: height - box.left - box.width, width: box.height, height: box.width }
+  }
+}
+
+/** A legible copyright block can run close to the edge on a whole page.
+ * Require both the notice and a publishing line. Erase only that block's
+ * OCR boxes so that ink outside the footer still participates in the check. */
+async function removeCopyrightFooter(
+  input: Buffer,
+  gray: Uint8Array,
+  width: number,
+  height: number,
+  edge: ScanEdge,
+): Promise<boolean> {
+  const source = sharp(input)
+  const { width: sourceWidth, height: sourceHeight } = await source.metadata()
+  if (!sourceWidth || !sourceHeight) return false
+  const vertical = edge === "left" || edge === "right"
+  const sourceDepth = vertical ? sourceWidth : sourceHeight
+  const stripDepth = Math.ceil(sourceDepth * FOOTER_STRIP)
+  const crop = vertical
+    ? { left: edge === "left" ? 0 : sourceWidth - stripDepth, top: 0, width: stripDepth, height: sourceHeight }
+    : { left: 0, top: edge === "top" ? 0 : sourceHeight - stripDepth, width: sourceWidth, height: stripDepth }
+  // Crop in the scan's coordinates first. Sharp can apply a 90° rotation
+  // before extraction when both operations are in the same pipeline.
+  const strip = await source.extract(crop).flatten({ background: "#ffffff" }).grayscale()
+    .raw().toBuffer({ resolveWithObject: true })
+  const { data, info } = await sharp(strip.data, { raw: strip.info }).rotate(FOOTER_ROTATION[edge])
+    .resize({ width: 2200, withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true })
+  const lines = (await detectWithTesseract(data, { pageSegMode: 6, timeoutMs: 1500 }))
+    .flatMap(({ text, box }) => box?.length === 4
+      ? [{ text, left: box[0][0], top: box[0][1], right: box[2][0], bottom: box[2][1] }]
+      : [])
+    .sort((a, b) => a.top - b.top)
+  const start = lines.findIndex((line) => /\bcopyright\b|©/i.test(line.text))
+  const end = lines.findIndex((line, i) => i > start && /\b(?:published by|all rights reserved)\b/i.test(line.text))
+  if (start < 0 || end < 0 || lines[end].bottom >= info.height - FOOTER_BOX_PADDING) return false
+
+  const uprightWidth = vertical ? height : width
+  const uprightHeight = vertical ? width : height
+  const analyzedStripDepth = stripDepth / sourceDepth * uprightHeight
+  const offset = uprightHeight - analyzedStripDepth
+  const scaleX = uprightWidth / info.width
+  const scaleY = analyzedStripDepth / info.height
+
+  for (const line of lines.slice(start, end + 1)) {
+    const left = Math.max(0, Math.floor(line.left * scaleX) - FOOTER_BOX_PADDING)
+    const right = Math.min(uprightWidth, Math.ceil(line.right * scaleX) + FOOTER_BOX_PADDING)
+    const top = Math.max(0, Math.floor(offset + line.top * scaleY) - FOOTER_BOX_PADDING)
+    const bottom = Math.min(uprightHeight, Math.ceil(offset + line.bottom * scaleY) + FOOTER_BOX_PADDING)
+    const ink = originalBox({ left, top, width: right - left, height: bottom - top }, edge, width, height)
+    for (let y = ink.top; y < ink.top + ink.height; y++) {
+      const start = y * width + ink.left
+      gray.fill(255, start, start + ink.width)
+    }
+  }
+  return true
+}
+
+interface ScanCutEvidence extends ScanCut {
+  inkShare: number
+}
+
+function findScanCutEvidence(gray: Uint8Array, width: number, height: number): ScanCutEvidence | null {
   const rows = new Int32Array(height)
   const columns = new Int32Array(width)
   for (let y = 0; y < height; y++) {
@@ -50,25 +131,31 @@ export function findScanCut(gray: Uint8Array, width: number, height: number): Sc
       }
     }
   }
-  const gapFrom = (ink: Int32Array, lineLength: number, reverse: boolean): number | null => {
+  const gapFrom = (edge: ScanEdge, ink: Int32Array, lineLength: number, reverse: boolean): ScanCutEvidence | null => {
     const limit = Math.ceil(ink.length * MAX_GAP)
     for (let d = 0; d <= limit && d < ink.length; d++) {
       const count = ink[reverse ? ink.length - 1 - d : d]
       if (d <= BORDER_ROWS && count >= lineLength * BORDER_INK) return null
-      if (count >= lineLength * MIN_INK) return d / ink.length
+      if (count >= lineLength * MIN_INK) return { edge, gap: d / ink.length, inkShare: count / lineLength }
     }
     return null
   }
-  const candidates: Array<{ edge: ScanEdge; gap: number | null }> = [
-    { edge: "top", gap: gapFrom(rows, width, false) },
-    { edge: "bottom", gap: gapFrom(rows, width, true) },
-    { edge: "left", gap: gapFrom(columns, height, false) },
-    { edge: "right", gap: gapFrom(columns, height, true) },
+  const candidates = [
+    gapFrom("top", rows, width, false),
+    gapFrom("bottom", rows, width, true),
+    gapFrom("left", columns, height, false),
+    gapFrom("right", columns, height, true),
   ]
-  return candidates.reduce<ScanCut | null>(
-    (best, c) => (c.gap !== null && (best === null || c.gap < best.gap) ? { edge: c.edge, gap: c.gap } : best),
+  return candidates.reduce<ScanCutEvidence | null>(
+    (best, candidate) => candidate && (!best || candidate.gap < best.gap) ? candidate : best,
     null,
   )
+}
+
+/** The closest edge the ink comes to, when it is close enough. Pure, for tests. */
+export function findScanCut(gray: Uint8Array, width: number, height: number): ScanCut | null {
+  const evidence = findScanCutEvidence(gray, width, height)
+  return evidence ? { edge: evidence.edge, gap: evidence.gap } : null
 }
 
 /** Check one page as it came in. Null when the page looks whole. */
@@ -79,5 +166,17 @@ export async function detectScanCut(input: Buffer): Promise<ScanCut | null> {
     .resize({ width: ANALYSIS_WIDTH, withoutEnlargement: true })
     .raw()
     .toBuffer({ resolveWithObject: true })
-  return findScanCut(new Uint8Array(data.buffer, data.byteOffset, data.length), info.width, info.height)
+  const { width, height } = info
+  const evidence = findScanCutEvidence(data, width, height)
+  if (!evidence) return null
+  const { edge, gap, inkShare } = evidence
+  const cut = { edge, gap }
+  // A nearly solid line is not the edge of a printed sentence.
+  if (inkShare >= BORDER_INK) return cut
+  try {
+    if (await removeCopyrightFooter(input, data, width, height, cut.edge)) return findScanCut(data, width, height)
+  } catch {
+    // Tesseract is optional. Keep the original edge evidence if it cannot read the strip.
+  }
+  return cut
 }
