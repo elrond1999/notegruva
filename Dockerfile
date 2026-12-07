@@ -75,6 +75,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 COPY tsconfig.base.json turbo.json ./
 COPY packages packages
 COPY apps/web apps/web
+COPY test-support test-support
 
 # WorkOS redirect URI (M10). It's a `NEXT_PUBLIC_*` var, so Next inlines it at
 # build time — it must be present here, not just at runtime. Non-secret (a URL),
