@@ -23,6 +23,10 @@ const accessHref = `mailto:${contactEmail}?subject=${encodeURIComponent(
   "Tilgang til Notegruva",
 )}`
 
+// The whole product is open source (AGPL-3.0) in a public GitHub repo.
+const githubUrl = "https://github.com/hakonkrogh/notegruva"
+const licenseName = "AGPL-3.0"
+
 // Bilingual keyword spread (NO + EN) for crawlers and LLM retrieval. Mirrors the
 // product's domain language: digitalization & synchronization of sheet music
 // into an ensemble's external archive. The archive is deliberately generic in
@@ -168,6 +172,13 @@ const faq = [
       `${contactEmail}. Bruker ensemblet ditt allerede Notegruva? Be ` +
       `dirigenten om en invitasjon.`,
   },
+  {
+    q: "Er Notegruva åpen kildekode?",
+    a:
+      `Ja. All koden ligger åpent på GitHub (${githubUrl}) under lisensen ` +
+      `${licenseName}. Du kan lese hvordan alt virker, melde feil og foreslå ` +
+      `endringer.`,
+  },
 ]
 
 const workflow = [
@@ -273,6 +284,7 @@ const jsonLd = {
       url: `${siteUrl}/`,
       logo: `${siteUrl}/logo-512.png`,
       email: contactEmail,
+      sameAs: [githubUrl],
       description: descriptionEn,
       contactPoint: {
         "@type": "ContactPoint",
@@ -291,6 +303,9 @@ const jsonLd = {
       operatingSystem: "Web",
       inLanguage: ["no", "en"],
       description,
+      license: "https://www.gnu.org/licenses/agpl-3.0.html",
+      isAccessibleForFree: true,
+      sameAs: [githubUrl],
       softwareRequirements:
         "Konto i ensemblets notearkiv for synkronisering — Styreportalen (Tutti) er støttet i dag",
       isRelatedTo: {
@@ -950,6 +965,20 @@ const jsonLd = {
           </div>
         </section>
 
+        <section>
+          <div class="container">
+            <h2 class="section-title">Åpen kildekode</h2>
+            <p class="section-intro">
+              Notegruva er åpen kildekode under lisensen {licenseName}. All koden
+              ligger på GitHub: du kan se hvordan sidene behandles, melde feil og
+              foreslå endringer.
+            </p>
+            <div class="cta-row" style="justify-content: flex-start;">
+              <a class="btn btn-soft" href={githubUrl} rel="noopener">Se koden på GitHub</a>
+            </div>
+          </div>
+        </section>
+
         <section class="access">
           <div class="container">
             <h2 class="section-title">Prøv Notegruva</h2>
@@ -973,7 +1002,7 @@ const jsonLd = {
           Note<span class="brand-mark-accent">gruva</span>
         </p>
         <span>
-          <a href={accessHref}>{contactEmail}</a> · <a href={loginHref}>Logg inn</a>
+          <a href={accessHref}>{contactEmail}</a> · <a href={githubUrl} rel="noopener">GitHub</a> · <a href={loginHref}>Logg inn</a>
         </span>
       </footer>
     </div>
