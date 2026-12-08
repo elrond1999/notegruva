@@ -6,6 +6,7 @@
 > module, is the destination built and supported today.
 > Site: https://notegruva.no · App: https://app.notegruva.no ·
 > Contact: hei@notegruva.no · Visible site language: Norwegian (bokmål).
+> Open source (AGPL-3.0): https://github.com/hakonkrogh/notegruva
 
 ## What it does
 
