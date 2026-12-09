@@ -44,9 +44,12 @@ band still wants to see how much Notegruva has done for it.
   worked on.
 - While cleanup is enabled, a published set that will be cleaned up says so on
   its page: "Bildene slettes 12. mars 2027. Notesettet ligger i Styreportalen."
-- Pages that arrive later for the same piece never join a cleaned-up set. They
-  become a new set, as if the old one were not there, and its upload finds the
-  existing archive entry the usual way (same or near title).
+- Nothing stops working, and the tab says so first. Pages that arrive later
+  for the same piece never join a cleaned-up set. They become a new set, and
+  its upload finds the existing archive entry the usual way (same or near
+  title). A new voice is added to the entry. A page for a voice the cleaned-up
+  set already uploaded is uploaded as an extra file under that voice
+  ("Horn 1 (tillegg)"), since the old pages it would be merged with are gone.
 
 ## Out of scope
 
@@ -70,6 +73,14 @@ band still wants to see how much Notegruva has done for it.
 - Keep a record and mark it cleaned up, rather than deleting the set, so the
   totals and the cost tab still count it (owner, 2026-12-09).
 - Later pages make a normal new set (owner, 2026-12-09).
+- A later page for a voice the cleaned-up set uploaded goes up as an extra file
+  under the same voice, not dropped (owner, 2026-12-09). Without this, today's
+  rule (never replace a voice with fewer pages) would leave the page out.
+  Not yet checked live that Styreportalen accepts two files under one voice
+  (`styreportalen-docs` lists several files per voice as unseen). The first
+  build task checks it on a throwaway entry, with the owner's OK since it
+  writes to the portal. If it does not work, this decision comes back to the
+  owner before any code.
 - The saving is shown as storage cost at list price without markup, the same
   basis as the *Kostnad* tab, for every org with the flag (also one without the
   `costs` flag). It is an estimate: per-page blob sizes are not stored, so it

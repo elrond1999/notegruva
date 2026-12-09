@@ -23,10 +23,12 @@
 >
 > The *Opprydding* tab says what the choice means before the director makes it:
 >
+> - **Nothing stops working:** the parts stay in Styreportalen, and pages that
+>   turn up later for the same piece (a voice that was missing, a lost page) can
+>   still be uploaded to the same entry in Styreportalen.
 > - **What happens to a cleaned-up set:** its pages and images are deleted for
->   good; it can no longer be opened, uploaded again or changed; the archive
->   entry is not touched; the set still counts in the totals and the *Kostnad*
->   tab.
+>   good; it can no longer be opened in Notegruva; the archive entry is not
+>   touched; the set still counts in the totals and the *Kostnad* tab.
 > - **What it would reach, for each choice of days:** how many sets and pages
 >   would be cleaned up on the next run ("Med 90 dager: 42 notesett, 3 100
 >   sider"), with the list of those sets (title, when it was uploaded), and how
@@ -46,9 +48,15 @@
 > it was cleaned up and links to the archive entry. It cannot be undone.
 >
 > It still counts. The total at the top of the home page includes it, and the
-> *Kostnad* tab still lists it by name in the months it was worked on. Pages that
-> arrive later for the same piece never join it: they become a new set, and its
-> upload finds the existing archive entry the usual way.
+> *Kostnad* tab still lists it by name in the months it was worked on.
+>
+> Nothing stops working. Pages that arrive later for the same piece never join
+> the cleaned-up set: they become a new set, and its upload finds the existing
+> archive entry the usual way. A voice the entry does not have yet is added. A
+> page for a voice the cleaned-up set already uploaded (a lost page 3 of Horn 1)
+> cannot be merged into that file any more, since the old pages are gone, so it
+> goes up as an extra file under the same voice, named "Horn 1 (tillegg)", and
+> the set's page says so.
 
 ### Changed: 6. Browse the working set
 
@@ -149,3 +157,19 @@ Becomes:
 > *Cleaned-up note sets*): the *Opprydding* tab appears for its directors. The
 > flag alone deletes nothing; the org's own setting decides whether and when it
 > runs. Removing the flag stops cleanup and keeps the setting.
+
+## docs/spec/external-sync.md
+
+### Changed: The sink abstraction (the re-sync paragraph)
+
+Add after the sentence on voices the entry already has:
+
+> **A voice from a cleaned-up set.** When a set uploads into an entry that a
+> cleaned-up set uploaded to (same `external_id`), and a part's voice is in that
+> set's `external_parts`, the part cannot replace the old file (its pages are
+> gone, so it would have fewer pages). `notefil-plan.ts` plans it as `extra`
+> instead: the part is uploaded as a new notefil tagged with the same voice and
+> named "<voice> (tillegg)", and the old file stays. The set's page lists it
+> ("Horn 1: lagt til som ekstra fil, siden de første sidene er ryddet opp"). A
+> voice the entry has from anywhere else (typed in by hand, another set that
+> still exists) keeps today's rule.
