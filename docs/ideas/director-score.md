@@ -45,7 +45,7 @@ With 21 parts in one system, the staff is 5.1 mm tall on an A4 page: normal for 
 - Let the director pick paper (A3 → A4 pages, A4 → A5 pages) and which parts to include.
 - Move detection into `packages/core` (it is pure pixels plus the OCR provider); keep rendering and PDF in the web app next to `pdf-assemble.ts`.
 
-Re-typesetting the music through OMR (MusicXML + an engraver) was considered and rejected: note-level errors on every page, and the good open-source OMR engines (Audiveris, homr) are AGPL, which our dependency policy forbids.
+Re-typesetting the music through OMR (MusicXML + an engraver) was considered and rejected for now: note-level errors on every page. The second reason given here before, that the good open-source engines (Audiveris, homr) are AGPL, is weaker since the repo itself became AGPL-3.0 (2026-12-05), though the dependency policy still forbids it. A later spike with homr, and what notes as data could do for both directions on this page, is in `musicxml-omr.md`.
 
 ## The other way: parts from a score
 
@@ -71,7 +71,7 @@ Known gaps:
 - **Text over the top staff only** (rehearsal marks, tempo, "D.S.") belongs to every part but is cut away from the rest. Box frames are too small at this resolution for the frame finder. Needs reading the top band once and redrawing it in each part.
 - **Condensed scores** that hide resting staves on some pages: staff N is no longer the same instrument. Needs label OCR on every system (labels are abbreviations there).
 - **Shared staves** ("Fl. 1/2", "a2", divisi): an image cannot be split into two players. Both get the shared staff, which is what many publishers print anyway.
-- **Concert-pitch (C) scores** would need transposing, which images cannot do (only OMR could). This score is transposed (B♭ clarinets in G), which is the common case for wind band.
+- **Concert-pitch (C) scores** would need transposing, which images cannot do (only OMR could, see `musicxml-omr.md`). This score is transposed (B♭ clarinets in G), which is the common case for wind band.
 - **Page turns and cues** are not planned for.
 - **Licence.** This Noteservice PDF says the band may print and copy parts for its own members, so this use is allowed for it. Other publishers differ.
 

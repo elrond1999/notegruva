@@ -73,6 +73,9 @@ Four dimensions were surveyed against the licensing + CPU-feasibility constraint
   on GPU and does full transcription, not our metadata tasks.
 - No OMR tool does **rehearsal-letter spotting or header OCR** at all (two of our needs).
 - Keep template matching + projection-profile staff counting; send the rest to the VLM.
+- **Update 2026-12-09:** the repo itself is AGPL-3.0 since 2026-12-05, so the licence
+  point above no longer settles it (the dependency policy has not been changed). homr
+  was tried on one set and parked: `docs/ideas/musicxml-omr.md`.
 
 ### Newer Paddle versions
 - We are on the current classic generation; there is **no "PP-OCRv6"**. Version-bumping
