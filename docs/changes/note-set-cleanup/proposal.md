@@ -18,9 +18,10 @@ band still wants to see how much Notegruva has done for it.
   under *Innstillinger* → *Opprydding* whether it runs, and how long after a
   set's last upload: 30, 90, 180 or 365 days. It starts disabled, so nothing is
   deleted until a director has chosen it.
-- Before choosing, the tab shows what it means: what happens to a cleaned-up
-  set (deleted for good, cannot be opened, uploaded again or changed, archive
-  untouched, still counted), and for each choice of days how many sets and
+- Before choosing, the tab shows what it means: first that nothing stops
+  working (the parts stay in Styreportalen, later pages can still go to the
+  same entry), then what happens to a cleaned-up set (images deleted for good,
+  cannot be opened in Notegruva, archive untouched, still counted), and for each choice of days how many sets and
   pages the next run would take, which ones, which published sets it leaves
   alone and why, and about how much storage cost that saves per month.
   Enabling it asks once more with the same numbers.
