@@ -1,6 +1,6 @@
 # Delete all of one organization's data
 
-Status: proposed <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-09
 
 ## Why
@@ -70,12 +70,11 @@ in the WorkOS dashboard, easy to get half right. A heavy band leaves about
   set with a sync `queued` or `running`, so it never deletes under a running
   worker. 3 months after a band stops there is none; if there is one, something
   is wrong and a person should look. (2026-12-09)
+- A member whose WorkOS user is in no other organization has the user
+  deleted too, so their name and email leave WorkOS. (owner, 2026-12-09)
+- The agreement's version 0 says 3 months, with no new version number: no
+  org has accepted it yet. (owner, 2026-12-09)
 
 ## Open questions
 
-1. A member whose WorkOS user is in no other organization: delete the user
-   (name and email gone from WorkOS), or only the membership? Proposal: delete
-   the user. A person in another band, or the owner, keeps their user.
-2. Change the agreement text from 30 days to 3 months in version 0, without a
-   new version number? No org has accepted it yet (acceptance is not built),
-   so nobody agreed to the 30 days. Proposal: yes.
+None.

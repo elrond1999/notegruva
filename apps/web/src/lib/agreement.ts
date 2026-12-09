@@ -170,7 +170,7 @@ Databehandleren gjør tilgjengelig all informasjon som trengs for å vise at avt
 
 ## 13. Varighet og sletting
 
-Avtalen varer så lenge organisasjonen bruker Notegruva. Når avtalen opphører, sletter databehandleren alle organisasjonens data, også skannede sider, innen 30 dager. Før det kan den behandlingsansvarlige be om å få notene sine utlevert. Databehandleren bekrefter slettingen skriftlig når den er gjort.
+Avtalen varer så lenge organisasjonen bruker Notegruva. Når avtalen opphører, sletter databehandleren alle organisasjonens data, også skannede sider, innen 3 måneder. Før det kan den behandlingsansvarlige be om å få notene sine utlevert. Databehandleren bekrefter slettingen skriftlig når den er gjort.
 
 ## 14. Endringer
 

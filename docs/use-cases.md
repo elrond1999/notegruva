@@ -419,6 +419,12 @@ The numbers are worked out from what the app measures, at list prices and withou
 
 Only directors see the tab, only in an organization where the team has enabled it (WorkOS metadata `costs: enabled`), and they see only their own organization. A demo never has it. It shows direct cost, so it is for organizations that pay direct cost. When an organization later pays a margin, the tab must show its price instead; that is not built.
 
+### UC-11: A band stops using Notegruva
+
+A band that stops keeps its data for 3 months and pays only for storage in that time, so it can come back or ask for its notes. Then everything it left is deleted: its note sets and pages, the scans and PDFs behind them, its email log, approved senders, SFTP login and saved Styreportalen login, its usage and cost counts, and the organization itself in WorkOS with its memberships. A member who is in no other organization loses their login too. What the band published to Styreportalen stays there: that archive is the band's own.
+
+The owner does this with a script, never the app: it first shows what it would delete and how many bytes, and deletes only when told again.
+
 ## Data model
 
 ```
