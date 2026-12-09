@@ -123,6 +123,10 @@ A thin command-line wrapper (`@notegruva/cli`) for batch processing outside the 
 - Delegates to `@notegruva/core` for all processing.
 - Uses the local filesystem as storage — reads from `data/inbox/`, writes to `data/library/`.
 - No database — filesystem-as-database with deterministic naming: `<song-slug>--arr-<arranger-slug>/<instrument-slug>-<voice>.ext`.
+
+### Operator commands (local Node.js)
+
+`pnpm ops <command>` runs a command from `apps/web/src/ops/` on the owner's machine, against the environment in `apps/web/.env.local` (production after `pnpm env:pull`). They live in the web app because they use its database and storage code. A command that writes is a dry run until `--execute`, and every write goes through `ctx.apply`, which only reports in a dry run. Flags are typed (`@commander-js/extra-typings`, a dev dependency like the rest of this tooling). How to write one: `defineOpsCommand` in `src/ops/define.ts` and the `ops-cli` skill.
 - Has access to system binaries (poppler for PDF splitting, native tesseract). The Fly container installs the same binaries, so the CLI and web app no longer diverge on this axis.
 - Run during development: `npx tsx packages/cli/src/index.ts <command>`.
 

@@ -55,5 +55,6 @@ Deeper guidance for writing code lives in skill files. Read the relevant skill b
 - `.claude/skills/preview-ui/SKILL.md` — seeing UI states for real (Storybook + headless screenshots)
 - `.claude/skills/brand/SKILL.md` — palette, wordmark, favicon state and the pixel-art logo pipeline
 - `.claude/skills/privacy-docs/SKILL.md`: where personal data lives, which vendors receive it, and the decisions for the data processing agreement. Read before adding a log, column or vendor that touches member or sender data
+- `.claude/skills/ops-cli/SKILL.md`: operator commands (`pnpm ops <command>`): typed flags, dry run by default, `--execute` to write. Read before adding or running a script against production
 
 When you notice a change in coding preferences, conventions, or patterns during a conversation, silently update the relevant skill file(s) to reflect the change. Keep skills accurate and current.

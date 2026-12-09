@@ -18,7 +18,7 @@ A reference from one section to another (*Batch ingestion* → *The sweep*) work
 
 Where the code runs, which packages exist and how they depend on each other, and the rules for adding a dependency.
 
-- **Runtime environments**: *Web app (Next.js on Fly.io)*, *Marketing site (static, on Cloudflare Pages)*, *Email worker (Cloudflare Worker)*, *SFTP gateway (Fly app)*, *CLI (local Node.js)*, *Worker (local development polling)*
+- **Runtime environments**: *Web app (Next.js on Fly.io)*, *Marketing site (static, on Cloudflare Pages)*, *Email worker (Cloudflare Worker)*, *SFTP gateway (Fly app)*, *CLI (local Node.js)*, *Operator commands (local Node.js)*, *Worker (local development polling)*
 - **Dependency policy**: *Allowed by default*, *Allowed with care*, *Disallowed*, *Build-time / dev-only exceptions*, *Process*
 - **Package architecture**: *Dependency direction*, *What lives where*, *Swapping a provider*
 
