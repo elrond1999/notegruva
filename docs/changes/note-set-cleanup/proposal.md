@@ -18,6 +18,12 @@ band still wants to see how much Notegruva has done for it.
   under *Innstillinger* → *Opprydding* whether it runs, and how long after a
   set's last upload: 30, 90, 180 or 365 days. It starts disabled, so nothing is
   deleted until a director has chosen it.
+- Before choosing, the tab shows what it means: what happens to a cleaned-up
+  set (deleted for good, cannot be opened, uploaded again or changed, archive
+  untouched, still counted), and for each choice of days how many sets and
+  pages the next run would take, which ones, which published sets it leaves
+  alone and why, and about how much storage cost that saves per month.
+  Enabling it asks once more with the same numbers.
 - When enabled, Notegruva cleans up a note set by itself once that time has
   passed since its last upload to the archive.
 - Only a set that is fully in the archive is cleaned up: status *Publisert*,
@@ -64,6 +70,10 @@ band still wants to see how much Notegruva has done for it.
 - Keep a record and mark it cleaned up, rather than deleting the set, so the
   totals and the cost tab still count it (owner, 2026-12-09).
 - Later pages make a normal new set (owner, 2026-12-09).
+- The saving is shown as storage cost at list price without markup, the same
+  basis as the *Kostnad* tab, for every org with the flag (also one without the
+  `costs` flag). It is an estimate: per-page blob sizes are not stored, so it
+  uses the org's average bytes per page.
 - Page rows are deleted too, not only images: they hold OCR text, which can
   hold names (privacy-docs), and the record only needs counts.
 - The cleanup runs in the existing sweep (the SFTP gateway's tick), at most

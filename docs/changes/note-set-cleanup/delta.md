@@ -18,8 +18,26 @@
 > no page arrived, moved or changed since the last upload. A set where some pages
 > stayed in Notegruva (not approved, held back, or with no voice) is left alone,
 > since those pages exist nowhere else. While cleanup is enabled, the page of a
-> published set says when it will happen: "Bildene slettes 12. mars 2027. Notesettet ligger i
-> Styreportalen."
+> published set says when it will happen: "Bildene slettes 12. mars 2027.
+> Notesettet ligger i Styreportalen."
+>
+> The *Opprydding* tab says what the choice means before the director makes it:
+>
+> - **What happens to a cleaned-up set:** its pages and images are deleted for
+>   good; it can no longer be opened, uploaded again or changed; the archive
+>   entry is not touched; the set still counts in the totals and the *Kostnad*
+>   tab.
+> - **What it would reach, for each choice of days:** how many sets and pages
+>   would be cleaned up on the next run ("Med 90 dager: 42 notesett, 3 100
+>   sider"), with the list of those sets (title, when it was uploaded), and how
+>   many published sets are left alone because some pages stayed in Notegruva.
+> - **What it saves:** the storage cost those sets have now, per month ("sparer
+>   omtrent 25 kr i måneden"), at the same list prices as the *Kostnad* tab and
+>   without any markup. The tab says it is an estimate and that the saving grows
+>   as more sets are published.
+>
+> Enabling it asks once more with the same numbers ("42 notesett ryddes opp i
+> natt. Det kan ikke angres.").
 >
 > Cleaning up deletes the set's pages and every image of them. What stays is a
 > small record: the title, the credits, the link to the archive entry, how many
@@ -69,7 +87,14 @@ Becomes:
 > primary key, `enabled` boolean default false, `after_days` one of 30, 90,
 > 180, 365, default 90, `updated_at`; no row means disabled),
 > `cleanUpPublishedSets()` in `lib/note-set-cleanup.ts` cleans up every set that
-> has been in the archive for `after_days`. Only directors change the row, on
+> has been in the archive for `after_days`. The same selection, as
+> `cleanupPreview(orgId)`, gives the tab its numbers for each of the four
+> choices: the sets the next run would take (id, title, `external_ingested_at`,
+> pages), the published sets it skips and why, and the estimated saving. The
+> saving is the sets' pages times the org's average bytes per page (its latest
+> `storage_usage` bytes over its page count), priced with `S3_USD_PER_GB_MONTH`
+> and `USD_NOK` from `lib/metrics/cost-prices.ts`, so it matches the *Kostnad*
+> tab. Blob sizes per page are not stored, so it is an estimate. Only directors change the row, on
 > *Innstillinger* → *Opprydding*, which only orgs with the flag see:
 >
 > - **Which sets:** `cleaned_up_at` is null, `external_ingest_status = 'done'`,
