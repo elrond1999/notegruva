@@ -14,6 +14,7 @@
     "deploy:email": "pnpm --filter @notegruva/email-worker run deploy",
     "deploy:sftp": "fly deploy --ha=false --config apps/sftp-gateway/fly.toml --dockerfile apps/sftp-gateway/Dockerfile .",
     "env:pull": "bash scripts/env-pull.sh",
+    "ops": "pnpm --silent --filter @notegruva/web run ops",
     "start": "turbo run start --filter=@notegruva/web",
     "story": "pnpm --filter @notegruva/web run storybook",
     "test": "turbo run test",
