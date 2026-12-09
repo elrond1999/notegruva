@@ -60,7 +60,7 @@ How a printer uploads scans over SFTP.
 
 Sign-in, organizations, roles and members.
 
-- **Organizations and members**: *Demo orgs*, *Organization feature flags*, *AI is opt-in per organization*, *Pages shown to a development agent*, *The data processing agreement*
+- **Organizations and members**: *Demo orgs*, *Organization feature flags*, *AI is opt-in per organization*, *Pages shown to a development agent*, *The data processing agreement*, *Deleting an organization*
 
 ### `docs/spec/note-set-status.md`
 

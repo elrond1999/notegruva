@@ -50,7 +50,7 @@ public sub-processor list, and give org admins 30 days notice.
 - Existing orgs: banner for admins, read-only after about 30 days until accepted.
 - Improvement logs (`voice_name_corrections`, `manual_actions`) store no member identity: no email, no user id, no hash. Org id, before/after values and OCR text are fine. Do not add member identity to a new analysis log.
 - US vendors are allowed and listed with country and transfer basis.
-- Retention: all org data deleted within 30 days after the agreement ends. `email_deliveries` rows deleted after 12 months. The 12 months is built: `lib/email-retention.ts`.
+- Retention: all org data deleted 3 months after the band stops (owner, 2026-12-09, stated on the marketing page and in the agreement, section 13). Done with `pnpm ops delete-org` (`apps/web/src/ops/commands/delete-org.ts`) (spec, *Deleting an organization*); what counts as the org's data is `ORG_ROW_SETS` in `lib/org-data.ts`, so a new org-scoped table goes there. `email_deliveries` rows deleted after 12 months: `lib/email-retention.ts`.
 - Sub-processor changes: general approval, 30 days notice by mail to admins, public list page.
 - Text: Norwegian, from the Datatilsynet template (https://www.datatilsynet.no, search "databehandleravtale mal"). Version 0 for pilot bands, lawyer review before wider sale.
 - The processor side is the owner as a private person until a company exists.
@@ -87,6 +87,5 @@ Quick check: `git grep -il -e databehandler -e agreement_accept origin/main -- a
 - No privacy policy or terms anywhere (app, marketing, docs).
 - No public sub-processor list page.
 - No acceptance table or gate.
-- No "delete the whole org" job.
 - `voice_name_corrections.changed_by`: no longer written, and cleared at boot (2026-11-13). The column is still there; drop it in a later change, from `syncSchema` and the `CREATE TABLE` in `src/instrumentation.ts`.
 - S3 objects are public by URL (unguessable id, no access check on the object). See spec, *S3 provider*.
