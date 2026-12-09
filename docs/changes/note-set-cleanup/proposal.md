@@ -13,9 +13,13 @@ band still wants to see how much Notegruva has done for it.
 
 ## What changes
 
-- For an organization with the `cleanup` flag (WorkOS metadata
-  `cleanup: enabled`, set by the owner), Notegruva cleans up a note set by
-  itself 90 days after its last upload to the archive.
+- The `cleanup` flag (WorkOS metadata `cleanup: enabled`, set by the owner)
+  only gives an organization access to the feature. A director then decides
+  under *Innstillinger* → *Opprydding* whether it runs, and how long after a
+  set's last upload: 30, 90, 180 or 365 days. It starts disabled, so nothing is
+  deleted until a director has chosen it.
+- When enabled, Notegruva cleans up a note set by itself once that time has
+  passed since its last upload to the archive.
 - Only a set that is fully in the archive is cleaned up: status *Publisert*,
   and no page arrived, moved or changed since the last upload. A set where some
   pages stayed in Notegruva (not approved, held back, no voice) is left alone,
@@ -32,7 +36,8 @@ band still wants to see how much Notegruva has done for it.
   "Digitalisert med Notegruva: 214 notesett · 9 800 sider", with cleaned-up sets
   included, and the *Kostnad* tab still lists it by name in the months it was
   worked on.
-- A published set that will be cleaned up says so on its page: "Bildene slettes
+- A published set that will be cleaned up says so on its page (only while
+  cleanup is enabled): "Bildene slettes
   12. mars 2027. Notesettet ligger i Styreportalen."
 - Pages that arrive later for the same piece never join a cleaned-up set. They
   become a new set, as if the old one were not there, and its upload finds the
@@ -41,16 +46,21 @@ band still wants to see how much Notegruva has done for it.
 ## Out of scope
 
 - A cleanup button for one set, or keeping one set from being cleaned up.
-- Making the 90 days a setting for the director.
 - Deleting anything in Styreportalen.
 - Getting the images back. Cleanup cannot be undone.
 
 ## Decisions
 
-- Automatic, not a button, and enabled per org by a WorkOS flag (owner,
-  2026-12-09).
-- 90 days after the last upload (owner, 2026-12-09). Same length as the time
-  data is kept after a band stops.
+- Automatic only, no button (owner, 2026-12-09).
+- The WorkOS flag grants access; each org configures whether and when it runs
+  (owner, 2026-12-09). Choices 30, 90, 180 or 365 days, default 90 when a
+  director enables it, starts disabled.
+- The setting lives in our database (`org_cleanup_settings`), not in WorkOS
+  metadata, since WorkOS metadata is what the owner controls and a director
+  changes this one. Only directors can change it; it records when, not who
+  (no member identity in logs, privacy-docs).
+- Changing the setting never deletes at once: a shorter time takes effect on
+  the next daily run, and the set pages show the new date right away.
 - Keep a record and mark it cleaned up, rather than deleting the set, so the
   totals and the cost tab still count it (owner, 2026-12-09).
 - Later pages make a normal new set (owner, 2026-12-09).

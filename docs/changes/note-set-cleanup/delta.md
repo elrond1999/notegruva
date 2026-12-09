@@ -7,15 +7,18 @@
 > ### 7. Clean up what is in the archive
 >
 > Page images are what Notegruva stores the most of (about 6.8 MB a page), and
-> once a set is in the archive the band finds its parts there. So for an
-> organization that has agreed to it (WorkOS metadata `cleanup: enabled`, set by
-> the team), Notegruva cleans up a set by itself 90 days after its last upload.
+> once a set is in the archive the band finds its parts there. So Notegruva can
+> clean up a set by itself some time after its last upload. The team gives an
+> organization access to this (WorkOS metadata `cleanup: enabled`); its
+> directors then choose under **Innstillinger → Opprydding** whether it runs and
+> after how long: 30, 90, 180 or 365 days. It starts disabled, so nothing is
+> deleted until a director has chosen it.
 >
 > Only a set that is fully in the archive is cleaned up: it is *Publisert*, and
 > no page arrived, moved or changed since the last upload. A set where some pages
 > stayed in Notegruva (not approved, held back, or with no voice) is left alone,
-> since those pages exist nowhere else. Until then, the page of a published set
-> says when it will happen: "Bildene slettes 12. mars 2027. Notesettet ligger i
+> since those pages exist nowhere else. While cleanup is enabled, the page of a
+> published set says when it will happen: "Bildene slettes 12. mars 2027. Notesettet ligger i
 > Styreportalen."
 >
 > Cleaning up deletes the set's pages and every image of them. What stays is a
@@ -50,7 +53,8 @@ Was:
 Becomes:
 
 >   cleanedUpAt (nullable: when the set's pages and images were deleted after
->       it had been in the archive for 90 days; the set is then only a record)
+>       it had been in the archive for the org's chosen time; the set is then
+>       only a record)
 >   cleanedUpPages, cleanedUpVoices (nullable: how many it had, for the totals)
 >   approvedAt, approvedBy (nullable — the human sign-off; stale once pages
 
@@ -61,11 +65,15 @@ Becomes:
 > ### Cleaned-up note sets
 >
 > For an org with the `cleanup` flag (*Organizations* → *Organization feature
-> flags*), `cleanUpPublishedSets()` in `lib/note-set-cleanup.ts` cleans up every
-> set that has been in the archive for 90 days (`CLEANUP_AFTER_MS`):
+> flags*) and cleanup enabled in its `org_cleanup_settings` row (`org_id`
+> primary key, `enabled` boolean default false, `after_days` one of 30, 90,
+> 180, 365, default 90, `updated_at`; no row means disabled),
+> `cleanUpPublishedSets()` in `lib/note-set-cleanup.ts` cleans up every set that
+> has been in the archive for `after_days`. Only directors change the row, on
+> *Innstillinger* → *Opprydding*, which only orgs with the flag see:
 >
 > - **Which sets:** `cleaned_up_at` is null, `external_ingest_status = 'done'`,
->   `external_ingested_at` is more than 90 days ago, the derived status is
+>   `external_ingested_at` is more than `after_days` ago, the derived status is
 >   *Publisert* (the archive has every voice), no file has `updated_at` or
 >   `created_at` after `external_ingested_at`, every page went up (no page
 >   without a voice, none left out as unapproved, none held back), and the set is
@@ -112,6 +120,7 @@ Becomes:
 
 ### Added: the `cleanup` flag (under *Organization feature flags*, after the paragraph on `ORG_FEATURES`)
 
-> `cleanup` lets the sweep clean up the org's published sets 90 days after their
-> last upload (*Storage* → *Cleaned-up note sets*). The owner sets it once the
-> band has agreed, since it deletes page images for good.
+> `cleanup` gives the org access to cleaning up published sets (*Storage* →
+> *Cleaned-up note sets*): the *Opprydding* tab appears for its directors. The
+> flag alone deletes nothing; the org's own setting decides whether and when it
+> runs. Removing the flag stops cleanup and keeps the setting.
