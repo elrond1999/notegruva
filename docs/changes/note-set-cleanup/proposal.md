@@ -36,9 +36,8 @@ band still wants to see how much Notegruva has done for it.
   "Digitalisert med Notegruva: 214 notesett · 9 800 sider", with cleaned-up sets
   included, and the *Kostnad* tab still lists it by name in the months it was
   worked on.
-- A published set that will be cleaned up says so on its page (only while
-  cleanup is enabled): "Bildene slettes
-  12. mars 2027. Notesettet ligger i Styreportalen."
+- While cleanup is enabled, a published set that will be cleaned up says so on
+  its page: "Bildene slettes 12. mars 2027. Notesettet ligger i Styreportalen."
 - Pages that arrive later for the same piece never join a cleaned-up set. They
   become a new set, as if the old one were not there, and its upload finds the
   existing archive entry the usual way (same or near title).
@@ -59,8 +58,9 @@ band still wants to see how much Notegruva has done for it.
   metadata, since WorkOS metadata is what the owner controls and a director
   changes this one. Only directors can change it; it records when, not who
   (no member identity in logs, privacy-docs).
-- Changing the setting never deletes at once: a shorter time takes effect on
-  the next daily run, and the set pages show the new date right away.
+- Saving the setting deletes nothing by itself. The next daily run uses it,
+  and the set pages show the new date right away, so a director who picks a
+  shorter time sees which sets it reaches before they go.
 - Keep a record and mark it cleaned up, rather than deleting the set, so the
   totals and the cost tab still count it (owner, 2026-12-09).
 - Later pages make a normal new set (owner, 2026-12-09).
