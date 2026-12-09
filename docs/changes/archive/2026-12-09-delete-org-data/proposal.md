@@ -14,13 +14,13 @@ in the WorkOS dashboard, easy to get half right. A heavy band leaves about
 
 ## What changes
 
-- An operator script, `apps/web/scripts/delete-org.mts`, run by the owner
+- An operator command, `pnpm ops delete-org`, run by the owner
   from a laptop with the production `.env.local`. No UI, no automatic trigger:
   the owner starts it when the billing tool says DELETE.
 - `--org <id>` alone is a dry run. It prints the org's name (from WorkOS), the
   number of rows per table, the number of S3 objects and their bytes per
   category, and what it would remove in WorkOS. It changes nothing.
-- `--org <id> --yes` deletes, in this order, and prints what went:
+- `--org <id> --execute` deletes, in this order, and prints what went:
   1. **S3**: every blob keyed by one of the org's file ids (`raw`,
      `original`, `raw-preview`, `cleaned`, `preview`), source ids (`source`),
      and held email attachments (`email-hold`, from
@@ -66,10 +66,13 @@ in the WorkOS dashboard, easy to get half right. A heavy band leaves about
   promise is "all its data". (2026-12-09)
 - `stage_timings` has no `org_id` and no foreign key; its rows are found by the
   org's note set ids. (2026-12-09)
-- The script refuses `--yes` while the org has a batch not yet `grouped` or a
+- The command refuses `--execute` while the org has a batch not yet `grouped` or a
   set with a sync `queued` or `running`, so it never deletes under a running
   worker. 3 months after a band stops there is none; if there is one, something
   is wrong and a person should look. (2026-12-09)
+- Built on the `pnpm ops` tooling (dry run by default, `--execute` to write)
+  rather than a hand-rolled script with `--yes`, at the owner's request. The
+  tooling is its own PR, below this one in the stack. (owner, 2026-12-09)
 - A member whose WorkOS user is in no other organization has the user
   deleted too, so their name and email leave WorkOS. (owner, 2026-12-09)
 - The agreement's version 0 says 3 months, with no new version number: no

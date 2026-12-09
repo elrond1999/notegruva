@@ -4,7 +4,7 @@ In order. Tick each task when it is done and checked. Name the test or the
 validate skill that proves a task where there is one.
 
 - [x] `lib/org-data.ts`: which rows and blobs belong to an org, the busy check, the row delete (proof: `src/lib/org-data.test.ts`, `src/lib/org-data.db.test.ts`)
-- [x] `scripts/delete-org.mts`: dry run and `--yes` over S3, database and WorkOS
+- [x] `pnpm ops delete-org`: dry run and `--execute` over S3, database and WorkOS (proof: `src/ops/commands/delete-org.test.ts`)
 - [x] Agreement section 13 says 3 months (proof: `src/lib/agreement.test.ts`)
 - [x] Dry run against production prints a plausible count for a demo org
 

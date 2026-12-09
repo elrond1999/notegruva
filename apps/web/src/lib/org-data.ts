@@ -1,7 +1,7 @@
 /**
  * Everything one organization has in our own storage, for deleting a band's
  * data 3 months after it stops (docs/spec.md, *Deleting an organization*;
- * run by `scripts/delete-org.mts`).
+ * run by `pnpm ops delete-org`, `ops/commands/delete-org.ts`).
  *
  * A new org-scoped table must be added to `ORG_ROW_SETS`, or its rows outlive
  * the org. `org-data.test.ts` fails when a table in the schema is in neither

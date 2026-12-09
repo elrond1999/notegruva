@@ -24,9 +24,9 @@
 
 > ### Deleting an organization
 >
-> `apps/web/scripts/delete-org.mts --org <id>` lists everything the org has
-> and deletes nothing; with `--yes` it deletes it (UC-11). It runs from a
-> laptop with the production `.env.local`, like the other operator scripts.
+> `pnpm ops delete-org --org <id>` lists everything the org has and deletes
+> nothing; with `--execute` it deletes it (UC-11). It is an operator command
+> (*Operator commands*), run from a laptop with the production `.env.local`.
 >
 > What belongs to the org is worked out in one place, `lib/org-data.ts`, so a
 > new org-scoped table has one list to join: rows by `org_id`, rows through the
@@ -40,7 +40,7 @@
 > object `<portal>-login-<orgId>` of each portal, the organization, and each
 > member's user when that user has no other membership). Rows go only after
 > every blob is gone, so a run that stops halfway is started again with the
-> same command and finds the rest. `--yes` is refused while a batch of the org
+> same flags and finds the rest. `--execute` is refused while a batch of the org
 > is not `grouped` or a sync is `queued` or `running`.
 >
 > Not covered: blobs no row points to (counted as "unknown org" by the storage
@@ -75,6 +75,6 @@ Was:
 
 Becomes:
 
-> - Retention: all org data deleted 3 months after the band stops (owner, 2026-12-09, stated on the marketing page). Done with `apps/web/scripts/delete-org.mts` (spec, *Deleting an organization*). `email_deliveries` rows deleted after 12 months: `lib/email-retention.ts`.
+> - Retention: all org data deleted 3 months after the band stops (owner, 2026-12-09, stated on the marketing page). Done with `pnpm ops delete-org` (`apps/web/src/ops/commands/delete-org.ts`) (spec, *Deleting an organization*). `email_deliveries` rows deleted after 12 months: `lib/email-retention.ts`.
 
 And the known gap `- No "delete the whole org" job.` is removed.
