@@ -36,8 +36,8 @@
 >   without any markup. The tab says it is an estimate and that the saving grows
 >   as more sets are published.
 >
-> Enabling it asks once more with the same numbers ("42 notesett ryddes opp i
-> natt. Det kan ikke angres.").
+> Enabling it asks once more with the same numbers ("42 notesett ryddes opp
+> innen et døgn. Det kan ikke angres.").
 >
 > Cleaning up deletes the set's pages and every image of them. What stays is a
 > small record: the title, the credits, the link to the archive entry, how many
