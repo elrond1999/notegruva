@@ -6,7 +6,7 @@ Source code references are absolute paths into this repo. License determinations
 
 ## Dependency-policy reminder
 
-All three candidates must clear the bar set in `docs/spec.md` → "Dependency policy". Pagium is shipped as a commercial product, so AGPL/GPL-without-linking-exception/SSPL/BSL/non-commercial licenses are disallowed in the runtime path. GPL system binaries invoked over IPC sit outside that prohibition — see Option 1.
+All three candidates must clear the bar set in `docs/spec.md` → "Dependency policy". When this was written the product was planned as closed source, so AGPL/GPL-without-linking-exception/SSPL/BSL/non-commercial licenses were disallowed in the runtime path. Since 2026-12-10 the policy allows AGPL-3.0 and GPL-3.0 (Notegruva is open source under AGPL-3.0). GPL system binaries invoked over IPC sat outside that prohibition: see Option 1.
 
 ---
 
@@ -36,7 +36,7 @@ Replace the `unpdf` path in `pdf-split.ts` with the same subprocess pattern the 
 | `@napi-rs/canvas` | MIT | <https://github.com/Brooooooklyn/canvas/blob/main/LICENSE> |
 | `poppler-utils` (binary, via apt) | `(GPL-2.0-only OR GPL-3.0-only) AND GPL-2.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND MIT` per Fedora SPDX | <https://packages.fedoraproject.org/pkgs/poppler/poppler-utils/> |
 
-The non-obvious one is poppler. The folklore claim "anything using poppler must be GPL" applies to code linking `libpoppler` in-process; it does not apply to fork+exec of `pdfimages`/`pdftoppm`. The FSF GPL FAQ's "MereAggregation" / "what counts as combining" entries explicitly treat programs that communicate at arms-length via pipes, sockets, command-line arguments, or temp files as separate programs (<https://www.gnu.org/licenses/gpl-faq.html>). The arms-length pattern is exactly what `execFile("pdfimages", […])` is. The proprietary Notegruva/Pagium code is therefore unaffected by poppler's copyleft. This is a well-established reading rather than a novel interpretation, but the policy section in `docs/spec.md` should document it once so it's not re-litigated each time.
+The non-obvious one is poppler. The folklore claim "anything using poppler must be GPL" applies to code linking `libpoppler` in-process; it does not apply to fork+exec of `pdfimages`/`pdftoppm`. The FSF GPL FAQ's "MereAggregation" / "what counts as combining" entries explicitly treat programs that communicate at arms-length via pipes, sockets, command-line arguments, or temp files as separate programs (<https://www.gnu.org/licenses/gpl-faq.html>). The arms-length pattern is exactly what `execFile("pdfimages", […])` is. Notegruva's own code is therefore unaffected by poppler's copyleft. This is a well-established reading rather than a novel interpretation, but the policy section in `docs/spec.md` should document it once so it's not re-litigated each time.
 
 ### What we'd gain
 

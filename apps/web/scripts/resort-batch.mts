@@ -45,7 +45,7 @@
 import { writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { groupPages, hasAnyCredit, type DocumentEvidence } from "@notegruva/core/pipeline"
+import { groupPages, hasAnyCredit, runningTitles, type DocumentEvidence } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import { executeParseStage } from "@notegruva/core/pipeline/stages/parse-stage"
 import { footerFingerprints, type Clef } from "@notegruva/parser"
@@ -209,6 +209,7 @@ async function preview(
           arrangers: p?.credits.arrangers ?? [],
           credited: p ? hasAnyCredit(p.credits) : false,
           fingerprints: footerFingerprints(extract?.rawLines ?? [], extract?.pageHeight ?? 0),
+          runningTitles: runningTitles(extract?.rawLines ?? [], extract?.pageHeight ?? 0),
         }
       }),
   }))

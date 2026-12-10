@@ -1,5 +1,5 @@
 import { printedOrderNumber } from "@notegruva/parser"
-import { arrangersConflict, normalizeNames, titlesMatch, usableTitle } from "./group-pages.js"
+import { arrangersConflict, normalizeNames, sameNumbers, titlesMatch, usableTitle } from "./group-pages.js"
 
 /**
  * What the staging area (*Usorterte sider*) can say about its pages without
@@ -19,6 +19,9 @@ export interface StagedPageEvidence {
   /** Fingerprints of the print (`footerFingerprints` and `orderFingerprint`
    *  in @notegruva/parser). */
   fingerprints: string[]
+  /** The song's name as the part prints it small at the top or bottom of
+   *  the page, beside the page number (`runningTitles`). */
+  runningTitles?: string[]
 }
 
 export interface SuggestableSet {
@@ -66,7 +69,11 @@ function printReason(fp: string): SuggestionReason {
  *   store's **order number** in the margin counts the same way: every page
  *   of one purchase carries it.
  * - **The set's title**, read on the page, by the rules grouping uses
- *   (`titlesMatch`), unless the page names another arranger.
+ *   (`titlesMatch`), unless the page names another arranger. The page's
+ *   title first, and when that names no set, its running titles (the small
+ *   line beside the page number). Running titles count only when they match
+ *   one set: the line is small print, so two sets named say nothing. The
+ *   numbers in a running title and the set's title must agree (`sameNumbers`).
  *
  * Never a near title, never a copyright line: both name too much. `excluded`
  * says which sets not to suggest for a page: the ones a person said no to,
@@ -88,13 +95,23 @@ export function suggestSetsForStagedPages(
       const setIds = sets.filter((s) => open(s.id) && s.printIds.includes(fp)).map((s) => s.id)
       if (setIds.length > 0) return [{ pageId: page.id, setIds, reason: printReason(fp) }]
     }
-    const title = usableTitle(page.title)
-    if (!title) return []
     const arrangers = normalizeNames(page.arrangers)
-    const setIds = titled
-      .filter((t) => open(t.set.id) && titlesMatch(t.title, title) && !arrangersConflict(arrangers, t.arrangers))
-      .map((t) => t.set.id)
-    return setIds.length > 0 ? [{ pageId: page.id, setIds, reason: { kind: "title", title: page.title.trim() } }] : []
+    const fits = (title: string) =>
+      titled.filter((t) => titlesMatch(t.title, title) && !arrangersConflict(arrangers, t.arrangers))
+    const title = usableTitle(page.title)
+    const setIds = (title ? fits(title) : []).map((t) => t.set.id).filter(open)
+    if (setIds.length > 0) return [{ pageId: page.id, setIds, reason: { kind: "title", title: page.title.trim() } }]
+    // The running titles, when together they match one set. A set a person
+    // said no to still counts as matched: the line then says nothing new.
+    const read = (page.runningTitles ?? []).flatMap((printed) => {
+      const running = usableTitle(printed)
+      const sets = running ? fits(running).filter((t) => sameNumbers(t.title, running)) : []
+      return running ? [{ printed: printed.trim(), sets }] : []
+    })
+    const named = [...new Set(read.flatMap((r) => r.sets.map((t) => t.set.id)))]
+    if (named.length !== 1 || !open(named[0])) return []
+    const by = read.find((r) => r.sets.length > 0)
+    return by ? [{ pageId: page.id, setIds: named, reason: { kind: "title", title: by.printed } }] : []
   })
 }
 

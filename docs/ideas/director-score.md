@@ -45,7 +45,7 @@ With 21 parts in one system, the staff is 5.1 mm tall on an A4 page: normal for 
 - Let the director pick paper (A3 → A4 pages, A4 → A5 pages) and which parts to include.
 - Move detection into `packages/core` (it is pure pixels plus the OCR provider); keep rendering and PDF in the web app next to `pdf-assemble.ts`.
 
-Re-typesetting the music through OMR (MusicXML + an engraver) was considered and rejected for now: note-level errors on every page. The second reason given here before, that the good open-source engines (Audiveris, homr) are AGPL, is weaker since the repo itself became AGPL-3.0 (2026-12-05), though the dependency policy still forbids it. A later spike with homr, and what notes as data could do for both directions on this page, is in `musicxml-omr.md`.
+Re-typesetting the music through OMR (MusicXML + an engraver) was considered and rejected for now: note-level errors on every page. The second reason given here before, that the good open-source engines (Audiveris, homr) are AGPL, no longer holds: the repo itself became AGPL-3.0 (2026-12-05) and the dependency policy allows AGPL since 2026-12-10. A later spike with homr, and what notes as data could do for both directions on this page, is in `musicxml-omr.md`.
 
 ## The other way: parts from a score
 
