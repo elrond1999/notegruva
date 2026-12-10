@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { scan, splitPdf } from "@notegruva/core"
-import { parse, toPageFiling, SOLO_VOICE } from "@notegruva/parser"
+import { parse, toPageFiling, voiceWord } from "@notegruva/parser"
 import type { ParseResult } from "@notegruva/parser"
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp", ".webp"])
@@ -34,8 +34,8 @@ function printParseResult(result: ParseResult): void {
     }
     if (result.instruments.length > 0) {
       const instList = result.instruments.map((i) =>
-        i.voice === SOLO_VOICE
-          ? `${i.name} solo`
+        voiceWord(i.voice)
+          ? `${i.name} ${voiceWord(i.voice)}`
           : `${i.name}${i.voice > 1 || result.instruments.length > 1 ? ` ${i.voice}` : ""}`
       )
       console.log(`  Instruments: ${instList.join(", ")}`)

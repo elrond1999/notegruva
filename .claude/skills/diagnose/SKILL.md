@@ -104,7 +104,7 @@ When the user reports a specific wrong-result bug (wrong cover, wrong instrument
 - **Pressing "Kjør analyse på nytt" for the owner in the built-in browser** (done for 9 sets on 2026-11-21, once the owner had signed in in the pane): open `https://app.notegruva.no/notesett/<id>`, wait about 4 seconds (a click before the page is hydrated opens nothing, longer on a set of 300 pages), `find` "Flere handlinger" and click the ref it returns, `find` "Kjør analyse på nytt" and click that. Take the ref from `find` every time: the button was `ref_18` on most pages and `ref_19`, `ref_21` or `ref_22` on others, and a reused `ref_18` hit the "← Notesett" link. Never screenshot the page: it shows real sheet music. On a set stuck in `file_processing` the two re-run items are disabled (`reprocessDisabled` in `more-actions-button.tsx`) and only "Avbryt behandling" is enabled. That one asks with a native `confirm()`, which the pane answers "no" by itself, so set `window.confirm = (m) => m.startsWith("Avbryte behandlingen?")` with the javascript tool first; with no page in work the abort only sets the set to `failed`, and after a reload the re-run item is enabled. Prove each one in the database (`stage_runs` of the set with `file_id is null`), not on the page: one of the 9 (a staging set of 160 pages) went to `file_processing` on the click and never ran, and needed the abort and a second click.
 - **Re-analyzing right after a merge**: the analysis runs on the workers, so wait for the code to be live first. `gh run list --branch main --limit 2` shows the "Fly Deploy" run of the merge commit; `gh run watch <runId> --exit-status` blocks until it ends. `flyctl deploy` updates the web, worker and sync groups in one go; check with `fly machines list --app notegruva --json` that every machine's `config.image` has the new deployment tag. A schema change shows in prod only after the web machine boots (`instrumentation.ts` runs the `ALTER`), so a query such as `select enum_range(null::page_category)` is a quick proof that the new release is up. To prove what the run changed, take `reanalyze-diff.sh snapshot <dir> <id>...` before the reset and `reanalyze-diff.sh diff <dir> <id>...` once every set is `done` again: page category changes counted per "old -> new", every voice or duplicate change, and the `voice_summary` before and after (it also saves whether a split suggestion was shown, which nothing else keeps). The sweep runs the sets one at a time (about a minute each on 2026-11-17). A page that loses its type in the diff is usually a new duplicate (`duplicate_of_id`): check its pair's `imageDistance` / `textSimilarity` in the dedupe `stage_runs.result->'duplicates'`.
 - **Sorting a printer batch again** (it was sorted wrong and the grouping code has changed since): `apps/web/scripts/resort-batch.mts <batchId> [<batchId> ...]` from `apps/web`, after `pnpm --filter "@notegruva/core..." build`. Without `--write` it is a dry run: where the batch's pages sit now, which sets would be deleted, what stops it (a set that is approved, linked to the archive or being analyzed), and the groups the checkout's code makes. With `--write` it takes every page of the batch back into a new staging set, deletes the sets that leaves empty, and runs the real `groupBatch`; production's sweep then starts the analysis. Give every batch of the session, and get the owner's go-ahead for `--write`: it is a production write that deletes note sets. To try the write path first, copy the org's rows into the throwaway database (`pnpm dev:db`; note_sets, files, ingest_batches, ingest_batch_documents, org_usage, the batch pages' `extract` stage runs and the set-level stage runs) and run it through `scripts/with-local-db.mts` **from `apps/web`** (from the repo root tsx cannot resolve `@/lib`). Checked that way on 2026-11-17 for the three batches of 2026-11-16: no page without a set, no stage run in the wrong set, no duplicate link across sets, and a second run gives the same sets. One page in an approved or archive-linked set blocks the whole batch, and there is no option to leave that set out (2026-11-24, batch `vrelYlkau9BbiZsQWYYsu`: 115 pages in the approved *Jurassic Park*). Use the dry run as the target list instead and reach it in the app: **Slå sammen**, **Flytt til nytt notesett**, **Flytt til notesett…**, then "Kjør analyse på nytt". Two checks first: `groupPages` on the saved evidence (`replay-batch-grouping.mts --save`) gives the page ids of a group, and `select ... where duplicate_of_id in (<ids>) and id not in (<ids>)` (and the other way round) shows whether the pages drag foreign copies along. A new analysis clears the duplicate links first (`clearDuplicateLinks`), so pages hidden behind a wrong page come back without a re-sort.
-- **Moving pages and merging sets for the owner in the built-in browser** (done 2026-11-24, with the owner's go-ahead). No screenshots: real pages are in view; use `find`, `read_page` with a `ref_id`, and `javascript_tool` to read only. (1) The pane may be hidden with a 0x0 viewport: `resize_window` 1280x900 first, or `read_page` is empty. (2) Pages are `[data-multi-select-id="<file id>"]` with the file name as `aria-label` (`option` refs); click the first one's own `checkbox` ref (from `read_page` on the option), after that a click on an option ticks it. Compare the ticked ids with the wanted ids before moving. (3) Buttons with a `title` are found by the title, not the text: "Sidene blir et nytt notesett" is **Flytt til nytt notesett**, "Samle sidene i ett notesett" is **Slå sammen**. (4) Native `confirm()` is disabled there and returns false, so **Slå sammen** on the home page, **Slett notesett** and **Flytt til usorterte** (whole set) do nothing; do not override it. **Slå sammen med…** in the set's ⋯ menu merges with an in-app picker, and lets you choose which set stays. (5) Move the pages out first and merge after: an analysis in between makes new duplicate links. A set being analyzed can't be moved from. (6) Read the OCR of every page you are about to move by its own title: the offline grouping put one page headed "YULETIDE FESTIVAL" (`n2l-lvRKzJRjIzwW5XDTc`) into Holiday Cheer. (7) Until 2026-11-24 the first analysis of a set made by **Flytt til nytt notesett** kept the old set's duplicate links (*Holiday cheers* `bfcGW9szkLpTANSsbDhBX` hid "2ND Bb CLARINET" behind the 3rd, with `duplicates: []` in its dedupe run). The ready-check now clears them before a first run; a set made before that needs "Kjør analyse på nytt".
+- **Moving pages and merging sets for the owner in the built-in browser** (done 2026-11-24, with the owner's go-ahead). No screenshots: real pages are in view; use `find`, `read_page` with a `ref_id`, and `javascript_tool` to read only. (1) The pane may be hidden with a 0x0 viewport: `resize_window` 1280x900 first, or `read_page` is empty. (2) Pages are `[data-multi-select-id="<file id>"]` with the file name as `aria-label` (`option` refs); click the first one's own `checkbox` ref (from `read_page` on the option), after that a click on an option ticks it. Compare the ticked ids with the wanted ids before moving. (3) Buttons with a `title` are found by the title, not the text: "Sidene blir et nytt notesett" is **Flytt til nytt notesett**, "Samle sidene i ett notesett" is **Slå sammen**. (4) Native `confirm()` is disabled there and returns false, so **Slå sammen** on the home page, **Slett notesett** and **Flytt til usorterte** (whole set) do nothing; do not override it. **Slå sammen med…** in the set's ⋯ menu merges with an in-app picker, and lets you choose which set stays. (5) Move the pages out first and merge after: an analysis in between makes new duplicate links. A set being analyzed can't be moved from. (5b) In the staging area (`/filer?fane=usorterte`) the bar's button is found as "Legg sidene i et notesett"; its picker's rows are not in `find`, so type the title, read `[role=dialog] [role=option]` with `javascript_tool`, and press Return only when the one match is marked "Enter". (6) Read the OCR of every page you are about to move by its own title: the offline grouping put one page headed "YULETIDE FESTIVAL" (`n2l-lvRKzJRjIzwW5XDTc`) into Holiday Cheer. (7) Until 2026-11-24 the first analysis of a set made by **Flytt til nytt notesett** kept the old set's duplicate links (*Holiday cheers* `bfcGW9szkLpTANSsbDhBX` hid "2ND Bb CLARINET" behind the 3rd, with `duplicates: []` in its dedupe run). The ready-check now clears them before a first run; a set made before that needs "Kjør analyse på nytt".
 - **Analyze `source = heuristic` with no `llmError`** means the model call was skipped by policy: AI is opt-in per org since 2026-11-13 (the WorkOS Feature Flag `ai`, `aiAllowed()` in `analyze-stage.ts`). Then there are no `llm.call` rows, and `rehearsal.vlm` rows are 0 ms skips, not real calls. Titles like "Ss" or a part label come from the heuristic; the fix for that org is the opt-in (owner's decision), not the parser. But know what the opt-in buys before proposing it: batch grouping never uses AI, and the analyze LLM call (`buildUserMessage`) gets only the OCR text of the pages, no image. A title OCR could not read (an art-font cover) stays unread with AI enabled too; seen 2026-11-17 on the *Goddess of Fire* cover (fixed without AI: a dashed catalog number read anywhere on the page, docs/spec.md *Footer fingerprints* and *The file ends*).
 - **Text the page OCR never reads (turned on its side, in a margin)**: the stored `rawLines` hold only text that runs across the page. A store's order line up the left margin ("Ordrenummer 000049457 ...") left nothing in them on 2026-11-19. To see what the extract stage's margin pass reads on pages extracted before it existed (no `marginLines`), run `margin-orders.mts` (header has the `prod-sql.sh --csv` query for a batch's pages; about 0.1 s a page, Paddle locally). `--inject <saved.json> <out.json>` adds `order:<n>` to a `replay-batch-grouping.mts --save` file, so grouping can be replayed with `--load` as if the numbers were stored. That line names the buyer: `--text` masks emails only, so keep its output in the scratchpad. To look at margins by eye, a contact sheet of the left 6% strips turned 90° is quicker than whole pages. In `prod-sql.sh`, an enum column in `coalesce(...)` needs `::text` first (`coalesce(f.page_category::text, '-')`).
 - **"A page in Ukategorisert should be in set X"**: the loose pages of a printer/email batch live in the batch's staging set (`ingest_batches.staging_note_set_id`, titled "Skanning fra skriveren"), not in X. Find the page by its OCR (`select f.id, f.note_set_id from stage_runs sr join files f on f.id = sr.file_id where sr.stage='extract' and sr.result->>'ocrText' ilike '%<title words>%' and f.note_set_id <> '<X>'`), then find its line in `replay-batch-grouping.mts` output (the PDF's `== <file>` section, page order) and read the parsed title there. Usually the page read a wrong title (2026-11-17: a two-page cover spread read the dealer logo "HeBu", fixed in `parse.ts` `repeatedTitle`). For a parser title change, prove it with `parse-diff.mts` over a census export (`ocr-census.mts sql` → pages query → `prod-sql.sh --csv`, keep the old `packages/parser/dist` copy first), then rebuild core and re-run the batch replay and `diff` the two outputs.
@@ -216,6 +216,34 @@ What a Letter upload leaves behind, next to a later A3 scan of the same parts:
 - Pages from before 2026-11-05 have no `scan_cut`. `cd apps/web && npx tsx --env-file=.env.local scripts/backfill-scan-cut.mts <noteSetId>` re-reads them from their source PDF and prints what it would mark; `--write` stores it (a prod write, no email). Then re-run the set. Its detection part was checked on the 4 source PDFs of set `4AiMZ2mamfd97EJ2UltwG`: 44 of 53, 15 of 17 and 2 of 11 Letter pages marked, 0 of 31 A3 pages.
 
 `files.sort_order` restarts for every upload, so a set with several uploads has many pages with sort order 1. Name a page by sort order plus `created_at`, never by sort order alone.
+
+### "Avskåret?" on pages that look whole (false cut marks, 2026-12-10)
+
+Fixed the same day: `findScanCut` now marks ink within 3.1 mm of the edge, and `pnpm ops recheck-scan-cut` reads the marked pages again and removes the old false marks (a dry run without `--execute`). Until then it marked any ink within 1.4% of the frame, 5.9 mm on an A3 scan. The scanner's own white band is 3 mm, so a page the frame really cut has ink starting exactly there. Ink that starts later is only a small margin: an A4 sheet lying against the top of an A3 frame, often fed upside down, so the "cut" line is the copyright footer. Read the gaps before believing a mark:
+
+```bash
+.claude/skills/diagnose/prod-sql.sh "select scan_cut->>'edge' edge, round((scan_cut->>'gap')::numeric,4) gap, count(*) from files where note_set_id='<id>' and scan_cut is not null group by 1,2 order by 1,2"
+```
+
+- Real cut: the marks pile up on one value, the 3 mm band. 0.0109 on a Letter frame's bottom edge (57 of the 59 marks in the two Letter files of 2026-11-02 and 2026-11-05).
+- False: spread evenly from 0.0072 to 0.0144. On an A3 frame the band is 0.0072 at the top and bottom, 0.0102 at the sides. On 2026-12-10, 88 of 214 pages were marked, 10 of them at the band, and the false "scan again in A3" email went out for a scan that was already A3.
+- Counted over every batch, asking for ink at the band keeps the warning on both Letter scans and drops it from every A3 one. Not judged: one browser upload with gap 0 (ink at the very edge).
+- The email can also leave early, since the 30% is of the pages checked so far: two batches of 2026-11-30 were mailed, and neither passes the rule with all pages in.
+
+### Judge a day's uploads on the new code (2026-12-10)
+
+1. Which code ran: compare `files.created_at` with `fly releases -a notegruva --json` (`CreatedAt`). Uploads after the last release already ran the new path, so the stored rows are its result, and the useful comparison is old code against new.
+2. Build before any replay (`pnpm --filter "@notegruva/web^..." build`). "does not provide an export named ..." means `packages/*/dist` is stale.
+3. Old code: `git worktree add --detach <scratchpad>/old <commit>`, install, build, then `rehearse-reanalyze.mts run --root` on a second fresh database.
+4. "Same as before" is not "right": list every hidden page's first OCR lines beside those of the page it hides behind. Both old and new code hid *1st Flute* behind *Junior Flute*, and only that list showed it.
+   A hidden back of a sheet prints no part, so judge it by its front: page n+1 (n odd) or n-1 of the same `source_id`. It is a true copy when its front is a copy of the front of the page it hides behind (all 7 of *Chicken Run* were, 2026-12-10).
+5. A dismissed split suggestion stays in `split_suggestion` after a re-run, for diagnostics, so `split: true` in the rehearsal's diff does not mean it came back. `split_suggestion_dismissed_at` decides what the app shows and whether voice dedupe runs per piece. To rehearse a dismissal, set that column in the local copy and run again.
+
+6. "Move these pages into that set" needs its own rehearsal before you recommend it: set `note_set_id` in the local copy, run again, compare the voices. On 2026-12-10 two flex pages took a complete set from 26 of 26 to 29 of 30, with a false missing part.
+
+### Do the back pages belong to the part on the front? (2026-12-10)
+
+`npx tsx .claude/skills/diagnose/sheet-pairs.mts` (read-only, about 30 s) pairs the PDF pages (1,2), (3,4) of every scan, names the files where exactly one side of every sheet prints the title, and counts how often two named sides agree. `--set <id>` prints each sheet. Run it before any rule that uses scan order inside a sheet: what held for all 18 sheets of one set was wrong for about half the sheets of the whole library. A back that reads a part from the music ("a def. Picc.") shows as "different".
 
 ### Pages of a voice in the wrong order (page 2 before page 1)
 
@@ -756,6 +784,56 @@ Two traps when you measure a new rule:
   labels: read only the page's own label line. Replay the dedupe stage too
   (`apps/web/scripts/replay-dedupe.mts`, build core first): a rule in
   `page-identity.ts` runs in both steps.
+
+### Rehearse a re-analysis on a local copy (added 2026-12-10)
+
+Before re-analyzing sets in production, run the real thing on a copy.
+`rehearse-reanalyze.mts` copies the rows of one org to a throwaway database, runs the
+app's own reset and analysis there, and prints per set what changes: pages shown again
+or hidden, voices, categories, title, credits, cover, split suggestion, lost page
+approvals, hand-set voices that end up hidden. Production is only read. The offline
+replays test one step each, and miss what the steps do together.
+
+```bash
+R=<scratchpad>/rehearsal; X=.claude/skills/diagnose/rehearse-reanalyze.mts
+npx tsx $X export $R <noteSetId>      # every set of that set's org
+(cd apps/web && npx tsx scripts/dev-db.mts)   # own terminal or background; prints DATABASE_URL
+export DATABASE_URL=<that>            # anything but 127.0.0.1 is refused
+npx tsx $X load $R                    # into an empty database
+npx tsx --tsconfig apps/web/tsconfig.json $X run $R/new.json [noteSetId ...]
+npx tsx $X diff $R/new.json           # stored against re-run
+```
+
+`pnpm install` and a build of `packages/*` come first. For old code against new code, load
+a second fresh database, `run` with `--root <checkout of the old commit>` (and that
+checkout's tsconfig), then `diff old.json new.json`: the stored rows also hold the effect
+of older fixes, so stored against new alone blames today's change for too much. The two
+runs can go side by side (107 sets took about 5 minutes). `diff` only counts. Then read
+every page that changed, before believing the counts:
+
+```bash
+npx tsx $X pages $R $R/old.json $R/new.json [noteSetId ...]   # OCR text only
+```
+
+It prints each page's first lines, the other side of its sheet, and for a hidden page the
+page it hides behind. For a page with no label, compare the other sides: a back is a true
+copy when its front is a copy too.
+
+It cannot show a page that needs extract again (no blobs are copied), or what the LLM
+would pick (no keys: it refuses to run when they are set). Found with it on 2026-12-10:
+
+- A re-run writes over a typed title and typed credits (2 typed titles of 103 sets).
+- 10 of 17 approved sets would change, so never re-run those in bulk.
+- A re-run can make a false split suggestion, and while one stands, voice dedupe runs
+  per piece and shows second copies. Dismiss it and run again.
+- A copy chosen with "Foretrekk denne" survives a re-run (all 87 did).
+
+In production the same day, 11 sets (801 pages) re-run with `reanalyze-sets.mts --any-batch
+--write` matched the rehearsal page for page, in about 14 minutes for the last ten. Cost:
+about 0.35 kr, nearly all of it the worker starting and waiting to stop (about 130 s a
+start, two or three sets each). `cost-report.mts` shows 0.01 kr for it, since a set's row
+counts busy seconds only: add up the `machine.life` rows of group `worker` instead. A
+worker is `performance-4x`, $0.19 an hour; `performance-1x` in `fly.toml` is `sync`.
 
 ### Two parts paired as duplicates ("Trombone 2 is a copy of Trombone 1")
 

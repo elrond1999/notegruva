@@ -209,3 +209,16 @@ describe("extractCredits", () => {
     expect(credits.composers).toEqual([])
   })
 })
+
+describe("extractCredits: arranged for an ensemble", () => {
+  it("reads no name from 'Arr. for fleksibel korpsbesetning:'", () => {
+    const { credits, matchedIndices } = extractCredits(["Arr. for fleksibel korpsbesetning:", "Idar Torskangerpoll"])
+    expect(credits.arrangers).toEqual([])
+    expect(matchedIndices.has(0)).toBe(true)
+  })
+
+  it("keeps the name after the ensemble", () => {
+    expect(extractCredits(["Arr. for band by John Moss"]).credits.arrangers).toEqual(["John Moss"])
+    expect(extractCredits(["Arr: for korps av Idar Torskangerpoll"]).credits.arrangers).toEqual(["Idar Torskangerpoll"])
+  })
+})

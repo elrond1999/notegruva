@@ -69,6 +69,12 @@ describe("proposeMissingVoices", () => {
     ])
   })
 
+  it("names a junior part the band's way", () => {
+    expect(proposeMissingVoices([inst("clarinet", "Bb", 99, "klarinett")], BAND)).toEqual([
+      { key: "clarinet Bb junior", name: "Junior clarinet", gruppe: "Klarinett" },
+    ])
+  })
+
   it("takes the group from the band's sibling voice", () => {
     expect(proposeMissingVoices([inst("vocal", "", 2, "ikke-instrument")], BAND)).toEqual([
       { key: "vocal 2", name: "Vocal 2", gruppe: "Ikke instrument" },

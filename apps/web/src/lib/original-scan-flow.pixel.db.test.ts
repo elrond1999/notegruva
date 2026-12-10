@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { eq } from "drizzle-orm"
+import { PDFDocument } from "pdf-lib"
 import sharp from "sharp"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb } from "../test/db.js"
 import { files } from "../db/schema.js"
@@ -82,25 +83,33 @@ describe.skipIf(!hasTestDb || !hasPrivateFixtures)("original scans, from intake 
     expect((await originalOf(page.id)).status).toBe(404)
   }, 120_000)
 
-  it("marks a page the scanner cut off, but not a whole one", async () => {
+  it("marks a page the scanner cut off, but not a whole one, nor a picture of unknown size", async () => {
     // The fixture stopped mid-staff, as a frame too small for the sheet does.
     const { width = 0, height = 0 } = await sharp(png).metadata()
     const cutOff = await sharp(png)
       .extract({ left: 0, top: 0, width, height: Math.round(height * 0.35) })
       .png()
       .toBuffer()
-    const received = await receiveBatchFile("org", { name: "cut.png", mimeType: "image/png", buffer: cutOff })
-    if (!received.accepted) throw new Error(received.reason)
-    await drainQueue(received.noteSetId, getStorage("local"))
-    const [cut] = await pagesOf(received.noteSetId)
-    expect(cut.scanCut).toMatchObject({ edge: "bottom" })
-
-    await resetDb()
-    const whole = await receiveBatchFile("org", { name: "whole.png", mimeType: "image/png", buffer: png })
-    if (!whole.accepted) throw new Error(whole.reason)
-    await drainQueue(whole.noteSetId, getStorage("local"))
-    const [page] = await pagesOf(whole.noteSetId)
-    expect(page.scanCut).toBeNull()
+    /** The image as a scanner sends it: a PDF page as wide as A4. */
+    const scan = async (image: Buffer) => {
+      const pdf = await PDFDocument.create()
+      const embedded = await pdf.embedPng(image)
+      const size = { width: 595, height: (595 * embedded.height) / embedded.width }
+      pdf.addPage([size.width, size.height]).drawImage(embedded, { x: 0, y: 0, ...size })
+      return Buffer.from(await pdf.save())
+    }
+    const markOf = async (name: string, mimeType: string, buffer: Buffer) => {
+      await resetDb()
+      const received = await receiveBatchFile("org", { name, mimeType, buffer })
+      if (!received.accepted) throw new Error(received.reason)
+      await drainQueue(received.noteSetId, getStorage("local"))
+      const [page] = await pagesOf(received.noteSetId)
+      expect(page.status).toBe("done")
+      return page.scanCut
+    }
+    expect(await markOf("cut.pdf", "application/pdf", await scan(cutOff))).toMatchObject({ edge: "bottom" })
+    expect(await markOf("whole.pdf", "application/pdf", await scan(png))).toBeNull()
+    expect(await markOf("cut.png", "image/png", cutOff)).toBeNull()
   }, 240_000)
 
   it("serves a TIFF from email as a PNG a browser can draw", async () => {

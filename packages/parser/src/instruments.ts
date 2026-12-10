@@ -43,6 +43,23 @@ export const SOLO_VOICE = 0
  */
 const SOLO_PATTERN = /\bsolo\b/i
 
+/**
+ * The voice number of a junior part ("Junior Flute", "Junior Bb Clarinet"): an
+ * easier part some publishers print beside the ordinary ones. Read as voice 1 it
+ * hid the real 1st Flute of "Chicken Run" as a copy (2026-12-10). High, so it
+ * sorts after the numbered voices and no printed number reaches it.
+ */
+export const JUNIOR_VOICE = 99
+
+/** "Junior" on a label; "Junior Band" is who the edition is for. */
+const JUNIOR_PATTERN = /\bjunior\b(?!\s+(?:band|korps))/i
+
+/** The word a voice goes by instead of a number, or null for a numbered voice. */
+export function voiceWord(voice: number): "solo" | "junior" | null {
+  if (voice === SOLO_VOICE) return "solo"
+  return voice === JUNIOR_VOICE ? "junior" : null
+}
+
 interface InstrumentDef {
   canonical: string
   aliases: string[]
@@ -106,7 +123,7 @@ const INSTRUMENTS: InstrumentDef[] = [
   // The flat is matched as text, so each way it reaches us needs its own
   // alias: the real glyph ("B♭ Bass") and OCR's "h" for it ("Bh Bass").
   { canonical: "tuba", aliases: [
-    "tuba", "basses", "eb bass", "bb bass", "bbb bass", "f bass", "b bass", "e bass", "eb bas", "bb bas", "bas eb", "bas bb",
+    "tuba", "basses", "eb bass", "bb bass", "bbb bass", "f bass", "c bass", "b bass", "e bass", "eb bas", "bb bas", "bas eb", "bas bb",
     "e♭ bass", "b♭ bass", "bb♭ bass", "eh bass", "bh bass", "bbh bass", "e♭ bas", "b♭ bas",
     "bas e♭", "bas b♭", "bas eh", "bas bh",
   ] },
@@ -320,12 +337,14 @@ function isTracklistLine(line: string): boolean {
  *    way back in, and names that part after the word.
  *  - after "with" or "w/": "57 Solo w/Clarinets", "Bb Trumpet Solo with
  *    Concert Band". Who plays along, not who reads the page.
+ *  - after the French "à déf." (à défaut de): "à déf. Picc." is played when
+ *    there is no piccolo. It filed two backs of a 1st Flute under piccolo.
  * Seen 2026-11-09 (set `4AiMZ2mamfd97EJ2UltwG`): pages whose header the scanner
  * cut off were filed as "oboe solo" from 1st Trumpet's "Cue: Oboe Solo (St.
  * Mute)", as "horn" from a trombone's "Cue: Horn", and, once cues were
  * skipped, as "clarinet solo" from the same trumpet page's "Solo w/Clarinets".
  */
-const OTHER_PARTS_PATTERN = /(?:^|[^a-z])(?:cues?(?![a-z])|w\/|with(?![a-z]))/i
+const OTHER_PARTS_PATTERN = /(?:^|[^a-z])(?:cues?(?![a-z])|w\/|with(?![a-z])|[àa]\s*d[ée]f(?:\.|aut))/i
 
 /**
  * What makes a number an ordinal: the English "2nd", the Dutch "2e", "2de" and
@@ -1021,6 +1040,10 @@ function expandParts(raw: string, canonical: string, alias: string): InstrumentE
   const extras = {
     ...(clef ? { clef } : {}),
     ...(pageIndex !== undefined ? { pageIndex } : {}),
+  }
+
+  if (JUNIOR_PATTERN.test(stripped)) {
+    return [{ name: canonical, key, voice: JUNIOR_VOICE, raw: rawForEntry, ...extras }]
   }
 
   // A label without a voice number that says "Solo" is the solo part. A

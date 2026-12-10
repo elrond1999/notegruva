@@ -51,8 +51,17 @@ export async function getPdfPageCount(pdfBuffer: Buffer): Promise<number> {
   }
 }
 
+export interface PageImage {
+  image: Buffer
+  /** The page's longer side on paper, which the pixels alone do not tell. The
+   *  longer side, so it holds whichever way the page is turned. */
+  longSideMm: number
+}
+
+const MM_PER_POINT = 25.4 / 72
+
 /**
- * Turn one PDF page into a PNG buffer: extract the embedded raster (the fast
+ * Turn one PDF page into a PNG buffer, with its size on paper: extract the embedded raster (the fast
  * path for scanned pages) or fall back to a 400-DPI render. This is the unit a
  * worker runs for its claimed page row — the heavy per-page work that used to
  * happen up front on the web tier.
@@ -63,19 +72,22 @@ export async function extractPageImage(
   pdf: PDFDocumentProxy,
   pageNumber: number,
   context: { noteSetId?: string } = {},
-): Promise<Buffer> {
+): Promise<PageImage> {
   try {
+    const { view, userUnit } = await pdf.getPage(pageNumber)
+    const longSideMm = Math.max(view[2] - view[0], view[3] - view[1]) * userUnit * MM_PER_POINT
     const embedded = await timed(
       { stage: "pdf-split", noteSetId: context.noteSetId, pageNumber, detail: { method: "embedded" } },
       () => tryExtractEmbeddedImage(pdf, pageNumber),
     )
-    if (embedded) return embedded
+    if (embedded) return { image: embedded, longSideMm }
 
-    // `return await`, so the page is released only after the render is done.
-    return await timed(
+    // Awaited here, so the page is released only after the render is done.
+    const image = await timed(
       { stage: "pdf-split", noteSetId: context.noteSetId, pageNumber, detail: { method: "render", dpi: Math.round(DPI_SCALE * 72) } },
       () => renderPage(pdf, pageNumber),
     )
+    return { image, longSideMm }
   } finally {
     await releasePage(pdf, pageNumber)
   }

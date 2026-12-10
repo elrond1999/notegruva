@@ -230,6 +230,8 @@ describe("matchVoice", () => {
     expect(matchVoice("clarinet Bb solo", ["Clarinet 1", "Solo clarinet"])).toBe("Solo clarinet")
     expect(matchVoice("trumpet Bb solo", ["Trumpet 1", "Trumpet solo"])).toBe("Trumpet solo")
     expect(matchVoice("clarinet Bb solo", PANEL)).toBeNull()
+    expect(matchVoice("clarinet Bb junior", ["Clarinet 1", "Junior clarinet"])).toBe("Junior clarinet")
+    expect(matchVoice("clarinet Bb junior", PANEL)).toBeNull()
   })
 
   it("matches a clef voice only to a panel voice with the same clef", () => {

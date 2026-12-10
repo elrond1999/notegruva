@@ -1,4 +1,4 @@
-import { matchInstruments, sharedPartNames, SOLO_VOICE } from "@notegruva/parser";
+import { matchInstruments, sharedPartNames, voiceWord } from "@notegruva/parser";
 
 /** Short clef names as band parts print them ("Euphonium (TC)"). */
 const CLEF_LABELS: Record<string, string> = {
@@ -23,7 +23,7 @@ export function clefLabel(clef: string): string {
  * the external ingest sink — a different concern.
  *
  * The voice number is shown only when > 1 (a lone voice needs no "1"); the
- * solo voice reads "solo"; the key and the clef are parenthesised when
+ * solo voice reads "solo" and a junior part "junior"; the key and the clef are parenthesised when
  * present. Callers pass `clef` only when it is needed to tell two voices
  * apart (see `disambiguateByClef` in `voice-validation-summary.ts`).
  */
@@ -39,7 +39,8 @@ export function formatVoiceHeading(
   // bassoon"). Its printed label is the better name where it is known
   // (`sharedVoiceHeading`).
   const shown = sharedPartNames(name).join(" / ");
-  if (voice === SOLO_VOICE) return `${shown} solo${suffix}`;
+  const word = voiceWord(voice);
+  if (word) return `${shown} ${word}${suffix}`;
   return voice > 1 ? `${shown} ${voice}${suffix}` : `${shown}${suffix}`;
 }
 
