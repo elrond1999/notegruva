@@ -1,0 +1,86 @@
+---
+name: validate-omr
+description: Drive the OMR service (apps/omr) end to end with the real homr reader, against a stand-in web app, and get numbers only (bar counts, timings, failure kinds). Use after changing apps/omr/service.py, bar_facts.py, the Dockerfile or the homr version, before claiming it works. The unit tests use a stand-in reader, so they cannot show that homr itself still loads and reads.
+---
+
+# Validate the OMR service
+
+`apps/omr/test_service.py` proves the loop with a stand-in for homr. This skill
+proves the other half: the real reader, called the way the service calls it.
+
+## The rules first
+
+Sheet music is licensed, and notes written as text count too.
+
+- The driver prints counts, timings and failure kinds. Do not add anything
+  that prints bar facts or MusicXML.
+- Do not open an image you pass with `--image`, and never the teaser image
+  homr writes (the service deletes its temp folder itself).
+- A real page may be read this way on this machine (it goes to no vendor),
+  but only its numbers come back. Prefer an invented or public-domain page.
+
+## Run it
+
+From the repo root. The first run downloads homr 0.7.1 and its weights.
+
+```bash
+# A blank page: homr loads, runs, and must answer NoNotes (about 6 s a page)
+uvx --python 3.11 --from 'homr[cpu]==0.7.1' python .claude/skills/validate-omr/drive.py --blank 2
+
+# A page with music: expect ok true and a bar count
+uvx --python 3.11 --from 'homr[cpu]==0.7.1' python .claude/skills/validate-omr/drive.py --image <page.png>
+```
+
+Flags: `--blank N`, `--image PATH` (repeatable), `--idle SECONDS` (default 3),
+`--threads N`, `--page-seconds N`, `--service-dir` (default `apps/omr`).
+
+The summary on stdout:
+
+| field | good |
+|---|---|
+| `exit` | `0` (the service's own exit code) |
+| `downloads` | equals `handedOut` |
+| `results[].ok` / `bars` | `true` and a number for a page with music; `false` and `error: "NoNotes"` or `"NoStaffs"` for a page without |
+| `results[].ms` | about 6,000 for a blank page, 9,000 to 18,000 for a full page on a laptop |
+| `stopped.stopReason` | `idle` |
+| `unauthorized` | `0` |
+
+The service's own log lines come on stderr (`ready`, one `page` per page,
+`stopped`). They must hold ids, timings and failure kinds only. Nothing else
+may appear on stderr: if homr's output shows up, `quiet_output()` is broken.
+
+The driver exits 1 when a page got no answer, the service failed, or a call
+was refused.
+
+## In the image, with no network
+
+Proves the Dockerfile: the weights are baked in and nothing is downloaded.
+
+```bash
+docker build -t notegruva-omr:local-test apps/omr
+```
+
+```bash
+docker run --rm --network none --memory 4g --cpus 2 -v "$PWD/apps/omr:/src:ro" -v "$PWD/.claude/skills/validate-omr:/drive:ro" notegruva-omr:local-test python3 /drive/drive.py --service-dir /src --blank 2
+```
+
+```bash
+docker rmi notegruva-omr:local-test
+```
+
+The image is about 640 MB and the build takes a few minutes: run it in the
+background.
+
+## What this does not cover
+
+- The web app's side (`/api/omr/*`, the queue, the pass): `omr-routes.db.test.ts`,
+  `omr-jobs.db.test.ts` and `music-pass.db.test.ts`.
+- A page with music, unless you have an image to give it. No tool that draws
+  a tune as a page is installed here, and fetching one with `uvx` was refused
+  by the auto-mode check on 2026-12-10. Until the first deploy, the real
+  reader has only been run on blank pages.
+- Production. After a deploy, look for a `page` line with `ok: true` in
+  `fly logs -a notegruva-omr`, and run `pnpm ops music-report --days 1`.
+
+The driver reuses `FakeApp` from `apps/omr/test_service.py`, so a change to
+the contract is made there once.

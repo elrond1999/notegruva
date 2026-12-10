@@ -43,7 +43,7 @@ What the service build found out about homr 0.7.1 (read from its source, since i
 - **A page with no music fails with a plain `Exception`**, with one of two fixed texts: "No staffs found" or "No noteheads or clefs found" (a blank page gives the second, after about 6 s). The service names them `NoStaffs` and `NoNotes`.
 - **Its output cannot be silenced from Python alone**: it prints through `eprint` to stderr, and ONNX Runtime writes to the file descriptors. `quiet_output()` in `service.py` points descriptors 1 and 2 at `/dev/null` and keeps a private copy of stderr for the service's own log lines.
 - **Threads**: the same wrap of `onnxruntime.InferenceSession.__init__` as the study's `sitecustomize.py`, done in-process (`cap_onnx_threads`).
-- Not proven before the first deploy: the real reader on a page with music inside the service (the tests use a stand-in reader, and the real one was only run on a blank page). No tool that draws an invented tune as a page is installed here.
+- Not proven before the first deploy: the real reader on a page with music inside the service (the tests use a stand-in reader, and the real one was only run on a blank page). No tool that draws an invented tune as a page is installed here. To run the real reader through the service, with numbers only: the `validate-omr` skill.
 
 ## Measured on our own pages (homr 0.7.1, 2026-12-09)
 

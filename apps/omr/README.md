@@ -72,6 +72,10 @@ cd apps/omr
 python3 -m unittest test_bar_facts test_service
 ```
 
+These use a stand-in for homr. To run the real reader through the service
+and get numbers only (bar counts, timings), see
+`.claude/skills/validate-omr/SKILL.md`.
+
 ## Running it locally
 
 ```sh
