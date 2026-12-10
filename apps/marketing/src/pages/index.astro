@@ -27,19 +27,16 @@ const accessHref = `mailto:${contactEmail}?subject=${encodeURIComponent(
 const githubUrl = "https://github.com/hakonkrogh/notegruva"
 const licenseName = "AGPL-3.0"
 
-// The hosted service on app.notegruva.no: the price formula and what a band
-// can expect. Stated here on purpose (the cost code is public too). The signed
-// agreement says the same in full; keep the two in step. Owner, 2026-12-09.
+// The hosted service on app.notegruva.no: what it costs, in general terms, and
+// what a band can expect. The exact terms are in the agreement each band signs;
+// keep the two in step. Owner, 2026-12-10.
 const hosting = {
-  marginPct: 10,
-  floorNok: 100,
-  invoiceAtNok: 500,
   noticeMonths: 3,
   keepMonths: 3,
 }
 const priceSentence =
-  `Ensemblet betaler sin egen driftskostnad, pluss ${hosting.marginPct} %, ` +
-  `og minst ${hosting.floorNok} kr i måneden.`
+  "Ensemblet betaler for det maskinene og databasen bruker, pluss et lite " +
+  "påslag, med en lav minstepris per måned."
 
 // Bilingual keyword spread (NO + EN) for crawlers and LLM retrieval. Mirrors the
 // product's domain language: digitalization & synchronization of sheet music
@@ -189,11 +186,9 @@ const faq = [
   {
     q: "Hva koster Notegruva?",
     a:
-      `Demoen er gratis. ${priceSentence} Kostnaden er de faktiske regningene ` +
-      `for maskiner, database og lagring, delt etter hvor mye hvert ensemble ` +
-      `bruker, og dirigenten ser den under Innstillinger. Det faktureres når ` +
-      `beløpet har nådd ${hosting.invoiceAtNok} kr. Vil dere drifte Notegruva ` +
-      `selv, er det gratis: all koden ligger åpent på GitHub.`,
+      `Demoen er gratis. ${priceSentence} Dirigenten kan se kostnaden i fanen ` +
+      `Kostnad under Innstillinger. Vil dere drifte Notegruva selv, er det ` +
+      `gratis: all koden ligger åpent på GitHub.`,
   },
   {
     q: "Er Notegruva åpen kildekode?",
@@ -1023,17 +1018,8 @@ const jsonLd = {
             </p>
             <ul class="terms">
               <li>
-                Kostnaden er de faktiske regningene for maskiner, database, lagring og
-                e-post. Det som brukes, deles etter bruk. Det som står der uansett,
-                deles likt mellom ensemblene.
-              </li>
-              <li>
-                Dirigenten ser hva ensemblet har kostet hver måned under
-                <em>Innstillinger</em>.
-              </li>
-              <li>
-                Det faktureres for hele måneder, når beløpet har nådd
-                {hosting.invoiceAtNok} kr. Et lite ensemble får faktura noen ganger i året.
+                Vil dere følge med på kostnadene, finner dirigenten dem i fanen
+                <em>Kostnad</em> under <em>Innstillinger</em>.
               </li>
               <li>
                 Notegruva drives av én person. Feil rettes så fort det lar seg gjøre,
