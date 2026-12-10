@@ -14,6 +14,13 @@ describe("suggestionReasonText", () => {
     expect(suggestionReasonText([{ kind: "title", title: "Loch Lomond" }])).toBe("samme tittel «Loch Lomond»")
   })
 
+  it("says the music is the same, with nothing to name", () => {
+    expect(suggestionReasonText([{ kind: "music" }])).toBe("samme musikk")
+    expect(suggestionReasonText([{ kind: "title", title: "Loch Lomond" }, { kind: "music" }])).toBe(
+      "samme tittel «Loch Lomond» og samme musikk",
+    )
+  })
+
   it("names both kinds, catalog numbers first", () => {
     expect(
       suggestionReasonText([

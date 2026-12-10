@@ -1,0 +1,38 @@
+# Notegruva OMR service: reads the music on pages the web app hands out.
+# See apps/omr/README.md and docs/spec, *OMR service (Fly app)*.
+#
+# Deploy from the repo root: pnpm deploy:omr
+#
+# No `[[services]]` and no `[http_service]`: nothing connects to this app. It
+# asks the web app for work. So Fly's proxy never starts or stops it: the web
+# app starts the one machine through the Machines API when it queues pages
+# (apps/web/src/lib/omr-machine.ts), and the service stops itself after two
+# idle minutes (service.py).
+
+app = 'notegruva-omr'
+primary_region = 'arn'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  APP_URL = 'https://app.notegruva.no'
+  # homr's ONNX sessions use every core each unless held back.
+  ORT_THREADS = '2'
+
+# The process group is named `omr`: the cost watch looks for it
+# (.github/scripts/fly-long-running.sh).
+[processes]
+  omr = 'python3 service.py'
+
+# The service exits 0 when it has been idle; only a crash restarts it.
+[[restart]]
+  policy = 'on-failure'
+  retries = 3
+  processes = ['omr']
+
+# performance-2x comes with 4 GB. homr needs about 2 GB for a page.
+[[vm]]
+  size = 'performance-2x'
+  memory = '4gb'
+  processes = ['omr']

@@ -76,7 +76,7 @@ describe.skipIf(!hasTestDb)("checkWorkerHours (DB integration)", () => {
     // resetDb leaves stage_timings alone.
     await connectTestDb()
       .delete(stageTimings)
-      .where(inArray(stageTimings.stage, ["machine.life", "worker.page"]))
+      .where(inArray(stageTimings.stage, ["machine.life", "worker.page", "omr.page"]))
   })
 
   it("stays quiet on a normal day", async () => {
@@ -91,6 +91,25 @@ describe.skipIf(!hasTestDb)("checkWorkerHours (DB integration)", () => {
       pages: 1,
       alert: null,
     })
+  })
+
+  it("counts the OMR machine with the workers: its hours, and the pages it read", async () => {
+    await seedLife("worker", 2, 3)
+    await seedPageWork("worker", 1.5, 3)
+    await seedLife("omr", 1, 2)
+    await connectTestDb().insert(stageTimings).values({
+      id: createId(),
+      stage: "omr.page",
+      durationMs: Math.round(0.5 * HOUR),
+      detail: { machine: { id: "o", group: "omr" } },
+      recordedAt: new Date(Date.now() - 2 * HOUR),
+    })
+    expect(await checkWorkerHours()).toMatchObject({ hours: 3, busyHours: 2, idleHours: 1, lives: 2, pages: 2, alert: null })
+  })
+
+  it("alerts when the OMR machine ran for hours and read nothing", async () => {
+    for (let i = 0; i < 3; i++) await seedLife("omr", 2, i + 1)
+    expect(await checkWorkerHours()).toMatchObject({ hours: 6, busyHours: 0, alert: "idle" })
   })
 
   it("stays quiet on a day with many hours when most of them went to pages", async () => {

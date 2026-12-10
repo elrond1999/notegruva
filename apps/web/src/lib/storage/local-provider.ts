@@ -3,7 +3,7 @@ import { join, resolve } from "node:path"
 import type { BlobStorage, BlobCategory } from "./types"
 import { BLOB_CATEGORY_META } from "./types"
 
-const ALL_CATEGORIES: BlobCategory[] = ["raw", "original", "raw-preview", "cleaned", "preview", "source"]
+const ALL_CATEGORIES: BlobCategory[] = ["raw", "original", "raw-preview", "cleaned", "preview", "source", "bars"]
 
 export class LocalBlobStorage implements BlobStorage {
   readonly mode = "local" as const

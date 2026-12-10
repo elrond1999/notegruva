@@ -8,7 +8,7 @@ import { detectWithVision } from "../../vlm-tasks/index.js"
 import { detectMusicalSymbols } from "@notegruva/ocr"
 import { projectionProfile } from "@notegruva/image"
 import { computeDHash } from "@notegruva/image"
-import { detectPhotoRegions, maskPhotoRegions } from "@notegruva/image"
+import { detectPhotoRegions, maskPhotoRegions, measureStaffWidth } from "@notegruva/image"
 import { timed, type TimingContext } from "@notegruva/telemetry"
 import type { ImageType } from "../../clean/types.js"
 import { readMarginLines } from "./margin-lines.js"
@@ -122,6 +122,10 @@ export interface ExtractStageOutput {
    *  without re-fetching the original buffer. Computed from the lossless cleaned PNG
    *  for stable, reproducible results. */
   imageHash: string
+  /** Median length of the page's staves as a share of the page width, or
+   *  null when no staves are found. Pages of one print have the same staff
+   *  width: *Matching by music* picks its candidates by it. */
+  staffWidth: number | null
   /** Whether a dual-resolution OCR pass was used for rawLines. When false or
    *  absent, rawLines may lack small text from dense pages (conductor scores). */
   ocrUpscaled?: boolean
@@ -701,7 +705,7 @@ export async function executeExtractStage(
   // override) replaces it without changing any other behavior.
   const runOcr: (b: Buffer) => Promise<PaddleLine[]> =
     input.ocr ? (b) => input.ocr!.detect(b) : detectWithPaddle
-  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines] = await Promise.all([
+  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, staffWidth] = await Promise.all([
     timed(tctx("ocr.paddle-base", { masked: usePhotoMask }), () => resolvePaddleLines(ocrBuffer, runOcr)),
     timed(tctx("ocr.secondary"), () => resolveSecondaryPaddlePasses(ocrBuffer, runOcr)),
     timed(tctx("symbol.template"), () => detectMusicalSymbols(input.cleanedBuffer).catch(() => null)),
@@ -712,6 +716,9 @@ export async function executeExtractStage(
     // Missed margin text costs nothing but a tie between pages, so a
     // failure here never fails the page.
     timed(tctx("ocr.margin"), () => readMarginLines(input.cleanedBuffer, runOcr).catch((): MarginLine[] => [])),
+    // A missing staff width only keeps the page out of music matching, so a
+    // failure here never fails the page either.
+    timed(tctx("staff-width"), () => measureStaffWidth(input.cleanedBuffer).catch(() => null)),
   ])
   const marginMeta = marginLines.length > 0 ? { marginLines } : {}
 
@@ -813,7 +820,7 @@ export async function executeExtractStage(
           : mergeRawLines(visionRawLines, mergedSecondaryRawLines)
       const truncated = headerLines(rawLines, pageHeight, musicRegions)
       const ocrText = truncated.map((l) => l.text).join("\n")
-      return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource: "vision", ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
+      return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource: "vision", ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, staffWidth, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
     }
   }
 
@@ -827,5 +834,5 @@ export async function executeExtractStage(
   // same secondary-pass text corrections that rawLines already benefits from.
   const truncated = headerLines(rawLines, pageHeight, musicRegions)
   const ocrText = truncated.map((l) => l.text).join("\n")
-  return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource, ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
+  return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource, ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, staffWidth, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
 }

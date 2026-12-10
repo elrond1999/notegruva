@@ -157,6 +157,21 @@ describe("groupSuggestions", () => {
     ])
   })
 
+  it("puts pages matched by their music with the set's other pages, the music reason once and last", () => {
+    const groups = groupSuggestions([
+      { pageId: "a", setIds: ["loch"], reason: { kind: "music" } },
+      { pageId: "b", setIds: ["loch"], reason: { kind: "title", title: "Loch Lomond" } },
+      { pageId: "c", setIds: ["loch"], reason: { kind: "music" } },
+    ])
+    expect(groups).toEqual([
+      {
+        setIds: ["loch"],
+        pageIds: ["a", "b", "c"],
+        reasons: [{ kind: "title", title: "Loch Lomond" }, { kind: "music" }],
+      },
+    ])
+  })
+
   it("keeps pages for several sets apart from pages for one of them", () => {
     const groups = groupSuggestions([
       { pageId: "a", setIds: ["a1", "a2"], reason: { kind: "title", title: "Loch Lomond" } },

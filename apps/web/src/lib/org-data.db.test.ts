@@ -20,6 +20,8 @@ async function seedOrg(orgId: string) {
   })
   await db.insert(s.ingestBatchDocuments).values({ id: createId(), batchId, name: "scan.pdf", sortStart: 0 })
   await db.insert(s.stagingSuggestionDismissals).values({ fileId, noteSetId, orgId })
+  await db.insert(s.omrJobs).values({ fileId, batchId })
+  await db.insert(s.musicMatches).values({ fileId, noteSetId, orgId, score: 31 })
   // A timing found only through its page, and one through its set.
   await db.insert(s.stageTimings).values({ id: createId(), stage: "ocr", fileId, durationMs: 1 })
   await db.insert(s.stageTimings).values({ id: createId(), stage: "analyze", noteSetId, durationMs: 1 })

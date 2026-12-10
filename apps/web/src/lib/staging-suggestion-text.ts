@@ -9,7 +9,8 @@ export function pagesText(count: number): string {
   return count === 1 ? "1 side" : `${count} sider`
 }
 
-/** "samme katalognummer BDM00030 og samme tittel «Loch Lomond»" */
+/** "samme katalognummer BDM00030 og samme tittel «Loch Lomond»", or "samme
+ *  musikk" for a match by the notes on the page (lib/music-suggestions.ts). */
 export function suggestionReasonText(reasons: SuggestionReason[]): string {
   const catalogs = reasons.flatMap((r) => (r.kind === "catalog" ? [r.catalog] : []))
   const orders = reasons.flatMap((r) => (r.kind === "order" ? [r.order] : []))
@@ -18,6 +19,7 @@ export function suggestionReasonText(reasons: SuggestionReason[]): string {
     catalogs.length > 0 ? `samme katalognummer ${catalogs.join(", ")}` : null,
     orders.length > 0 ? `samme ordrenummer ${orders.join(", ")}` : null,
     titles.length > 0 ? `samme tittel ${titles.join(", ")}` : null,
+    reasons.some((r) => r.kind === "music") ? "samme musikk" : null,
   ]
     .filter((part) => part !== null)
     .join(" og ")

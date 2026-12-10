@@ -8,5 +8,7 @@ import type { OpsCommand } from "@/ops/define"
 
 export const opsCommands: Record<string, () => Promise<OpsCommand>> = {
   "delete-org": () => import("@/ops/commands/delete-org").then((m) => m.deleteOrg),
+  "music-pass": () => import("@/ops/commands/music-pass").then((m) => m.musicPass),
+  "music-report": () => import("@/ops/commands/music-report").then((m) => m.musicReport),
   "s3-usage": () => import("@/ops/commands/s3-usage").then((m) => m.s3Usage),
 }

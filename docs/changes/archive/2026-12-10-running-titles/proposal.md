@@ -23,7 +23,7 @@ Nothing new is shown. More pages land in the right set, and the staging area sug
 
 - **The part label rule** ("the only song in this upload that prints *3rd B♭ Clarinet*"). Right for 45 pages in the study, but when the page's own song is not in the batch it picks a wrong one (16 of 178 tried).
 - **Shared words and bar numbers** between a page and a set. 39 pages in the study and 1 wrong, and it needs thresholds.
-- Staff width and reading the music: `docs/changes/music-suggestions/`.
+- Staff width and reading the music: `docs/changes/archive/2026-12-10-music-suggestions/`.
 
 ## Decisions
 

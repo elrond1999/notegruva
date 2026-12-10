@@ -58,7 +58,7 @@ One band, six batches, two pieces hold many of the pages. The truth was cleaned 
 Proposed on 2026-12-10 as two changes, both approved the same day:
 
 1. `docs/changes/archive/2026-12-10-running-titles/` (built): the running-title rule, for everyone, no flag. Only a line that prints a page number counts; the replay of 33 batches is in the spec (*Running titles*). The part label rule is left out: when a page's own song is not in the batch it picks a wrong one (16 of 178 tried).
-2. `docs/changes/music-suggestions/`: staff width plus music for unsorted pages, behind a `music` flag, with a cost line of its own. A clear match moves the page, an unclear one is a suggestion (owner, 2026-12-10). The AGPL question is answered: the dependency policy allows it since 2026-12-10.
+2. `docs/changes/archive/2026-12-10-music-suggestions/` (built, not deployed yet): staff width plus music for unsorted pages, behind a `music` flag, with a cost line of its own. A clear match moves the page, an unclear one is a suggestion (owner, 2026-12-10). The AGPL question is answered: the dependency policy allows it since 2026-12-10.
 
 Later, if the test earns its keep: staff width and music as a check on pages already in a set (strays, false duplicates).
 
