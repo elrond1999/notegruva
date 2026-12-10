@@ -27,18 +27,19 @@ const accessHref = `mailto:${contactEmail}?subject=${encodeURIComponent(
 const githubUrl = "https://github.com/hakonkrogh/notegruva"
 const licenseName = "AGPL-3.0"
 
-// The hosted service on app.notegruva.no: what it costs, in general terms, and
-// what a band can expect. The exact terms are in the agreement each band signs;
+// The hosted service on app.notegruva.no: what it costs (the markup as a figure,
+// the minimum price in words) and what a band can expect. The exact terms are in the agreement each band signs;
 // keep the two in step. Owner, 2026-12-10.
 const hosting = {
   noticeMonths: 3,
   keepMonths: 3,
 }
 const priceSentence =
-  "Ensemblet betaler for det maskinene og databasen bruker, pluss et lite påslag."
+  "Ensemblet betaler for det maskinene og databasen bruker, pluss et påslag på 10 %."
 const quietMonthSentence =
   "Det er en lav minstepris, men bare i måneder der dere laster opp noter eller " +
-  "sender dem til notearkivet. I andre måneder betaler dere bare for lagringen."
+  "sender dem til notearkivet. I andre måneder betaler dere bare for lagringen, " +
+  "med samme påslag."
 
 // Bilingual keyword spread (NO + EN) for crawlers and LLM retrieval. Mirrors the
 // product's domain language: digitalization & synchronization of sheet music
@@ -1033,7 +1034,7 @@ const jsonLd = {
               </li>
               <li>
                 Slutter ensemblet, slettes notene og alle data hos oss etter
-                {hosting.keepMonths} måneder. Til da betaler ensemblet bare for lagringen.
+                {hosting.keepMonths} måneder. Til da betaler ensemblet bare for lagringen, med samme påslag.
                 Notesettene som er sendt til notearkivet deres, ligger der fortsatt.
               </li>
               <li>
