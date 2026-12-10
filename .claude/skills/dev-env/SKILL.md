@@ -63,6 +63,21 @@ the new commit (reset it with `git branch -f <old> origin/<old>`); and an untrac
 file that upstream has since added (`docs/ideas/multi-piece-split.md`) blocks the
 checkout, so move it aside (compare with `git show origin/main:<path>` first).
 
+**Splitting a session's work into several commits: look at the index first.** `git commit`
+takes everything that is staged, also what an earlier `git rm` or `git add` staged, so a
+removed file can land in the wrong commit (seen 2026-12-10). Run `git diff --cached --stat`
+before the first commit, or start with `git reset -q` and `git add` only that commit's
+paths (`git add -A <path>` for a removed file). Wrong split and nothing pushed: `git reset
+--soft <base>`, `git reset -q`, add per commit, and reuse each message with `git commit -C <old sha>`.
+
+**"Merged" on GitHub does not mean "on `main`" for a stacked PR.** PR 13 was based on PR 12's
+branch and was merged into that branch five minutes after PR 12 went to `main` (2026-12-10), so
+GitHub said merged while none of its code was on `main`. After merging the lower PR, run
+`gh pr edit <n> --base main` on the next one before merging it. Before you say a change is merged
+or deploy it, check: `git fetch`, then `git merge-base --is-ancestor $(gh pr view <n> --json
+mergeCommit --jq .mergeCommit.oid) origin/main`. To repair it, open a new PR to `main` from the
+branch that received the merge.
+
 **Fetch `origin/main` again before you build a fix, not only before the PR.** Parallel sessions often chase the same bug: on 2026-11-09 a session spent an hour on the worker OOM page while another session's fix for the same cause (#156) merged in the middle, and the branch had to be rebuilt on top of it. After the first diagnosis, run `git fetch -q origin && git log --oneline HEAD..origin/main` and read any commit that touches the same files.
 
 **The local `main` ref is stale — diff against `origin/main`.** Worktrees share
