@@ -1,6 +1,6 @@
 # Running titles place a page
 
-Status: approved <!-- proposed | approved | building | done -->
+Status: building <!-- proposed | approved | building | done -->
 Date: 2026-12-10
 
 ## Why
