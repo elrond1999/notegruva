@@ -60,6 +60,11 @@ In the same PR as the code:
 2. Set `Status: done` and
    `git mv docs/changes/<name> docs/changes/archive/<YYYY-MM-DD>-<name>`.
 3. Link the archived folder in the PR description.
+4. Take every count in the PR body, the commit message and the review notes
+   from the archived proposal, the ticked `tasks.md` or the replay output, with
+   the file open. On 2026-12-10 a PR table written from memory had sheet and
+   voice counts that no replay had given, and "three pieces" where the pages
+   were of four; both were caught only by reading the proposal again.
 
 ## The check at PR time
 
