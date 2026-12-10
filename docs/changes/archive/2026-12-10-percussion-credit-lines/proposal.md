@@ -1,6 +1,6 @@
 # A credit line names no part
 
-Status: proposed <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-10
 
 ## Why
@@ -129,15 +129,13 @@ The 475 parser tests and the analysis tests pass with the prototype.
   reading of 7 more pages for no gain. "Synth" matches as a whole word only.
 - 2026-12-10: The credit line still counts as a used line, so it can never be
   picked as the page's title.
+- 2026-12-10 (owner): "Quad Toms", "Quint Toms" and "Tri-Toms" are one
+  instrument, "tenor drums", the way "Snare" is a snare drum. The other way
+  was to keep each printed name as a part named by its label; its file would
+  then go under "Annet" in Styreportalen.
+- 2026-12-10 (owner): "Synth" sits in the section *Annet*, next to piano, not
+  in *Slagverk*.
 
 ## Open questions
 
-1. **One instrument for the tenor drums?** Proposed: "Quad Toms", "Quint
-   Toms" and "Tri-Toms" are one instrument, "tenor drums", the way "Snare" is
-   a snare drum. The other way is to keep each printed name as a part named by
-   its label (like "Bass Line Reinforcement"); the file then goes under
-   "Annet" in Styreportalen. A question for the band's director if you are
-   unsure.
-2. **Where does "Synth" belong?** Proposed: the section *Annet*, next to
-   piano. In a drumline it stands with the percussion, so *Slagverk* is the
-   other choice.
+None. Both were answered by the owner on 2026-12-10 (see *Decisions*).

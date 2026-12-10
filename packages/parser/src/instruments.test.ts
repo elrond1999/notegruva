@@ -1920,3 +1920,66 @@ describe("a song title that mentions an instrument", () => {
     expect(names("Jingle Bells")).toEqual(["bells"])
   })
 })
+
+describe("a credit for one section's music", () => {
+  const names = (lines: string[]) => matchInstruments(lines).entries.map((e) => `${e.name} ${e.voice}`)
+
+  it("is no label", () => {
+    // Uprising and Crazy train (2026-12-10): printed under the arranger on
+    // the first page of every part of a drumline piece.
+    expect(names(["Percussion by TONY McCUTCHEN"])).toEqual([])
+    expect(names(["Perc. arr. by NICK ANGELIS"])).toEqual([])
+    expect(names(["Percussion arranged by Will Rapp"])).toEqual([])
+    expect(names(["Slagverk av Ola Nordmann"])).toEqual([])
+  })
+
+  it("is read when OCR glues the name to 'by' or reads 'by' as 'bv'", () => {
+    expect(names(["Perc. arr. byWILL RAPP"])).toEqual([])
+    expect(names(["Percussion bv TONY McCUTCHEN"])).toEqual([])
+  })
+
+  it("still counts as a used line, so the title pass leaves it alone", () => {
+    expect(matchInstruments(["Percussion by TONY McCUTCHEN"]).matchedIndices.has(0)).toBe(true)
+  })
+
+  it("leaves the part's own label as the only name on the page", () => {
+    expect(names(["UPRISING", "Snare", "Arranged by TOM WALLACE", "Percussion by TONY McCUTCHEN"])).toEqual([
+      "snare drum 1",
+    ])
+    // Before, the credit's longer alias made this label a cue of it.
+    expect(names(["Aux. Perc. 1", "Arranged by TOM WALLACE", "Percussion by TONY McCUTCHEN"])).toEqual([
+      "percussion 1",
+    ])
+  })
+
+  it("leaves labels alone", () => {
+    expect(names(["Percussion"])).toEqual(["percussion 1"])
+    expect(names(["Percussion 2"])).toEqual(["percussion 2"])
+    expect(names(["Baritone B.C."])).toEqual(["baritone 1"])
+    expect(names(["Trombone Bb"])).toEqual(["trombone 1"])
+    expect(names(["Klarinett avd. 1"])).toEqual(["clarinet 1"])
+  })
+})
+
+describe("the parts of a marching drumline", () => {
+  const read = (line: string) => matchInstruments([line]).entries.map((e) => e.name)
+
+  it("reads the tenor drums by the names publishers print", () => {
+    expect(read("QUAD TOMS")).toEqual(["tenor drums"])
+    expect(read("Quint Toms")).toEqual(["tenor drums"])
+    expect(read("TRI-TOMS")).toEqual(["tenor drums"])
+    expect(read("2 - Tri-Toms")).toEqual(["tenor drums"])
+  })
+
+  it("does not read an equipment note as the tenor drums", () => {
+    expect(read("Toms")).toEqual([])
+    expect(read("opt. tenor drum")).toEqual([])
+    expect(read("QUAD CITY STOMP")).toEqual([])
+  })
+
+  it("reads 'Synth' as a synthesizer, as a whole word only", () => {
+    expect(read("Synth")).toEqual(["synthesizer"])
+    expect(read("Synthesizer")).toEqual(["synthesizer"])
+    expect(read("Synthetic sound")).toEqual([])
+  })
+})

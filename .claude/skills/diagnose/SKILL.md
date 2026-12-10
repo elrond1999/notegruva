@@ -689,17 +689,19 @@ percussion parts whose label is read from a credit line ("Percussion by ...", *U
 7, *Crazy train* 2), a label that is not a line of its own, and
 another page of the part with no page number.
 
-The 9 percussion links have one cause, in the parser (studied 2026-12-10, change folder
-`percussion-credit-lines`): a drumline piece prints "Percussion by <name>" or "Perc.
-arr. by <name>" on every first page, `matchInstruments` reads it as `percussion` voice
-1, and on a page where every name is percussion `pickPageInstrument` takes the
-"percussion" entry over "Snare" or "Cymbals". "Aux. Perc. 1" is then dropped as a cue of
-the credit (same name and voice, shorter alias). The credit phase does not help: it
-blanks credit lines in the header text only, and the unfiltered `rawLines` are matched
-whole. So when several percussion parts share one voice, print each page's entries
-with their `raw` text and look for an entry whose `raw` is no label. And after a rule
-stops a line from naming a part, check the pages that named nothing else: with a title
-or credits and no instrument they turn into `cover` ("Quint Toms", "Synth").
+The 9 percussion links had one cause, in the parser (fixed 2026-12-10,
+`docs/changes/archive/2026-12-10-percussion-credit-lines/`; the sets need a new
+analysis run): a drumline piece prints "Percussion by <name>" or "Perc. arr. by <name>"
+on every first page, `matchInstruments` read it as `percussion` voice 1, and on a page
+where every name is percussion `pickPageInstrument` takes the "percussion" entry over
+"Snare" or "Cymbals". "Aux. Perc. 1" was then dropped as a cue of the credit (same name
+and voice, shorter alias). The credit phase did not help: it blanks credit lines in the
+header text only, and the unfiltered `rawLines` are matched whole. `isSectionCredit`
+(`instruments.ts`) now skips such a line. So when several percussion parts share one
+voice, print each page's entries with their `raw` text and look for an entry whose
+`raw` is no label. And after a rule stops a line from naming a part, check the pages
+that named nothing else: with a title or credits and no instrument they turn into
+`cover` ("Quint Toms" and "Synth" did, until the parser learned those names).
 
 The replay runs core from source but the parser from `packages/parser/dist` (core
 imports `@notegruva/parser`). After a parser change, `pnpm --filter @notegruva/parser

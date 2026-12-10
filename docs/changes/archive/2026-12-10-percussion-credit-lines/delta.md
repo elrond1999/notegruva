@@ -67,4 +67,4 @@ Was:
 
 Becomes:
 
-> Not covered: parts that print the same words and differ only in the notes. Parts whose label was read from a credit line ("Percussion by ...", which hid 7 percussion parts in *Uprising*) are kept apart before dedupe: the parser no longer reads such a line as a label (`docs/spec/ocr-and-images.md`, *Text parsing pipeline*).
+> Not covered: parts that print the same words and differ only in the notes. Parts whose label was read from a credit line ("Percussion by ...", which hid 7 percussion parts in *Uprising*) are kept apart before dedupe: the parser does not read such a line as a label (`docs/spec/ocr-and-images.md`, *Text parsing pipeline*).
