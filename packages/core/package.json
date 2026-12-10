@@ -42,6 +42,12 @@
         "default": "./dist/pipeline/index.js"
       }
     },
+    "./music": {
+      "import": {
+        "types": "./dist/music/index.d.ts",
+        "default": "./dist/music/index.js"
+      }
+    },
     "./pipeline/stages/extract-stage": {
       "import": {
         "types": "./dist/pipeline/stages/extract-stage.d.ts",

@@ -43,3 +43,7 @@ export type { PhotoRegion, PhotoDetectionResult } from "./detect-photos.js"
 // Enclosed-glyph (circle/box-framed letter) candidate detection.
 export { findEnclosedGlyphCandidates, eraseLineRuns, isEnclosedRegion } from "./enclosed-glyphs.js"
 export type { EnclosedGlyphCandidate } from "./enclosed-glyphs.js"
+
+// Staves of a part page and their length (staff width).
+export { STAFF_ANALYSIS_WIDTH, detectStaves, measureStaffWidth, staffLineRow, staffWidth } from "./staves.js"
+export type { Staff as DetectedStaff } from "./staves.js"

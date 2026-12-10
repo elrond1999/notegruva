@@ -5,11 +5,11 @@ validate skill that proves a task where there is one.
 
 Pure parts:
 
-- [ ] The staff detector moves from the spike into `@notegruva/image` (`detectStaves`, `staffWidth`, `measureStaffWidth`), and the spike imports it (proof: `packages/image/src/staves.test.ts`; the same widths as the study on its 83 pages, to 0.05%)
-- [ ] Extract stores `staffWidth` for every page (proof: `extract-stage.pixel.test.ts`)
-- [ ] Bar facts as a checked shape, and `barScore` / `musicMatch` in `@notegruva/core`, a port of the study's `llr_sw` (proof: `packages/core/src/music/match.test.ts`, with a fixture scored by the study's Python; the same scores as the Python on the study's pages)
-- [ ] The plan and the verdict, pure: candidate sets by staff width within 1%, up to three named reference pages a set, `MUSIC_PLACE`, `MUSIC_SUGGEST`, two sets named when close (proof: `packages/core/src/music/pass.test.ts`)
-- [ ] The reader of homr's output, MusicXML to bar facts, in Python (`apps/omr/bar_facts.py`; proof: `apps/omr/test_bar_facts.py`, and the fixture above)
+- [x] The staff detector moves from the spike into `@notegruva/image` (`detectStaves`, `staffWidth`, `measureStaffWidth`), and the spike imports it (proof: `packages/image/src/staves.test.ts`; the same widths as the study's on 80 of its 83 pages, and one pixel of 2,000 off on three)
+- [x] Extract stores `staffWidth` for every page (proof: `extract-stage.pixel.test.ts`)
+- [x] Bar facts as a checked shape, and `barScore` / `musicMatch` in `@notegruva/core`, a port of the study's `llr_sw` (proof: `packages/core/src/music/match.test.ts`, with a fixture of invented tunes scored by the study's Python; and the same scores as the study's on all 352,380 pairs of its 840 pages, to the fifth decimal)
+- [x] The plan and the verdict, pure: candidate sets by staff width within 1%, up to three named reference pages a set, `MUSIC_PLACE`, `MUSIC_SUGGEST`, two sets named when close (proof: `packages/core/src/music/pass.test.ts`)
+- [x] The reader of homr's output, MusicXML to bar facts, in Python (`apps/omr/bar_facts.py`; proof: `apps/omr/test_bar_facts.py`, and the fixture above)
 
 The web app:
 

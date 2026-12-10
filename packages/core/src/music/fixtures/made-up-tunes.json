@@ -1,0 +1,1997 @@
+{
+ "about": "Invented tunes (apps/omr/fixtures/*.musicxml), their bar facts as apps/omr/bar_facts.py reads them, and the scores the study's Python (llr_sw) gives each pair with these four pages as the pile.",
+ "pages": {
+  "tune-a": {
+   "version": 1,
+   "bars": [
+    {
+     "rhythm": "n2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      7,
+      1,
+      2,
+      2
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      11,
+      1,
+      2,
+      2
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 r1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      24,
+      36
+     ],
+     "beats": [
+      6,
+      -1,
+      1,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n3 r1",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      6,
+      6,
+      6,
+      -1
+     ],
+     "dynamics": [
+      "f"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      6,
+      6,
+      6,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n2 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      24,
+      36
+     ],
+     "beats": [
+      6,
+      6,
+      6,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 n4 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      2,
+      2,
+      2,
+      2
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      6,
+      6,
+      6,
+      6
+     ],
+     "dynamics": [
+      "ff"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n2 r1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      4,
+      4,
+      -1,
+      1
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      11,
+      11,
+      11,
+      2
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "r1 n2 n1",
+     "rest": false,
+     "onsets": [
+      12,
+      36
+     ],
+     "beats": [
+      -1,
+      4,
+      4,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1 n1/2 n1/2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      24,
+      30,
+      36
+     ],
+     "beats": [
+      9,
+      4,
+      1,
+      11
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      1,
+      2,
+      4,
+      6
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "n3/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      18,
+      24
+     ],
+     "beats": [
+      4,
+      4,
+      1,
+      1
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 r2 r1",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      1,
+      -1,
+      -1,
+      -1
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      9,
+      11,
+      11,
+      1
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      2,
+      2,
+      2,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      1,
+      1,
+      9,
+      9
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      9,
+      11,
+      11,
+      11
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -2
+    },
+    {
+     "rhythm": "n2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      9,
+      9,
+      11,
+      11
+     ],
+     "dynamics": [
+      "mf"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      9,
+      9,
+      9,
+      9
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -2
+    }
+   ]
+  },
+  "tune-b": {
+   "version": 1,
+   "bars": [
+    {
+     "rhythm": "n2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      7,
+      0,
+      0,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 1
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1 n1/2 n1/2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      24,
+      30,
+      36
+     ],
+     "beats": [
+      10,
+      2,
+      0,
+      9
+     ],
+     "dynamics": [
+      "mf"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      5,
+      4,
+      0,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      2,
+      2,
+      2,
+      2
+     ],
+     "dynamics": [
+      "ff"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      5,
+      5,
+      5,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": true,
+     "key": 1
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n2 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      24,
+      36
+     ],
+     "beats": [
+      5,
+      5,
+      5,
+      5
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      2,
+      10,
+      0,
+      9
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      5,
+      5,
+      5,
+      5
+     ],
+     "dynamics": [
+      "ff"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      4,
+      0,
+      0,
+      0
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      0,
+      0,
+      0,
+      2
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      5,
+      4,
+      4,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1 n1/2 n1/2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      24,
+      30,
+      36
+     ],
+     "beats": [
+      9,
+      4,
+      0,
+      0
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      0,
+      2,
+      4,
+      5
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n3/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      18,
+      24
+     ],
+     "beats": [
+      4,
+      4,
+      0,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      0,
+      4,
+      4,
+      5
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      9,
+      7,
+      7,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 1
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      2,
+      2,
+      2,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      0,
+      0,
+      2,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "n2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "dynamics": [
+      "mf"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 1
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 1
+    }
+   ]
+  },
+  "tune-c": {
+   "version": 1,
+   "bars": [
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      5,
+      4,
+      4,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      4,
+      5,
+      2,
+      5
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n3/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      18,
+      24
+     ],
+     "beats": [
+      9,
+      9,
+      0,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      2,
+      2,
+      2,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n2 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      24,
+      36
+     ],
+     "beats": [
+      2,
+      2,
+      5,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      4,
+      4,
+      4,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "n3/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      18,
+      24
+     ],
+     "beats": [
+      4,
+      4,
+      4,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1/2 r1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24
+     ],
+     "beats": [
+      0,
+      2,
+      2,
+      2
+     ],
+     "dynamics": [
+      "mf"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      4,
+      9,
+      9,
+      9
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      9,
+      9,
+      9,
+      9
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "n2/3 n2/3 r2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      24
+     ],
+     "beats": [
+      7,
+      4,
+      7,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1/2 r1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24
+     ],
+     "beats": [
+      9,
+      5,
+      5,
+      5
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      9,
+      4,
+      0,
+      0
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n2 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      24,
+      36
+     ],
+     "beats": [
+      0,
+      0,
+      4,
+      0
+     ],
+     "dynamics": [
+      "sfz"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      4,
+      4,
+      4,
+      5
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      7,
+      7,
+      9,
+      9
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n3/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      18,
+      24
+     ],
+     "beats": [
+      9,
+      9,
+      5,
+      5
+     ],
+     "dynamics": [
+      "p"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      7,
+      5,
+      7,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1 n1 r1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24
+     ],
+     "beats": [
+      0,
+      11,
+      9,
+      -1
+     ],
+     "dynamics": [
+      "f"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1 r1/2 n1/2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      30,
+      36
+     ],
+     "beats": [
+      9,
+      4,
+      5,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 r2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18
+     ],
+     "beats": [
+      4,
+      2,
+      -1,
+      -1
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1/2 n1/2 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      18,
+      24,
+      36
+     ],
+     "beats": [
+      0,
+      5,
+      11,
+      9
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      7,
+      9,
+      9,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      7,
+      7,
+      7,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "r3/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      18,
+      24
+     ],
+     "beats": [
+      -1,
+      7,
+      7,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    },
+    {
+     "rhythm": "r2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      7,
+      7,
+      7,
+      7
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": 0
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      11,
+      11,
+      11,
+      11
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": 0
+    }
+   ]
+  },
+  "tune-d": {
+   "version": 1,
+   "bars": [
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      8,
+      8,
+      8,
+      6
+     ],
+     "dynamics": [
+      "ff"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -3
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      6,
+      4,
+      4,
+      8
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      6,
+      6,
+      6,
+      8
+     ],
+     "dynamics": [
+      "p"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      4,
+      4,
+      4,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      6,
+      6,
+      6,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -3
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": true,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1 n1/2 n1/2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      24,
+      30,
+      36
+     ],
+     "beats": [
+      6,
+      6,
+      8,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -3
+    },
+    {
+     "rhythm": "n2 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      24,
+      36
+     ],
+     "beats": [
+      8,
+      8,
+      6,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1 n1/2 n1/2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      24,
+      30,
+      36
+     ],
+     "beats": [
+      4,
+      6,
+      6,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "r1/2 n1/2 n1 n1/2 n1/2 r1",
+     "rest": false,
+     "onsets": [
+      6,
+      12,
+      24,
+      30
+     ],
+     "beats": [
+      4,
+      4,
+      4,
+      -1
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n2/3 n2/3 n2/3 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "beats": [
+      4,
+      8,
+      11,
+      11
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -3
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1 n1 n1 r1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24
+     ],
+     "beats": [
+      1,
+      2,
+      1,
+      -1
+     ],
+     "dynamics": [
+      "mf"
+     ],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "R",
+     "rest": true,
+     "onsets": [],
+     "beats": [],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n3 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      36
+     ],
+     "beats": [
+      8,
+      8,
+      8,
+      6
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -3
+    },
+    {
+     "rhythm": "n4",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      4,
+      4,
+      4,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      6,
+      4,
+      4,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1/2 n1/2 n1 n1/2 r1/2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      6,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      4,
+      4,
+      8,
+      4
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1 n2 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      36
+     ],
+     "beats": [
+      4,
+      4,
+      4,
+      6
+     ],
+     "dynamics": [
+      "mf"
+     ],
+     "inMultiRest": false,
+     "newSystem": true,
+     "key": -3
+    },
+    {
+     "rhythm": "r1 n1/2 n1/2 n2",
+     "rest": false,
+     "onsets": [
+      12,
+      18,
+      24
+     ],
+     "beats": [
+      -1,
+      4,
+      6,
+      6
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n1 n1 n1 n1",
+     "rest": false,
+     "onsets": [
+      0,
+      12,
+      24,
+      36
+     ],
+     "beats": [
+      8,
+      6,
+      4,
+      8
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    },
+    {
+     "rhythm": "n3 r1",
+     "rest": false,
+     "onsets": [
+      0
+     ],
+     "beats": [
+      11,
+      11,
+      11,
+      -1
+     ],
+     "dynamics": [],
+     "inMultiRest": false,
+     "newSystem": false,
+     "key": -3
+    }
+   ]
+  }
+ },
+ "scores": {
+  "tune-a tune-b": 35.359874,
+  "tune-a tune-c": 5.895239,
+  "tune-a tune-d": 3.944182,
+  "tune-b tune-c": 5.363292,
+  "tune-b tune-d": 4.305901,
+  "tune-c tune-d": 4.25846
+ }
+}
