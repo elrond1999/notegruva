@@ -830,9 +830,10 @@ After the production re-run, `npx tsx $X check $R/new.json <noteSetId> [...]` co
 with the rehearsal, page by page and field by field. Run it before the reset too: it then shows what
 the re-run is expected to change (0 for a set the rehearsal left alone).
 
-The rehearsal cannot foresee everything: `runAnalyze` reads the set's pages with no `order by`, and when two
-spellings of a credit are equally common the first row wins. Re-running *Suddenly* on 2026-12-11 turned three
-right credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them.
+A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
+credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
+proven: `runAnalyze` reads the set's pages with no `order by`, and `deduplicateNames` takes the first spelling
+when two are equally common and equally long.
 
 It cannot show a page that needs extract again (no blobs are copied), or what the LLM
 would pick (no keys: it refuses to run when they are set). Found with it on 2026-12-10:
