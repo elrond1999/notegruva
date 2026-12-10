@@ -217,6 +217,19 @@ What a Letter upload leaves behind, next to a later A3 scan of the same parts:
 
 `files.sort_order` restarts for every upload, so a set with several uploads has many pages with sort order 1. Name a page by sort order plus `created_at`, never by sort order alone.
 
+### "Avskåret?" on pages that look whole (false cut marks, 2026-12-10)
+
+`findScanCut` marks any ink within 1.4% of the frame, which is 5.9 mm on an A3 scan. The scanner's own white band is 3 mm, so a page the frame really cut has ink starting exactly there. Ink that starts later is only a small margin: an A4 sheet lying against the top of an A3 frame, often fed upside down, so the "cut" line is the copyright footer. Read the gaps before believing a mark:
+
+```bash
+.claude/skills/diagnose/prod-sql.sh "select scan_cut->>'edge' edge, round((scan_cut->>'gap')::numeric,4) gap, count(*) from files where note_set_id='<id>' and scan_cut is not null group by 1,2 order by 1,2"
+```
+
+- Real cut: the marks pile up on one value, the 3 mm band. 0.0109 on a Letter frame's bottom edge (57 of the 59 marks in the two Letter files of 2026-11-02 and 2026-11-05).
+- False: spread evenly from 0.0072 to 0.0144. On an A3 frame the band is 0.0072 at the top and bottom, 0.0102 at the sides. On 2026-12-10, 88 of 214 pages were marked, 10 of them at the band, and the false "scan again in A3" email went out for a scan that was already A3.
+- Counted over every batch, asking for ink at the band keeps the warning on both Letter scans and drops it from every A3 one. Not judged: one browser upload with gap 0 (ink at the very edge).
+- The email can also leave early, since the 30% is of the pages checked so far: two batches of 2026-11-30 were mailed, and neither passes the rule with all pages in.
+
 ### Pages of a voice in the wrong order (page 2 before page 1)
 
 The order is `sortPagesInPart` in `apps/web/src/lib/page-order.ts` (docs/spec.md, *Page order within a voice*): a person's dragged order, the printed page number, the first-page sign, bar numbers, the lowest rehearsal letter, scan order. Each page stores its own evidence in `clean_analysis.pageOrder` (`page`, `first`, `bar`, `manual`), written at analysis. So read what the pages store before blaming the sort:
