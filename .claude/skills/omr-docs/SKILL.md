@@ -36,6 +36,15 @@ Matching by music: the spec is `docs/spec/batch-ingestion.md` (*Matching by musi
 - `apps/web/src/lib/music-pass.ts`, `omr-jobs.ts`, `omr-machine.ts`, `/api/omr/*`: the queue, the routes the service calls, and the pass after grouping.
 - `pnpm ops music-pass --batch <id>` tries it on a grouped batch, `pnpm ops music-report --days N` says how it went.
 
+What it should cost (an estimate from Fly's list prices and the study's timings, 2026-12-10; nothing measured on Fly yet):
+
+- The OMR machine (performance-2x, 4 GB) is about $0.094 an hour, half of a worker (performance-4x, 8 GB, about $0.188 an hour). The prices are in `apps/web/src/lib/metrics/cost-prices.ts`.
+- About 15 s a page gives about $0.0004 (0.004 kr) per page read. A worker page is about 14 s, about 0.007 kr.
+- About a quarter of the pages are read, so music adds about 0.001 kr per uploaded page, roughly 10% on top of the machine cost of a page. A 1,400-page day: about 360 pages read, 1.5 hours of the one machine, about 1.4 kr.
+- Stopped, it costs only its stored image (about 1 kr a month). Each start ends with 2 idle minutes (about 0.03 kr).
+- One machine reads one page at a time, so on a big day the last matches come about 1.5 hours after sorting.
+- When real rows exist, do not estimate: `pnpm ops music-report --days N`, the reading-music column of `cost-report.mts`, and **Notelesing** in the *Kostnad* tab.
+
 What the service build found out about homr 0.7.1 (read from its source, since its docs do not say):
 
 - **Calling it from Python**: `homr.main.process_image(image_path, ProcessingConfig(...), XmlGeneratorArguments(False, None, None))` returns the path of the `.musicxml` it wrote next to the image, and also writes `<image>_teaser.png` there. `ProcessingConfig` takes nine fields, all required (see `HomrReader` in `service.py`); `title_detection=False` is the `--no-title` of the CLI.
