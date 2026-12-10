@@ -5,12 +5,12 @@ description: Knowledge about optical music recognition (OMR), reading the notes 
 
 # OMR: from a scanned page to MusicXML
 
-Checked 2026-12-09 by web research, plus one spike with homr on one of our sets. Nothing is built into the pipeline. Audiveris has not been run on our pages.
+Checked 2026-12-09 by web research, plus one spike with homr on one of our sets, and a study on 2026-12-10 (homr on 903 pages of six batches, music as a grouping signal). Nothing is built into the pipeline. Audiveris has not been run on our pages.
 
 ## Where the decision stands
 
 - Two older docs reject OMR because the good engines are AGPL: `docs/ocr-vlm-analysis.md` (section 4) and `docs/ideas/director-score.md`. Both were written before the repo itself became AGPL-3.0 (2026-12-05), so that reason no longer holds.
-- The dependency policy in `docs/spec/architecture.md` (*Disallowed*) still forbids AGPL. Lifting it is the owner's decision (asked 2026-12-09, open). Do not add an AGPL engine to the runtime until the policy says so.
+- AGPL engines are allowed. The dependency policy in `docs/spec/architecture.md` was rewritten on 2026-12-10 (owner) for what Notegruva is now: open source, AGPL-3.0-only, public repo, no closed-source edition. What it still asks of an OMR engine: credit CC BY or CC BY-SA weights in the README of the app that uses them, no non-commercial weights or data, and keep any change to the engine's source in this repo.
 - Cloud OMR services are AI vendors. The rule "Real pages never go to an AI model" excludes them. Only engines that run on our own machines are candidates.
 - A MusicXML file made from a real page holds the notes of that page. Agent's reading, not confirmed by the owner: treat it like the page image. A script may print totals (bar count, key, clef, time signature), but do not print or open the file. To look at note-level output, use public-domain pages (Mutopia, OpenScore).
 
@@ -35,19 +35,41 @@ In short: key, clef and time signature at the start of a part were right on ever
 
 Run it again with `apps/web/scripts/spike-homr/run.sh <dir> [expected bars]` (the header says how to fill `<dir>/pages`). It takes 9 to 18 s per page on an M2 Max, CPU only, about 2 GB of memory.
 
+Second study, 2026-12-10 (840 pages read, six printer batches): can the music say which piece a page belongs to? Numbers and verdict: `docs/ideas/grouping-by-music.md`. Scripts: `apps/web/scripts/spike-omr-grouping/` (`run-homr.sh` for many pages, `fingerprints.py` for a same-piece score per pair of pages, `mxl.py` a MusicXML reader that prints nothing). What to know before a next one:
+
+- **Note accuracy, best case.** Public-domain string quartet parts drawn as band-like parts (76 pages, clean and scan-like): 99% of bars rhythm-exact, 98.5% pitch-exact, key and clef 76 of 76.
+- **Accuracy on real pages without reading them.** Duplicate scans of one page are two blind readings: count the bars where both agree. Wind parts 99.0% of bars (82 pairs), unpitched percussion 88%, multi-bar rest numbers the same on 70 of 88, double barlines in the same bars on 46 of 74. First confirm by stored OCR text that the pair is the same printed page: about a quarter of the pairs flagged as duplicates were not.
+- **homr writes a time signature even when the page prints none** (right on 29 of 38 such pages). So "a time signature is printed" cannot tell a part's first page from a later one.
+- It writes an empty measure before a repeat start on some pages (17 of 76). Drop empty measures before counting or lining up bars (`mxl.read_bars` does).
+- **Same-piece score between two pages** (`llr_sw` in `fingerprints.py`): lines up the bars of two pages and scores equal rhythms and shared dynamic marks. No instrument label needed. On real pages a score above about 26 had no wrong pair inside a batch; the threshold from the clean benchmark (17) is too low. Pieces that share music on purpose score high (a medley and its songs): leave those pairs out when scoring.
+- Rhythm alone cannot tell a duplicate from a parallel part or the same part in another clef. That needs pitch.
+- Staff width as a share of the page (from `--write-staff-positions`, or from our own detector in `spike-director-score/detect.mts` at 0.14 s a page) is the cheapest same-printing signal: see the idea doc.
+- **The bar for a match depends on how many pages are compared.** Every extra reference page is one more chance of a false high score: with our own staff width as the first check and a bar of 15, three reference pages a set gave 0 wrong matches and every reference page gave 10. Tune the bar and the number of reference pages together. Our own staff width is also a little noisier than homr's (median 0.4% apart), so a bar found with one does not carry over to the other.
+- Proposed as changes on 2026-12-10, waiting for the owner: `docs/changes/running-titles/` and `docs/changes/music-suggestions/` (music only for weak pages, behind a `music` flag, homr in a Fly app of its own).
+
 Traps:
 
 - **homr prints every note it reads to the terminal.** Always send its output to a file and do not print that file. `run.sh` does this.
 - It also writes `<image>_teaser.png` next to the input: a picture of the page. Delete it, do not open it.
 - With `uvx`, plain `python` is not a tool: use a system `python3 -I` for helper scripts.
+- **Several image files in one call are merged into one MusicXML** (written under the first image's name, the others removed, while the log still says "Result was written" for each). To read many pages in one process, pass a **folder**: every image in it gets its own file, and the models load once (about 6 s a page then, measured 2026-12-10 on 4 pages).
+
+Running it on many pages (measured 2026-12-10, 903 pages of six printer batches, M2 Max):
+
+- Use `apps/web/scripts/spike-omr-grouping/run-homr.sh`: it does what the next points say.
+- **Several homr processes at once fight over the cores.** homr builds its ONNX sessions with default options, so each process uses every core and spins while it waits. Five at a time, one per folder of 24 pages, gave about 14 pages a minute for the first minutes and 7 over the first half hour (load average 75 on 12 cores, other work running too), which is slower than one process alone. homr has no flag for it and ONNX Runtime reads no environment variable. What works: a `sitecustomize.py` on `PYTHONPATH` that wraps `onnxruntime.InferenceSession.__init__` and sets `intra_op_num_threads`, `inter_op_num_threads = 1` and `session.intra_op.allow_spinning = 0`. With 2 threads and five processes, 627 pages took 31 minutes: about 20 pages a minute, or 15 s a page for one process.
+- 63 of the 903 pages (7%) gave no MusicXML: 61 "No staffs found", 2 "No noteheads or clefs found". A folder run goes on after such a page and names it in the log ("An error occurred while processing").
+- Where the time goes (homr prints `Segnet Inference time:` once a page and `Inference Time Tromr:` once a staff; grep only those lines): finding staves, barlines and noteheads took a median 1.9 s a page, reading the notes 1.5 s a staff, so about 12 s of a page with 8 staves is note reading (169 pages, five processes at once). Key, clef and time signature come from the note-reading step, not from the first one.
+- `--write-staff-positions` writes `<image>.txt`: one row per staff, `class x_center y_center width height` as shares of the page. Staff height and width come from it with no note reading.
+- What the MusicXML holds, counted over the 27 files of the first spike: measures, notes, rests, key, clef, time, multi-bar rests, barlines (`light-light`, `heavy-heavy`), endings, dynamics, slurs and ties. No rehearsal marks, no tempo or other words, no printed bar numbers.
 
 ## Accuracy in the literature
 
-No engine is close to error-free. A 2026 paper on piano scores measured Audiveris at about 87% and oemer at about 85% on its metric, Soundslice best, and every tool failed on the hard set. homr beating Audiveris comes from a 9-piece informal test. Expect wrong notes on every page of a wind band part.
+No engine is close to error-free. A 2026 paper on piano scores measured Audiveris at about 87% and oemer at about 85% on its metric, Soundslice best, and every tool failed on the hard set. homr beating Audiveris comes from a 9-piece informal test. Our own numbers for homr on single-line parts are better than that (see the second study above), but still expect wrong notes on most pages of a wind band part: 99% of bars right leaves about one wrong bar a page.
 
 ## What fits Notegruva
 
-- Fits: facts where a few wrong notes do not matter. Bar count per voice (see `docs/ideas/measure-count-completeness.md`), key and clef per part (a part labelled with the wrong instrument), time signature, page order inside a voice.
+- Fits: facts where a few wrong notes do not matter. Bar count per voice (see `docs/ideas/measure-count-completeness.md`), key and clef per part (a part labelled with the wrong instrument), time signature, page order inside a voice, and which piece a page belongs to (`docs/ideas/grouping-by-music.md`: works for wind parts, weak for percussion, scores and covers).
 - Does not fit today: anything a musician plays from (re-typesetting, transposing a missing part, playback). It needs a person to proofread every page, and it is a new copy of licensed music, so it must be the director's own action.
 
 ## Check again before relying on this
@@ -63,3 +85,7 @@ No engine is close to error-free. A 2026 paper on piano scores measured Audiveri
 | A measured comparison of engines (Sheet Music Benchmark, OMR-NED metric) | https://arxiv.org/abs/2506.10488 |
 | MusicXML 4.0 format | https://www.w3.org/2021/06/musicxml40/ |
 | Flat OMR API (only if the vendor rule changes) | https://flat.io/developers/docs/api/omr/ |
+| homr's newer reader for multi-bar rest numbers and time signature digits (on `main` since late Nov 2026, not in 0.7.1; not run by us) | https://github.com/liebharc/homr/blob/main/Changelog.md |
+| Audiveris stopping early (`-batch -step GRID` or `HEADERS`: staves, barlines, then clef, key and time per staff, no notes; speed not measured) | https://audiveris.github.io/audiveris/_pages/guides/advanced/cli/ |
+| Bootleg score (noteheads against staff lines, under 1 s a page, MIT, piano only; no work matches different parts of one piece) | https://transactions.ismir.net/articles/10.5334/tismir.70 |
+| Measure Map (a ready format for bars, meters and repeats per bar) | https://github.com/measure-map/specification |

@@ -37,6 +37,10 @@ Two misses found this way on 2026-11-20, both now tests: two staves that marking
 
 **Testing the gate:** a hook added or changed in `.claude/settings.json` is not live in the session that changed it. Pipe sample tool calls into the script (`printf '{"tool_name":"Read","tool_input":{"file_path":"..."}}' | .claude/hooks/sheet-image-gate.sh; echo $?`, 2 means refused), then prove it in a fresh session: `claude -p "Call Read once on <an unmarked blank PNG> and say if it was blocked" --max-turns 6 --model haiku --output-format json`. That session's final answer may be the stop hook's close-gaps line, which still says what happened. Use a blank image for this, never a page.
 
+## Writing down what you find: the repo is public
+
+A finding that goes into a doc, a skill, a change folder, a commit or a PR is read by anyone (public repo since 2026-12-05, rule in the `dev-env` skill). Leave out production ids (batch, note set, file), member and sender names, and org details. Write "one batch" or "a set in prod", and keep the id in the session. Counts, stage names and song titles are fine. Check before you save: on 2026-12-10 a batch id went into this skill with a measurement and had to be taken out again.
+
 ## Before theorizing: read the DB
 
 When the user reports a specific wrong-result bug (wrong cover, wrong instrument, wrong classification, missing data, etc.), **go query Postgres directly** before guessing from code. All pipeline data — OCR text, per-stage results, `clean_analysis.imageType`, page categories, cover selection — is persisted.
@@ -394,6 +398,13 @@ select d from stage_runs sr, jsonb_array_elements(sr.result->'duplicates') d
 where sr.note_set_id = '<id>' and sr.file_id is null and sr.stage = 'dedupe'
   and '<fileId>' in (d->>'fileId', d->>'duplicateOfId');
 ```
+
+False duplicates are common in some batches (measured 2026-12-10, cause not found yet).
+In a sample of 104 flagged pairs from six printer batches, 28 were not the same printed
+page by their stored text: other songs of one carol book, another page of the same part,
+parallel parts, clef variants. One batch had 45 false of 48 sampled.
+A quick test with no image: compare the pair's stored OCR lines (song title or number,
+part label, page number). Two scans of one page read the same there.
 
 Clef variants (euphonium/baritone in treble clef Bb and in bass clef) are kept apart
 by voice-dedupe only when **both** pages have a clef and they differ; a missing clef
