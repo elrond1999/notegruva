@@ -50,7 +50,7 @@ public sub-processor list, and give org admins 30 days notice.
 - Existing orgs: banner for admins, read-only after about 30 days until accepted.
 - Improvement logs (`voice_name_corrections`, `manual_actions`) store no member identity: no email, no user id, no hash. Org id, before/after values and OCR text are fine. Do not add member identity to a new analysis log.
 - US vendors are allowed and listed with country and transfer basis.
-- Retention: all org data deleted 3 months after the band stops (owner, 2026-12-09, stated on the marketing page and in the agreement, section 13). Done with `pnpm ops delete-org` (`apps/web/src/ops/commands/delete-org.ts`) (spec, *Deleting an organization*); what counts as the org's data is `ORG_ROW_SETS` in `lib/org-data.ts`, so a new org-scoped table goes there. `email_deliveries` rows deleted after 12 months: `lib/email-retention.ts`.
+- Retention: all org data deleted 3 months after the band stops (owner, 2026-12-09, stated on the marketing page and in the agreement, section 13). For those 3 months the band pays for its storage only, and can come back. Done with `pnpm ops delete-org` (`apps/web/src/ops/commands/delete-org.ts`) (spec, *Deleting an organization*); what counts as the org's data is `ORG_ROW_SETS` in `lib/org-data.ts`, so a new org-scoped table goes there. `email_deliveries` rows deleted after 12 months: `lib/email-retention.ts`.
 - Sub-processor changes: general approval, 30 days notice by mail to admins, public list page.
 - Text: Norwegian, from the Datatilsynet template (https://www.datatilsynet.no, search "databehandleravtale mal"). Version 0 for pilot bands, lawyer review before wider sale.
 - The processor side is the owner as a private person until a company exists.

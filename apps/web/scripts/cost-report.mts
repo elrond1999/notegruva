@@ -175,8 +175,10 @@ const report = {
 }
 
 if (json) {
-  console.log(JSON.stringify(report, null, 2))
-  process.exit(0)
+  // Exit once the write is done: into a pipe, stdout is async and an exit
+  // right after console.log cut the JSON at 64 KB.
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`, () => process.exit(0))
+  await new Promise(() => {})
 }
 
 const usd = (v: number) => `$${v.toFixed(3)}`
