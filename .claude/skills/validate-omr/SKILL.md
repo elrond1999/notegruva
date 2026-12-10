@@ -100,3 +100,16 @@ fly logs -a notegruva-omr --no-tail | grep '"event"'
 `pnpm ops music-pass --execute` from a laptop: `pnpm env:pull` does not pull `OMR_SECRET`
 or `OMR_MACHINES_TOKEN`. Without the first it queues nothing, without the second it
 starts no machine (`fly machine start <id> -a notegruva-omr` does).
+The laptop's run only checks that `OMR_SECRET` is set, it never sends it, so any value will do:
+
+```bash
+OMR_SECRET=only-checked-for-presence pnpm ops music-pass --batch <id> --execute
+fly machine start <id> -a notegruva-omr
+```
+
+First real run (2026-12-10, a batch with mostly percussion pages): 52 pages in 9.5 minutes, about
+11 s a page, all read at the first try, about 0.2 kr. Of 14 pages with a candidate set, 5 got a
+suggestion (scores 11 to 28), all right by the printed text; 3 of the 5 had no text suggestion.
+None reached 30, so none was placed. To judge a run, compare `music_matches` with what the page
+prints (`rawLines`: the footer, movement names), never with the page itself. `scored_at` is
+set for the whole batch at the end, so count `status = 'done'` to follow the progress.
