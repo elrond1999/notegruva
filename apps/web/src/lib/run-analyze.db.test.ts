@@ -631,6 +631,26 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
     expect(await expectedNames(noteSetId)).toEqual(["flute", "oboe"])
   })
 
+  it("keeps every song of a song book under its part, and still hides a second scan of one", async () => {
+    // One part of a song book: every page has the same layout, so the images
+    // are near each other (8 bits here), and only the numbered title tells
+    // the songs apart (*18 Christmas Songs* in production, 2026-12-10).
+    const song = (title: string) => ["Oboe", "18 Christmas Songs", title, "mf dolce"]
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const six = await seedPage(noteSetId, song("6. Il Est Né Le Divin Enfant"), "00ff00ff00ff00ff", { sortOrder: 1 })
+    const eleven = await seedPage(noteSetId, song("11. O Holy Night"), "00ff00ff00ff0000", { sortOrder: 2 })
+    const fifteen = await seedPage(noteSetId, song("15. Still, Still, Still"), "00ff00ff000000ff", { sortOrder: 3 })
+    // One bit from song 6 and seven from song 11, and it prints song 11.
+    const elevenAgain = await seedPage(noteSetId, song("11. O Holy Night"), "00ff00ff00ff007f", { sortOrder: 4 })
+
+    await rerun(noteSetId)
+
+    for (const id of [six, eleven, fifteen]) {
+      expect(await read(id)).toMatchObject({ duplicateOfId: null, assignedInstrument: { name: "oboe", voice: 1 } })
+    }
+    expect((await read(elevenAgain)).duplicateOfId).toBe(eleven)
+  })
+
   it("keeps a page marked for a new scan in use over an older scan that voice dedupe matches only now", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
     await seedPage(noteSetId, FLUTE, FLUTE_HASH, { sortOrder: 1 })

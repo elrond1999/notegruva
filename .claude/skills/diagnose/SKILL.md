@@ -357,6 +357,8 @@ voice the parser reads now and the voice stored on it. The marks to look for:
 before trusting the pair, a contact sheet does it in one read, see below),
 `READS DIFFER`, and `HIDES A HAND-SET VOICE`. Not replayed: voice dedupe, which pairs
 more scans afterwards and decides the copy shown when the stage left several.
+`replay-voice-dedupe.mts` in this folder replays that step from the same export (see
+*A voice lost a page or a whole part*).
 
 A page the parser reads as a full score shows `reads score`, and a pair the score-page
 box match made ends in `score=<match>` (docs/spec.md, *Dedupe*, *Two scans of a score
@@ -403,9 +405,9 @@ the label "Solo Euphonium/" + next line "Trombone Bb (TC)" parsed as two entries
 BC solo was folded into it. Fixed on branch `hk/euphonium-voice-recognition-9d62ea`:
 `groupParentheticalContinuations` in `instruments.ts` joins a label ending in "/"
 with an instrument line up to two lines below. To prove a voice-dedupe outcome
-without the DB writes, call `executeVoiceDedupeStage` (core source, absolute import)
-on the pages' extract `imageHash` with the slot, clef and `{ maxPagesPerSlot: 2 }`
-that `run-analyze.ts` uses.
+without the DB writes, run `replay-voice-dedupe.mts` (below, *A voice lost a page or a
+whole part*): it calls `executeVoiceDedupeStage` with the slot, clef and
+`{ maxPagesPerSlot: 2 }` that `run-analyze.ts` uses.
 
 To check what the parser makes of a page header, write a small `.mts` in the
 scratchpad that imports `packages/parser/src/index.js` by absolute path and calls
@@ -641,6 +643,76 @@ npx tsx .claude/skills/diagnose/voice-pair-sim.mts --all         # distribution 
 Findings 2026-11-18 (set `NfT2szZwPNfmlBYP4_iUp`, Clarinet 1 and Trumpet 3 twice): a rescan squeezed to another aspect ratio lands 16 to 19 dHash bits from its twin (voice-dedupe threshold 15), while two *different* parts of one layout sit 2 to 6 apart; trimming margins before hashing does not help. `ocrText` is header-filtered, often just "Clarinet in Bb 1", so it scores 1.00 for any two pages of one voice. Full `rawLines` text separates them within a real voice slot (name, key, voice, clef): 271 prod page-1/page-2 pairs max 0.82, other non-twins max 0.86 (alike vocal pages), the two twins 0.93 and 0.98. Voice dedupe now merges at full-text similarity 0.90 (`fullTextThreshold`). Without the key in the slot, transposed editions (Horn in F / Eb) reach 0.92, so judge pairs per slot, never per instrument name alone. Baritone "T.C." and "B.C." in one voice are two different sheets (clef guard), not twins. `prod-sql.sh` refuses backslashes: use `translate(x, chr(10), '|')` instead of `E'\\n'` regexes.
 
 A second scan of page 2 that stays shown beside its twin (three pages in a voice, the director leaves one unapproved): check `assigned_instrument->>'pageIndex'` on both. Page 2 often gets its number only from a running footer ("Holiday Cheer - 2"); a rescan whose footer OCR missed has none. Until 2026-12-03 voice dedupe took a page with no number for page 1, so the pair was "different pages" and never compared (set `LixLBCbG-SKWAiO2x0VWH`, 13 voices, 3 to 13 dHash bits apart). Now a page with no number and no `clean_analysis.pageOrder.first` pairs with a numbered page within 13 bits (`unnumberedDhashThreshold`); a re-run ("Kjør på nytt → Analyse") applies it to an old set. The note-set dedupe stage does not catch these: it needs 5 bits plus header text, and the header `ocrText` of the two scans differs. To check a change to the page guard on all of prod, export every shown voiced page (`row_to_json` of `files` + its extract run, one line each) and run old and new `executeVoiceDedupeStage` side by side (copy the old file from `git show`); print pairs only one of them makes.
+
+### A voice lost a page or a whole part: wrong links from voice dedupe (added 2026-12-10)
+
+"The song is not in my part", a song book that shows one page per part, a "Super Part"
+or "Soloist 2" that is nowhere: voice dedupe hid the page behind another page of the
+same voice. It pairs two pages of one slot when the dHash is at most 15 bits apart or
+the full text is 0.90 alike. Since 2026-12-10 two rules keep such pages apart in both
+dedupe steps (`packages/core/src/pipeline/page-identity.ts`: different numbered titles,
+different part lines), so a link like that is either older than the rules (the set
+needs a new analysis run) or a kind the rules do not read (below).
+`replay-voice-dedupe.mts` replays voice dedupe on the stored pages of every set and
+marks each pair and each stored link by what the two pages print:
+
+```bash
+Q="$(cd apps/web && npx tsx scripts/replay-dedupe.mts sql)"
+.claude/skills/diagnose/prod-sql.sh --csv "$Q" > <scratchpad>/dedupe-pages.csv
+.claude/skills/diagnose/prod-sql.sh --csv "$(npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts sql)" > <scratchpad>/stage-pairs.csv
+npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts <scratchpad>/dedupe-pages.csv --stage <scratchpad>/stage-pairs.csv [--stored] [noteSetId ...]
+```
+
+Run each `prod-sql.sh` line alone. One line per pair, sorted, so a run before and a run
+after a change can be diffed. `TITLES DIFFER` (both pages read numbered song titles and
+share none) and `PART LINES DIFFER` ("Part 3 in C" and "Super Part in C", "PART 3" and
+"PART 4", "1 Trombone" and "2 Trombone", "T.C." and "B.C.") are the two rules, asked
+through `pageDifference`: a stored link with a mark is wrong, and a replayed pair never
+has one. `NOT STORED` is a pair production does not hold:
+the replay reads every page afresh, so it differs where the stored voice is older or
+set by hand. `--stored` lists every stored link with one of the two marks, whichever
+step made it: the sets to analyze again. All of production takes about ten seconds.
+
+Findings 2026-12-10 (`docs/changes/archive/2026-12-10-duplicate-content-guards/`): 108 of 2,984
+duplicate links were wrong by text, 104 from voice dedupe. 69 hid another song or
+movement of a book (one label, many pages of one layout, 6 to 15 bits apart: *18
+Christmas Songs* lost 46 of its pages), 35 another part that got
+the same voice (flex parts, "T.C." and "B.C.", percussion parts read as one
+"Percussion"), 4 another page of the part with no page number read. The rules mark
+100 stored links: 94 of the 108 and 6 the reading had missed (a "3 Trombone" behind
+"2 Trombone", "Aspirant Solo 2 in Eb" behind "in C"). Not read by the rules, 14 links:
+percussion parts whose label is read from a credit line ("Percussion by ...", *Uprising*
+7, *Crazy train* 2), a label that is not a line of its own, and
+another page of the part with no page number.
+
+How the label line is read matters, and both of these fired wrongly on the first try:
+the parser's `raw` drops a count in front ("1 Trombone Bb" reads as "Trombone Bb", so
+the 1 that tells it from "2 Trombone Bb" is gone) and joins the label with the lines
+under it ("Percussion II - 2" with a bar count "(4)", which then looked like another
+part than the same page read with "(8)" first). `page-identity.ts` takes the label's
+own line from `rawLines` instead. The score-page box match also paired different songs
+of a book (the set titled *Org.*, 0.25 to 0.27), which is why the rules are
+asked before it.
+
+What does not tell a rescan from another page (all measured that day, do not try
+again): a lower dHash threshold (404 real rescans sit at 6 to 15 bits), a floor on
+full-text likeness (real rescans with poor OCR go down to 0.6, wrong pairs up to 0.98),
+OCR box positions, header text, the first-page sign, bar numbers, a title in quotes
+with no number (OCR drops the quotes on one scan).
+
+Two traps when you measure a new rule:
+
+- **A count by text is a lower bound, and a first pass misses whole kinds.** The first
+  test looked for label lines that differ in a number and found 98. "Super Part in C"
+  behind "Part 3 in C" differs in a word, and showed up only in the replay.
+- **Measure a rule in the replay, not pair by pair.** A page a rule takes off one
+  primary can pair with another: a second scan then sits behind its own twin (right),
+  or the cap of two pages per voice pairs it again (wrong). Judging the stored pairs
+  one by one sees neither. And a rule that looks at "any line near the top with an
+  instrument word" fires on a score page and an instrument list, which print many
+  labels: read only the page's own label line. Replay the dedupe stage too
+  (`apps/web/scripts/replay-dedupe.mts`, build core first): a rule in
+  `page-identity.ts` runs in both steps.
 
 ### Two parts paired as duplicates ("Trombone 2 is a copy of Trombone 1")
 

@@ -161,6 +161,7 @@ export function buildDedupeInputs(
       ocrText,
       imageHash: extract.imageHash,
       instruments: entries.length > 0 ? entries : undefined,
+      ...(extract.rawLines ? { rawLines: extract.rawLines.map((l) => l.text) } : {}),
       ...(scoreBoxes ? { scoreBoxes } : {}),
     })
   }

@@ -2,6 +2,7 @@ import { hammingDistance } from "@notegruva/image"
 import { textSimilarity, normalizeOcrText } from "../../text/similarity.js"
 import { detectBoilerplateLines, stripBoilerplateLines } from "../../text/boilerplate.js"
 import type { Clef } from "@notegruva/parser"
+import { pageDifference, readPageIdentity, type PageIdentity } from "../page-identity.js"
 
 export interface VoiceDedupeFileInput {
   fileId: string
@@ -14,6 +15,11 @@ export interface VoiceDedupeFileInput {
    *  one voice apart. A near-identical full text merges two scans even when
    *  their dHashes disagree (see `fullTextThreshold`). */
   fullText?: string
+  /** The same lines one by one (`rawLines`, text only). Their numbered
+   *  titles and part lines say when two pages of one slot hold different
+   *  music: another song of a song book, or another part that got the same
+   *  voice (`page-identity.ts`). Such pages are never merged. */
+  rawLines?: readonly string[]
   /** Pre-computed dHash hex from the extract stage. Optional — pages without
    *  a hash fall back to text similarity only. */
   imageHash?: string
@@ -199,6 +205,13 @@ function hasDistinctClef(
  * dHash drifts past the threshold: two scans of one page read the same tempo
  * marks, dynamics and rehearsal numbers, page 1 and page 2 do not.
  *
+ * Two pages that print different numbered titles ("6. Il Est Né" and
+ * "15. Still, Still, Still") or different part lines ("PART 3" and "PART 4")
+ * are never merged, in the main pass or under the cap: one voice of a song
+ * book holds many pages with the same layout, and the dHash cannot tell them
+ * apart (*18 Christmas Songs*, 46 pages hidden behind another song,
+ * 2026-12-10).
+ *
  * Pure / sync / stateless. Primary in each cluster is a scan a member
  * approved (the latest approval), then a scan the scanner did not cut, then
  * the earliest file by `(sortOrder, createdAtMs, fileId)`. An
@@ -247,6 +260,20 @@ export function executeVoiceDedupeStage(
   const hasMinText = (f: VoiceDedupeFileInput): boolean =>
     normalizeOcrText(textFor(f)).length >= minTextLen
 
+  // What each page prints that says which page it is, read when first asked.
+  const identities = new Map<string, PageIdentity>()
+  const identityOf = (f: VoiceDedupeFileInput): PageIdentity => {
+    let identity = identities.get(f.fileId)
+    if (!identity) {
+      identity = readPageIdentity({ rawLines: f.rawLines ?? [], ocrText: f.ocrText })
+      identities.set(f.fileId, identity)
+    }
+    return identity
+  }
+  /** Another song or another part: never the same printed page. */
+  const printsOtherMusic = (a: VoiceDedupeFileInput, b: VoiceDedupeFileInput): boolean =>
+    pageDifference(identityOf(a), identityOf(b)) !== undefined
+
   const groups = new Map<string, VoiceDedupeFileInput[]>()
   for (const f of input.files) {
     if (!groups.has(f.slot)) groups.set(f.slot, [])
@@ -289,6 +316,7 @@ export function executeVoiceDedupeStage(
         const relation = pageRelation(page, primary)
         if (relation === "distinct") continue
         if (hasDistinctClef(page, primary)) continue
+        if (printsOtherMusic(page, primary)) continue
         const pageHash = hashes.get(page.fileId)
         const primaryHash = hashes.get(primary.fileId)
         const imageDistance =
@@ -362,13 +390,15 @@ export function executeVoiceDedupeStage(
     // when the parser failed to attach a distinguishing pageIndex.
     //
     // Primaries with an explicit distinct page number or a distinct clef
-    // remain protected by the `compatible` filter as before.
+    // remain protected by the `compatible` filter as before, and so do
+    // pages that print another numbered title or part line: a voice of a
+    // song book has far more than two pages, all of them real.
     if (maxPagesPerSlot !== undefined && primaries.length > maxPagesPerSlot) {
       const keep = primaries.slice(0, maxPagesPerSlot)
       const overflow = primaries.slice(maxPagesPerSlot)
       for (const page of overflow) {
         const compatible = keep.filter(
-          (k) => pageRelation(page, k) !== "distinct" && !hasDistinctClef(page, k),
+          (k) => pageRelation(page, k) !== "distinct" && !hasDistinctClef(page, k) && !printsOtherMusic(page, k),
         )
         if (compatible.length === 0) continue
 
