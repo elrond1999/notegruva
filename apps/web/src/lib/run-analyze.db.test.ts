@@ -568,6 +568,42 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
   })
 
   // lib/later-scan.ts. The kept link holds the older version to the page.
+  it("puts the back of a sheet on its front's voice, and leaves one a person placed or took off", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const db = connectTestDb()
+    const ids: string[] = []
+    // Front first in the file, as a feeder with the pile face up gives them.
+    const labels = ["Flute", "Oboe", "Bb Trumpet", "Bassoon"]
+    const FAR_APART = [
+      "5555555555555555", "3333333333333333", "6666666666666666", "0f0f0f0f0f0f0f0f",
+      "5a5a5a5a5a5a5a5a", "3c3c3c3c3c3c3c3c", "6969696969696969", "00ff00ff00ff00ff",
+    ]
+    for (const [i, label] of labels.entries()) {
+      for (const lines of [part(label, `front ${i}`), [`Tempo di Valse ${i}`, "poco a poco"]]) {
+        const n = ids.length
+        const id = await seedPage(noteSetId, lines, FAR_APART[n], { sortOrder: n })
+        await db
+          .update(files)
+          .set({ sourceId: "scan", sourcePageNumber: n + 1, cleanAnalysis: { isBlank: false, imageType: "sheet" } })
+          .where(eq(files.id, id))
+        ids.push(id)
+      }
+    }
+    await rerun(noteSetId)
+    expect(await read(ids[1])).toMatchObject({
+      duplicateOfId: null,
+      pageCategory: "instrument",
+      assignedInstrument: { name: "flute", voice: 1, pageIndex: 2 },
+      assignedInstrumentSource: "auto",
+    })
+
+    await unassignVoicePage(ids[1])
+    await updateAssignedInstrument(ids[3], { name: "tuba", key: "", voice: 1 })
+    await rerun(noteSetId)
+    expect(await read(ids[1])).toMatchObject(OFF_VOICE)
+    expect(await read(ids[3])).toMatchObject({ assignedInstrument: { name: "tuba" }, assignedInstrumentSource: "manual" })
+  })
+
   it("keeps a page marked for a new scan in use over its older version, also one only voice dedupe had matched", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
     await seedPage(noteSetId, FLUTE, FLUTE_HASH, { sortOrder: 1 })

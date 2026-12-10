@@ -1507,3 +1507,41 @@ describe("dropStrayScoreVoices", () => {
       .toEqual(["cornet 3", "trombone 3"])
   })
 })
+
+describe("the back of a sheet (Chicken Run, 2026-12-10)", () => {
+  const front = (label: string) => `Chicken Run\n${label}\nTempo di Marcia`
+  const BACK = "Tempo di Valse\nAllegro = 152"
+  const scan = (...texts: string[]): AnalyzeFileInput[] =>
+    texts.map((text, i) => ({
+      ...makeFile(`p${i + 1}`, text, { imageType: "sheet" }),
+      sheet: { sourceId: "scan", pageNumber: i + 1 },
+    }))
+  const voices = async (files: AnalyzeFileInput[]) => {
+    const { pages } = await executeAnalyzeStage({ files })
+    return Object.fromEntries(pages.map((p) => [p.fileId, p.instrument ? `${p.instrument} ${p.voice}` : null]))
+  }
+  const SIX = [BACK, front("Oboe"), BACK, front("1st Bb Trumpet"), BACK, front("Bassoon")]
+
+  it("gets the part its front prints, as page 2 of it", async () => {
+    const { pages } = await executeAnalyzeStage({ files: scan(...SIX) })
+    const back = pages.find((p) => p.fileId === "p3")
+    expect(back).toMatchObject({ instrument: "trumpet", key: "Bb", voice: 1, pageType: "instrument", pageIndex: 2 })
+  })
+
+  it("follows a front that is a hidden copy", async () => {
+    const files = scan(...SIX)
+    files[1].isDuplicate = true
+    expect(await voices(files)).toMatchObject({ p1: "oboe 1" })
+  })
+
+  it("follows the voice a person put the front on", async () => {
+    const files = scan(...SIX)
+    files[1].placedOn = { name: "flute", key: "", voice: 2 }
+    expect(await voices(files)).toMatchObject({ p1: "flute 2" })
+  })
+
+  it("stays without a voice when the page's place in its file is not known", async () => {
+    const files = scan(...SIX).map(({ sheet: _sheet, ...file }) => file)
+    expect(await voices(files)).toMatchObject({ p1: null, p3: null, p5: null })
+  })
+})

@@ -38,13 +38,17 @@ import { categoryRulesOutVoice } from "@/lib/voice-unassigned"
 
 const log = logger("pipeline")
 
+/** How `preparePageAndStore` names the parts cut from one page. */
+const SPLIT_PAGE_NAME = / \(del \d+\)$/
+
 /** `files.assigned_instrument` as stored. */
 interface StoredInstrument {
   name?: string
   key?: string
   voice?: number
   clef?: Clef
-  group?: string
+  group?: InstrumentGroupKey
+  label?: string
   pageIndex?: number
 }
 
@@ -721,6 +725,11 @@ async function runAnalyzeScoped(
         duplicateOfId: files.duplicateOfId,
         ignoredAt: files.ignoredAt,
         cleanAnalysis: files.cleanAnalysis,
+        originalName: files.originalName,
+        sourceId: files.sourceId,
+        sourcePageNumber: files.sourcePageNumber,
+        assignedInstrument: files.assignedInstrument,
+        assignedInstrumentSource: files.assignedInstrumentSource,
       })
       .from(files)
       .where(and(eq(files.noteSetId, noteSetId), eq(files.status, "done")))
@@ -819,6 +828,8 @@ async function runAnalyzeScoped(
       const extract = extractMap.get(f.id)
       if (!extract) continue
       const cleanAnalysis = f.cleanAnalysis as { imageType?: ImageType } | null
+      const placedOn =
+        f.assignedInstrumentSource === "manual" ? (f.assignedInstrument as StoredInstrument | null) : null
       analyzeInputs.push({
         fileId: f.id,
         ocrText: extract.ocrText,
@@ -829,6 +840,12 @@ async function runAnalyzeScoped(
         imageHash: extract.imageHash,
         imageType: cleanAnalysis?.imageType,
         detectedClef: extract.detectedClef,
+        ...(f.sourceId && f.sourcePageNumber !== null && !SPLIT_PAGE_NAME.test(f.originalName)
+          ? { sheet: { sourceId: f.sourceId, pageNumber: f.sourcePageNumber } }
+          : {}),
+        ...(placedOn?.name
+          ? { placedOn: { ...placedOn, name: placedOn.name, key: placedOn.key ?? "", voice: placedOn.voice ?? 1 } }
+          : {}),
       })
     }
 

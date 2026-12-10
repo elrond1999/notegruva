@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { getInstrumentAliases, hasVariableClef, isOptionalPart, matchInstruments, readCutLabel, SOLO_VOICE } from "./instruments.js"
+import { getInstrumentAliases, hasVariableClef, isOptionalPart, JUNIOR_VOICE, matchInstruments, readCutLabel, SOLO_VOICE } from "./instruments.js"
 
 describe("matchInstruments", () => {
   it("matches a simple instrument with part number", () => {
@@ -1981,5 +1981,25 @@ describe("the parts of a marching drumline", () => {
     expect(read("Synth")).toEqual(["synthesizer"])
     expect(read("Synthesizer")).toEqual(["synthesizer"])
     expect(read("Synthetic sound")).toEqual([])
+  })
+})
+
+describe("Chicken Run's labels (2026-12-10)", () => {
+  const entry = (line: string) => matchInstruments([line]).entries[0]
+
+  it("keeps a junior part apart from the 1st part of the same instrument", () => {
+    expect(entry("Junior Flute")).toMatchObject({ name: "flute", voice: JUNIOR_VOICE })
+    expect(entry("3x Junior Bb Clarinet *")).toMatchObject({ name: "clarinet", key: "Bb", voice: JUNIOR_VOICE })
+    expect(entry("1st Flute")).toMatchObject({ name: "flute", voice: 1 })
+  })
+
+  it("reads C Bass as the tuba in C, and no other bass as one", () => {
+    expect(entry("C Bass")).toMatchObject({ name: "tuba", key: "C" })
+    expect(entry("C Bass Clarinet").name).toBe("bass clarinet")
+    expect(entry("String Bass").name).toBe("string bass")
+  })
+
+  it("reads no part from the French cue 'à déf.'", () => {
+    expect(matchInstruments(["à déf. Picc."]).entries).toEqual([])
   })
 })

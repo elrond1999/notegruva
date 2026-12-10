@@ -219,7 +219,7 @@ What a Letter upload leaves behind, next to a later A3 scan of the same parts:
 
 ### "Avskåret?" on pages that look whole (false cut marks, 2026-12-10)
 
-`findScanCut` marks any ink within 1.4% of the frame, which is 5.9 mm on an A3 scan. The scanner's own white band is 3 mm, so a page the frame really cut has ink starting exactly there. Ink that starts later is only a small margin: an A4 sheet lying against the top of an A3 frame, often fed upside down, so the "cut" line is the copyright footer. Read the gaps before believing a mark:
+Fixed the same day: `findScanCut` now marks ink within 3.1 mm of the edge, and `pnpm ops recheck-scan-cut` reads the marked pages again and removes the old false marks (a dry run without `--execute`). Until then it marked any ink within 1.4% of the frame, 5.9 mm on an A3 scan. The scanner's own white band is 3 mm, so a page the frame really cut has ink starting exactly there. Ink that starts later is only a small margin: an A4 sheet lying against the top of an A3 frame, often fed upside down, so the "cut" line is the copyright footer. Read the gaps before believing a mark:
 
 ```bash
 .claude/skills/diagnose/prod-sql.sh "select scan_cut->>'edge' edge, round((scan_cut->>'gap')::numeric,4) gap, count(*) from files where note_set_id='<id>' and scan_cut is not null group by 1,2 order by 1,2"
@@ -236,6 +236,7 @@ What a Letter upload leaves behind, next to a later A3 scan of the same parts:
 2. Build before any replay (`pnpm --filter "@notegruva/web^..." build`). "does not provide an export named ..." means `packages/*/dist` is stale.
 3. Old code: `git worktree add --detach <scratchpad>/old <commit>`, install, build, then `rehearse-reanalyze.mts run --root` on a second fresh database.
 4. "Same as before" is not "right": list every hidden page's first OCR lines beside those of the page it hides behind. Both old and new code hid *1st Flute* behind *Junior Flute*, and only that list showed it.
+   A hidden back of a sheet prints no part, so judge it by its front: page n+1 (n odd) or n-1 of the same `source_id`. It is a true copy when its front is a copy of the front of the page it hides behind (all 7 of *Chicken Run* were, 2026-12-10).
 5. A dismissed split suggestion stays in `split_suggestion` after a re-run, for diagnostics, so `split: true` in the rehearsal's diff does not mean it came back. `split_suggestion_dismissed_at` decides what the app shows and whether voice dedupe runs per piece. To rehearse a dismissal, set that column in the local copy and run again.
 
 6. "Move these pages into that set" needs its own rehearsal before you recommend it: set `note_set_id` in the local copy, run again, compare the voices. On 2026-12-10 two flex pages took a complete set from 26 of 26 to 29 of 30, with a false missing part.

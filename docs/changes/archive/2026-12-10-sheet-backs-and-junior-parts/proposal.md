@@ -1,6 +1,6 @@
 # The back of a sheet follows its front, and Junior parts are their own
 
-Status: building
+Status: done
 Date: 2026-12-10
 
 ## Why
@@ -43,6 +43,20 @@ it alone, so its backs keep waiting for a person.
 
 These numbers come from the stored text of all scans, not from the finished code.
 The build replays the real code on the same pages before anything is merged.
+
+**What the replay showed (2026-12-10).** Old and new code ran on a local copy of all
+107 analyzed sets. Two sets change:
+
+- *Chicken Run*: pages with no voice go from 31 to 11. 19 backs get their part (16
+  from 2026-12-10, 3 from 2026-11-19), and 7 of those are then hidden, since their
+  fronts are extra copies of a part that is already there. The 1st Flute shows
+  again. 9 of the 11 pages left are in the file that breaks the pattern.
+- *Snow White Fantasy*, an approved set: 1 page. It is a second copy of the
+  flute part's page 2, and is hidden behind the first. The estimate above counted
+  it as a *Chicken Run* page. It changes only if someone runs the analysis again.
+
+All 8 newly hidden pages were checked against the page they hide behind, by the
+part name on their fronts.
 
 ## Out of scope
 

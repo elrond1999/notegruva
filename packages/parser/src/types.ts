@@ -7,7 +7,8 @@ export interface InstrumentEntry {
   name: string
   /** Transposition key, e.g. "Bb", "Eb", "F". Empty string if not specified. */
   key: string
-  /** Voice number (1, 2, 3 …), or `SOLO_VOICE` (0) for a solo part. */
+  /** Voice number (1, 2, 3 …), `SOLO_VOICE` (0) for a solo part or
+   *  `JUNIOR_VOICE` for a junior part. */
   voice: number
   raw: string
   /** The printed label of a shared part, cleaned for display ("Trombones /

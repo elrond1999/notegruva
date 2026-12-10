@@ -3,7 +3,7 @@
  * to form a notefil filename. Per
  * `docs/specs/third-party-ingest-styreportalen.md#filename-convention-on-the-portal`.
  */
-import { getInstrumentGroup, isSharedPart, namedPartOf, sharedPartNames, SOLO_VOICE } from "@notegruva/parser"
+import { getInstrumentGroup, isSharedPart, namedPartOf, sharedPartNames, voiceWord } from "@notegruva/parser"
 import type { AssignedInstrument } from "@/app/_components/types"
 import { isCustomVoice } from "@/lib/custom-voice"
 import { clefLabel } from "@/lib/voice-heading"
@@ -31,8 +31,7 @@ export function formatVoiceLabel(
   const parts: string[] = []
   if (assigned.name) parts.push(assigned.name)
   if (assigned.key) parts.push(assigned.key)
-  if (assigned.voice === SOLO_VOICE) parts.push("solo")
-  else if (assigned.voice && assigned.voice > 0) parts.push(String(assigned.voice))
+  if (assigned.voice != null) parts.push(voiceWord(assigned.voice) ?? String(assigned.voice))
   if (opts.withClef && assigned.clef) parts.push(clefLabel(assigned.clef))
   return sanitiseFilename(parts.join(" "))
 }
@@ -52,7 +51,8 @@ function sharedVoiceLabel(assigned: AssignedInstrument, opts: { withClef?: boole
   if (printed) return `${printed}${clef}`
   const parts = [sharedPartNames(assigned.name).join(" / ")]
   if (assigned.key) parts.push(assigned.key)
-  if (assigned.voice === SOLO_VOICE) parts.push("solo")
+  const word = voiceWord(assigned.voice ?? 1)
+  if (word) parts.push(word)
   else if (assigned.voice && assigned.voice > 1) parts.push(String(assigned.voice))
   return `${tidy(parts.join(" "))}${clef}`
 }

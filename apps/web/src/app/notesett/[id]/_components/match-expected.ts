@@ -13,7 +13,7 @@
  * UI ends up showing that scan under the T.C. label too.
  */
 
-import { isSharedPart, sharedPartNames } from "@notegruva/parser";
+import { isSharedPart, JUNIOR_VOICE, sharedPartNames } from "@notegruva/parser";
 
 export interface ExpectedVoice {
   name: string;
@@ -122,6 +122,8 @@ export function matchPagesToExpectedSlots(
       const [slotName, , slotVoiceStr, slotClef] = key.split("|");
       if (p.name !== slotName) continue;
       if (!clefCompatible(p.clef, slotClef || undefined)) continue;
+      // A junior part is an easier version, never a numbered part's page.
+      if ((p.voice === JUNIOR_VOICE) !== (Number(slotVoiceStr) === JUNIOR_VOICE)) continue;
       const diff = Math.abs(p.voice - Number(slotVoiceStr));
       if (diff < bestDiff) {
         bestDiff = diff;
