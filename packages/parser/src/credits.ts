@@ -93,6 +93,17 @@ const UNPREFIXED_COMPOSER_LINE = new RegExp(
   "u",
 )
 
+/**
+ * "Arr. for fleksibel korpsbesetning:" says what the piece is arranged for, with
+ * the name on the line below. Only what follows "by" or "av" is a name; the
+ * ensemble read as one conflicts with the real arranger and splits a song in two.
+ */
+function arrangerNames(captured: string): string[] {
+  if (!/^for\s/i.test(captured)) return splitNames(captured)
+  const name = captured.match(/\s(?:by|av)\s+(.+)/i)
+  return name ? splitNames(name[1]) : []
+}
+
 export function extractCredits(lines: string[]): { credits: Credits; matchedIndices: Set<number> } {
   const credits: Credits = {
     composers: [],
@@ -110,7 +121,7 @@ export function extractCredits(lines: string[]): { credits: Credits; matchedIndi
         const m = segment.match(pattern)
         if (!m) continue
 
-        const names = splitNames(m[1])
+        const names = role === "arrangers" ? arrangerNames(m[1]) : splitNames(m[1])
         credits[role].push(...names)
         if (alsoRole) {
           credits[alsoRole].push(...names)
