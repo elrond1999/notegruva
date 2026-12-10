@@ -113,3 +113,16 @@ suggestion (scores 11 to 28), all right by the printed text; 3 of the 5 had no t
 None reached 30, so none was placed. To judge a run, compare `music_matches` with what the page
 prints (`rawLines`: the footer, movement names), never with the page itself. `scored_at` is
 set for the whole batch at the end, so count `status = 'done'` to follow the progress.
+
+### Reading every page, not only a batch's unsorted ones (2026-12-10)
+
+`pnpm ops music-read-all --org <id> [--waiting 100] [--execute]` queues pages that have no
+`omr_jobs` row, shown ones first, and fills the queue up to `--waiting`. Run it again until
+nothing is left. It can place or suggest nothing: its jobs carry a batch id that no batch has,
+so `finishMusicPass` stops at "no such batch" (`lib/music-read-all.ts`, proven in its db test).
+Run `music-pass` on the batches first, and the queue short: a new upload waits behind it, and
+a page that waits two hours is given up.
+
+`music-pass` measures the staff width of every page in the batch that has none, from storage,
+in the dry run and again with `--execute`: 747 pages took about 7 minutes each time. Run it in
+the background.
