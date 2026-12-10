@@ -26,6 +26,8 @@ tmp
 
 # Things the runtime doesn't need
 docs
+# The OMR service is Python with an image of its own (apps/omr/Dockerfile).
+apps/omr
 examples
 scripts
 README.md

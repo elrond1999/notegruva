@@ -16,7 +16,7 @@ describe("ORG_ROW_SETS", () => {
 
   it("deletes what points at a page or a set before the page and the set", () => {
     const order = ORG_ROW_SETS.map((s) => s.table)
-    for (const before of ["staging_suggestion_dismissals", "stage_runs", "stage_timings"]) {
+    for (const before of ["staging_suggestion_dismissals", "stage_runs", "stage_timings", "omr_jobs", "music_matches"]) {
       expect(order.indexOf(before)).toBeLessThan(order.indexOf("files"))
     }
     expect(order.indexOf("files")).toBeLessThan(order.indexOf("note_sets"))
@@ -38,6 +38,7 @@ describe("orgBlobCategory", () => {
       ["raw-preview", "webp"],
       ["cleaned", "png"],
       ["preview", "webp"],
+      ["bars", "json"],
     ]) {
       expect(orgBlobCategory(`production/${category}/page1.${ext}`, "production", ids)).toBe(category)
     }

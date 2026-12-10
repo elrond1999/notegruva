@@ -4,7 +4,7 @@
 #
 # `paths-ignore` skips a merge where every changed file is one of these: files
 # `.dockerignore` keeps out of the image (docs, `.claude`, Markdown), apps
-# with their own deploy (marketing, email Worker, SFTP gateway), and the other
+# with their own deploy (marketing, email Worker, SFTP gateway, OMR service), and the other
 # workflows. A deploy takes about 3 billed minutes and restarts the workers.
 # workflow_dispatch allows a manual deploy.
 name: Fly Deploy
@@ -20,6 +20,7 @@ on:
       - "apps/marketing/**"
       - "apps/email-worker/**"
       - "apps/sftp-gateway/**"
+      - "apps/omr/**"
       - ".github/workflows/**"
       - "!.github/workflows/fly-deploy.yml"
   workflow_dispatch:

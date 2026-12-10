@@ -40,6 +40,9 @@ export const ORG_ROW_SETS: readonly OrgRowSet[] = [
     table: "stage_timings",
     where: (orgId) => sql`note_set_id in ${orgSets(orgId)} or file_id in ${orgFiles(orgId)}`,
   },
+  // Reading music: the pages queued or read, and what the music said.
+  { table: "omr_jobs", where: (orgId) => sql`file_id in ${orgFiles(orgId)}` },
+  byOrg("music_matches"),
   { table: "files", where: (orgId) => sql`note_set_id in ${orgSets(orgId)}` },
   byOrg("note_sets"),
   {
@@ -120,6 +123,7 @@ const PAGE_CATEGORIES: ReadonlySet<BlobCategory> = new Set<BlobCategory>([
   "raw-preview",
   "cleaned",
   "preview",
+  "bars",
 ])
 
 /** Reads the ids of the org's blobs from its rows. */

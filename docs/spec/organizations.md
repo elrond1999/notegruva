@@ -50,6 +50,16 @@ Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor
 
 **Where the web app opens a scope:** each claimed page in `drainQueue` (which covers the re-extract and "Kjør AI OCR" re-runs, read on the workers) and `runAnalyze`. `rerunVisionOcr` returns at once for an org without the flag, so it queues nothing. A new feature that sends org data to a model must run inside one of these scopes, or open its own.
 
+### Music reading is opt-in per organization
+
+Reading the notes on a page costs machine time and is new, so it runs only for an org with the `music` feature flag (WorkOS metadata `music: enabled`, see *Organization feature flags*). The owner sets it. The reader is homr, on our own machine (`docs/spec/architecture.md`, *OMR service*). It is no AI vendor: no page leaves our machines, and the `ai` flag has nothing to do with it.
+
+**What the flag gates.** The music pass after a batch is grouped, the pages it places and the suggestions it makes (*Batch ingestion* → *Matching by music*). Without the flag no page is read, no bar facts are stored, no page is placed by music and no music suggestion is made or shown. The staff width of a page is measured for every org: it is our own pixel code, costs 0.14 s a page and shows nothing.
+
+**How it is enforced.** The pass asks `orgHasFeature(orgId, "music")` before it queues anything, and `loadStaged` asks again before it shows a stored match, so a flag that is removed hides the suggestions within a minute. Pages already placed stay where they are. The flag has no `scope`: nothing below the web app asks about it.
+
+There is no setting for directors yet. The flag alone enables it while it is tried in one org. Before a paying org gets it, it needs a setting that shows what it costs.
+
 ### Pages shown to a development agent
 
 The same licence reason reaches development. A coding agent that opens an image sends it to its model vendor, so an agent never sees a real page as scanned. It looks at a **masked copy**: the scan with every staff under a grey block, and the title, part name, credits, footer, the labels beside the staves and the margin text as they are. Development tooling only; nothing in the product calls it.
@@ -82,7 +92,7 @@ Version 0 still has placeholders (the processor's name and address, Sentry's reg
 
 `pnpm ops delete-org --org <id>` lists everything the org has and deletes nothing; with `--execute` it deletes it (UC-11). It is an operator command (*Operator commands*), run from a laptop with the production `.env.local`.
 
-What belongs to the org is worked out in one place, `lib/org-data.ts`, so a new org-scoped table has one list to join (`ORG_ROW_SETS`; a test fails when a table in the schema is missing from it): rows by `org_id`, rows through the org's note sets and pages (`files`, `stage_runs`, `stage_timings`) and through its batches (`ingest_batch_documents`). Blobs are the per-page categories of the org's file ids, `source` of its source ids, and `email-hold` of the held files on its delivery rows. The script lists the bucket and keeps the keys whose id is one of those, so the bytes it prints are what S3 holds.
+What belongs to the org is worked out in one place, `lib/org-data.ts`, so a new org-scoped table has one list to join (`ORG_ROW_SETS`; a test fails when a table in the schema is missing from it): rows by `org_id`, rows through the org's note sets and pages (`files`, `stage_runs`, `stage_timings`, `omr_jobs`) and through its batches (`ingest_batch_documents`). Blobs are the per-page categories of the org's file ids, `source` of its source ids, and `email-hold` of the held files on its delivery rows. The script lists the bucket and keeps the keys whose id is one of those, so the bytes it prints are what S3 holds.
 
 The order is S3, then the database in one transaction, then WorkOS (the Vault object `<portal>-login-<orgId>` of each portal, each member's user when that user has no other membership, then the organization, which takes its memberships with it). Rows go only after every blob is gone, so a run that stops halfway is started again with the same flags and finds the rest. `--execute` is refused while a batch of the org is not `grouped` or a sync is `queued` or `running`.
 

@@ -27,6 +27,10 @@ never type the branch name from the path.
 
 **The repo is public (since 2026-12-05, AGPL-3.0).** Every commit, branch, PR title, PR body, review note and comment can be read by anyone, and a pushed commit stays reachable even after a force-push. So never put in them: a real page image (fixtures live in `~/notegruva-fixtures`, see the common skill), a member's or sender's name or address, an org's private details, prices or deal terms, secrets, or production row ids. Counts, stage names and song titles are fine. Write "a set in prod" rather than its id, and keep prod evidence in the session, not the PR. The old history is in the private `hakonkrogh/notegruva-archive` (git remote `archive`), and its PR numbers (1 to 286) are not the new repo's.
 
+**Before the first push of a branch, run `.claude/skills/dev-env/public-scan.sh`** (base `origin/main` by default). It reads every commit of the branch, not only the final diff, and lists binary files, local folder paths and email addresses the branch adds. On 2026-12-10 two compiled Python files (`__pycache__/*.pyc`) were found in unpushed commits this way, and each held the path of the folder it was built in; a later commit that deletes the file does not help, the first commit still has it. To take a file out of unpushed history, for one branch or a whole stack: `FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --index-filter 'git rm -q --cached --ignore-unmatch <path>' -- <branch> [<upper branch>] ^origin/main`, then delete the `refs/original/*` backups and run the scan again. Never do this to a pushed branch without the owner's word (it needs a force-push). The scan cannot tell a production row id from a test id: read the diff for those, and `git log -S<id> origin/main..HEAD` says whether the branch adds an id or `main` already had it (a changed long line shows old ids as added).
+
+**A stack of two branches** (seen 2026-12-10, PRs 12 and 13): rebase the lower one with `git rebase origin/main <lower>`, then the upper with `git rebase --onto <lower> <old sha of lower> <upper>`. Run the checks on the lower branch by itself too: the upper one passing does not prove it. Open the upper PR with `--base <lower>`. Review notes are kept per branch, so post the lower PR's with `review-notes post --branch <lower>` from any checkout. `gh pr create` ends its output with a hint about `gh event listen`, not with the link: read the link with `gh pr list --head <branch> --json url`. The repo allows no auto-merge: merge the lower PR by hand, then retarget the upper one to `main`.
+
 **Since 2026-11-17 the user-level review gate skips this repo** (any repo under `~/code/private`): `gh pr create` opens with no marker and no forced reviews (PR 223). Run the reviews when the user asks. The rest of this paragraph and the next is how the gate works where it still applies.
 
 **`gh pr create` is gated by a hook.** It blocks the whole Bash command until you have
@@ -197,9 +201,10 @@ Auth is enforced everywhere including local dev — there is no escape hatch —
 |---|---|---|
 | `ci.yml` | PRs that touch `apps/**` or `packages/**` (not marketing, email-worker or `*.md`) or root build config | one job on `ubuntu-24.04`: the fast tests (every test file without `.pixel.` in its name) with `turbo run test --affected` (changed packages plus their dependents; every package when `ci.yml` itself changes), then the web type check. No OCR tools: it fails when a fast test uses one |
 | `ci-pixel.yml` | PRs that touch a path in its `paths` list (image and OCR code, the web page flow, the lockfile, any `*.pixel.*` file); by hand with `gh workflow run ci-pixel.yml --ref <branch>`; a push to `main` that changes the lockfile only saves the caches | 2 jobs on `ubuntu-24.04` (pinned, see below): installs the prod OCR native deps (tesseract 5.5.x from the PPA, poppler) and runs `turbo run test:pixel` (the `*.pixel.test.ts` files in core, ocr and web) |
-| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, `flyctl deploy --remote-only` (the app), guard again |
+| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway, omr); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, `flyctl deploy --remote-only` (the app), guard again |
 | `pages-deploy.yml` | push to `main`, path `apps/marketing/**` | `pnpm deploy:www` |
 | `worker-deploy.yml` | push to `main`, path `apps/email-worker/**`; PRs check-only | `pnpm deploy:email`; on PRs typecheck + `wrangler deploy --dry-run` |
+| `ci-omr.yml` | PRs that touch `apps/omr/**` | the OMR service's Python tests (`python3 -m unittest test_bar_facts test_service`); they need no homr. Nothing deploys the service: `pnpm deploy:omr` by hand |
 
 **`ci.yml` never runs `next build`, so a green PR can still break the deploy.**
 Only `fly-deploy.yml` builds (the `Dockerfile`'s `RUN pnpm build`), after the
@@ -311,7 +316,7 @@ credentials pulled from Fly log in locally.
 
 ## There is no staging environment (as of 2026-10-16)
 
-Fly has exactly one app, `notegruva` (plus `notegruva-sftp` once created), and every
+Fly has exactly one app, `notegruva` (plus `notegruva-sftp` and `notegruva-omr` once created), and every
 secret on it is production. Nothing in the repo, the docs, or the Neon host names
 describes a staging stack, and there is no WorkOS staging key stored anywhere an
 agent can reach. "Pull the staging vars" therefore cannot be answered by

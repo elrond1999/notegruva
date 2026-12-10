@@ -27,12 +27,12 @@ const log = logger("ingest")
 const API_BASE = "https://api.machines.dev/v1"
 
 /** Machine states that already count as a running (or soon running) worker. */
-const RUNNING_STATES = new Set(["created", "starting", "started", "replacing", "updating"])
+export const RUNNING_STATES = new Set(["created", "starting", "started", "replacing", "updating"])
 // "stopping" is in neither set: it cannot be started yet and will not stay up,
 // so it leaves the round short and the next kick tries again.
 
 /** Machine states that `start` brings up. */
-const STARTABLE_STATES = new Set(["stopped", "suspended"])
+export const STARTABLE_STATES = new Set(["stopped", "suspended"])
 
 /** A kick per arriving file must not turn into an API call per file. */
 const DEFAULT_MIN_INTERVAL_MS = 10_000
@@ -142,13 +142,23 @@ function isWorkerMachine(value: unknown): value is WorkerMachine & { config?: { 
   )
 }
 
-/** The Machines API over `fetch`, limited to the app's `worker` group. */
-export function flyMachinesApi(app: string, token: string, fetchFn: typeof fetch = fetch): MachinesApi {
+/**
+ * The Machines API over `fetch`, limited to one process group of the app:
+ * `worker` here, or every machine with `group` null (the OMR app has one
+ * kind of machine, `lib/omr-machine.ts`).
+ */
+export function flyMachinesApi(
+  app: string,
+  token: string,
+  fetchFn: typeof fetch = fetch,
+  group: string | null = "worker",
+): MachinesApi {
   const headers = { Authorization: authorizationHeader(token), "Content-Type": "application/json" }
   const appUrl = `${API_BASE}/apps/${encodeURIComponent(app)}/machines`
   return {
     async listWorkers() {
-      const res = await fetchFn(`${appUrl}?metadata.fly_process_group=worker`, {
+      const query = group === null ? "" : `?metadata.fly_process_group=${encodeURIComponent(group)}`
+      const res = await fetchFn(`${appUrl}${query}`, {
         headers,
         signal: AbortSignal.timeout(10_000),
       })
@@ -157,7 +167,7 @@ export function flyMachinesApi(app: string, token: string, fetchFn: typeof fetch
       if (!Array.isArray(body)) throw new Error("list machines: not an array")
       return body
         .filter(isWorkerMachine)
-        .filter((m) => m.config?.metadata?.fly_process_group === "worker")
+        .filter((m) => group === null || m.config?.metadata?.fly_process_group === group)
         .map((m) => ({ id: m.id, state: m.state }))
     },
     async start(machineId) {

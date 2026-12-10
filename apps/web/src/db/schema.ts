@@ -1,5 +1,5 @@
 import {
-  bigint, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
+  bigint, doublePrecision, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
 
 export const fileStatusEnum = pgEnum("file_status", ["pending", "processing", "done", "failed"])
@@ -501,6 +501,67 @@ export const stagingSuggestionDismissals = pgTable(
   (t) => ({
     pk: primaryKey({ columns: [t.fileId, t.noteSetId] }),
     orgIdx: index("staging_suggestion_dismissals_org_idx").on(t.orgId),
+  }),
+)
+
+export type OmrJobStatus = "pending" | "claimed" | "done" | "failed"
+
+/**
+ * Pages waiting for the OMR service to read their music (lib/omr-jobs.ts,
+ * docs/spec, *Matching by music*). One row per page, kept after the page is
+ * read: `done` means its bar facts are stored (blob category `bars`) and it
+ * is not read again. A claim older than 5 minutes is given out again, three
+ * times at most. `scoredAt` is set when the pass has judged the batch with
+ * this page read, so a pass that died halfway is found and finished.
+ */
+export const omrJobs = pgTable(
+  "omr_jobs",
+  {
+    fileId: text("file_id")
+      .primaryKey()
+      .references(() => files.id, { onDelete: "cascade" }),
+    /** The batch whose pass asked for the page. */
+    batchId: text("batch_id").notNull(),
+    status: text("status").$type<OmrJobStatus>().notNull().default("pending"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    /** Times the page was handed to the service. */
+    attempts: integer("attempts").notNull().default(0),
+    /** Why reading failed: a short name of the failure, never what was read. */
+    error: text("error"),
+    scoredAt: timestamp("scored_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    batchIdx: index("omr_jobs_batch_idx").on(t.batchId),
+    statusIdx: index("omr_jobs_status_idx").on(t.status),
+  }),
+)
+
+/**
+ * The note set a page's music matched (lib/music-pass.ts): the best set, the
+ * next best one, and when the match placed the page (null: it is a
+ * suggestion). One row per page, written once. Scores only: what was read
+ * from the page is a blob.
+ */
+export const musicMatches = pgTable(
+  "music_matches",
+  {
+    fileId: text("file_id")
+      .primaryKey()
+      .references(() => files.id, { onDelete: "cascade" }),
+    noteSetId: text("note_set_id")
+      .notNull()
+      .references(() => noteSets.id, { onDelete: "cascade" }),
+    orgId: text("org_id").notNull(),
+    score: doublePrecision("score").notNull(),
+    nextNoteSetId: text("next_note_set_id").references(() => noteSets.id, { onDelete: "set null" }),
+    nextScore: doublePrecision("next_score"),
+    placedAt: timestamp("placed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    orgIdx: index("music_matches_org_idx").on(t.orgId),
+    noteSetIdx: index("music_matches_note_set_idx").on(t.noteSetId),
   }),
 )
 

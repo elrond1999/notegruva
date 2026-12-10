@@ -39,6 +39,10 @@ export type SuggestionReason =
   | { kind: "catalog"; catalog: string }
   | { kind: "order"; order: string }
   | { kind: "title"; title: string }
+  /** The bars on the page line up with the bars on pages of the set
+   *  (`@notegruva/core/music`). Nothing here makes it: the web app adds it
+   *  from a stored match, for a page with no suggestion from its text. */
+  | { kind: "music" }
 
 export interface PageSuggestion {
   pageId: string
@@ -120,13 +124,14 @@ export interface SuggestionGroup {
   setIds: string[]
   pageIds: string[]
   /** Each distinct reason once: catalog numbers, then order numbers, then
-   *  titles. */
+   *  titles, then music. */
   reasons: SuggestionReason[]
 }
 
 function reasonKey(r: SuggestionReason): string {
   if (r.kind === "catalog") return `cat:${r.catalog}`
   if (r.kind === "order") return `order:${r.order}`
+  if (r.kind === "music") return "music"
   return `title:${usableTitle(r.title)}`
 }
 
@@ -145,7 +150,7 @@ export function groupSuggestions(suggestions: PageSuggestion[]): SuggestionGroup
   }
   return [...groups.values()].map((g) => ({
     ...g,
-    reasons: (["catalog", "order", "title"] as const).flatMap((kind) => g.reasons.filter((r) => r.kind === kind)),
+    reasons: (["catalog", "order", "title", "music"] as const).flatMap((kind) => g.reasons.filter((r) => r.kind === kind)),
   }))
 }
 

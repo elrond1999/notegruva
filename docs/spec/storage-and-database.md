@@ -26,6 +26,7 @@ Each page produces up to four blobs (keyed by file id), plus one shared per-uplo
 | `raw-preview` | Small preview of the raw scan | WebP, 600px width |
 | `cleaned` | Processed image after orient + clean | PNG |
 | `preview` | Small preview of the cleaned image | WebP |
+| `bars` | The bar facts the OMR service read from the page (see *Batch ingestion* → *Matching by music*). A reduced copy of the notes: never printed by tooling | JSON |
 | `source` | The original uploaded PDF, stored once and shared by all its page rows (source-PDF fan-out) | PDF |
 
 ### Original scans
@@ -69,6 +70,11 @@ Core tables: `note_sets`, `files`, `stage_runs`. See `docs/use-cases.md` for the
 The email ingestion channel adds `org_inboxes` (one inbound address per org), `email_deliveries` (the log of every inbound message, incl. its held-attachment state and any share links found in the body), and `org_allowed_senders` (addresses approved beyond WorkOS membership). Like `stage_timings`, `email_deliveries` carries **no foreign keys** — see *Email ingestion*, *The delivery log*.
 
 Batch ingestion adds `ingest_batches` (one row per session: channel, quiet time, title hint, the sets it produced, notification state), `ingest_batch_documents` (each uploaded file and the first `sort_order` it landed at), and on `note_sets`: `ingest_batch_id`, `ingest_title` (the OCR title grouping matched on), `review_reason` / `review_candidates` (the "Trenger tilsyn" state), `pages_added_at` and `duplicate_checked_at` (see *After analysis*). SFTP adds `sftp_accounts` (one write-only login per org). Demo orgs add `org_usage` (note sets ever made per org; see *Demo orgs*). See *Batch ingestion* and *SFTP ingestion*. The note set status adds `voice_summary`, `approved_at` and `approved_by` on `note_sets`; see *Note set status*. Rescans add `rescan_requested_at` and `rescan_requested_by` on `files`; see *Note set status* → *Rescans*. Page review adds `page_approved_at` and `page_approved_by` on `files`; see *Note set status* → *Page review*. Taking a page off its voice adds `voice_unassigned_at` on `files`; see *Processing pipeline* → *Dedupe*. The hand-over to a new scan adds `handed_over_to_id` on `files`; see the same section.
+
+Matching by music adds two tables (*Batch ingestion* → *Matching by music*):
+
+- **`omr_jobs`** (`file_id` primary key with `ON DELETE CASCADE`, `batch_id`, `status` `pending` / `claimed` / `done` / `failed`, `claimed_at`, `attempts`, `error`, `scored_at`, `created_at`): the pages waiting to be read, and the ones that were. A claim older than 5 minutes is given out again, three times at most (`attempts`). `error` is the kind of a failure. `scored_at` says the page's batch has had its verdicts, so the sweep does not make them again.
+- **`music_matches`** (`file_id` primary key and `note_set_id`, both with `ON DELETE CASCADE`, `org_id`, `score`, `next_note_set_id` with `ON DELETE SET NULL`, `next_score`, `placed_at`, `created_at`; one row per page): the set a page's music matched, the next best one, and when the match placed the page (null for a suggestion).
 
 A separate `stage_timings` table holds the pipeline's performance telemetry (see *Pipeline timing & telemetry* below). It is deliberately kept apart from the valuable data and carries **no foreign keys** — it is append-only diagnostic exhaust that must survive note-set/file deletion and never slow the hot path with referential checks. `note_set_id` / `file_id` are loose references for grouping; indexes cover `stage`, `note_set_id`, and `recorded_at`.
 

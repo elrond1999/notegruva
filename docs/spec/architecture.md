@@ -116,6 +116,16 @@ See `docs/plans/static-marketing-site.md` and `apps/marketing/README.md`.
 
 `apps/sftp-gateway` is a small long-running Node process, deployed as its own Fly app (`notegruva-sftp`), that printers upload scans to over SFTP. It is the transport half of the SFTP ingestion channel and, like the email Worker, holds no policy: it checks logins against the web app, buffers each uploaded file to a temp file, and POSTs it to `/api/ingest/sftp/upload` when the printer closes it. When the app says a batch will be quiet at a given time, the gateway sets a timer and calls `/api/ingest/sftp/close` then. Built on `ssh2` (MIT). It runs one always-on `shared-cpu-1x` machine (`min_machines_running = 1`), because its timers must outlive the printer's connection, and needs a dedicated IPv4 address, since Fly's shared IPv4 only carries HTTP. Setup lives in `apps/sftp-gateway/README.md`. Locally, `pnpm dev:sftp` runs it against the dev web app with a generated host key and a fixed dev token; the production host key and token are never pulled to a developer machine. See *SFTP ingestion*.
 
+### OMR service (Fly app)
+
+`apps/omr` is a small Python service, deployed as its own Fly app (`notegruva-omr`), that reads the music on a page with homr and answers with the page's **bar facts**: for each bar its rhythm, attack positions, dynamic marks and pitch classes, plus the key and where each system starts. Like the SFTP gateway it holds no policy and never sees an org, a set or a title. It asks the web app for work (`POST /api/omr/claim`, shared secret `OMR_SECRET`), downloads the cleaned page from the path in the answer (`GET /api/omr/page?file=<id>`, which serves a page only while the service has it claimed), reads it, and posts the bar facts or the failure to `/api/omr/result`. A failure is named by its kind only (`NoStaffs`, `PageTimeout`, an error's class name), never by its message. A page that takes more than four minutes is given up. Without `OMR_SECRET` in the web app the four routes answer 404.
+
+homr's own output (MusicXML, its log, a teaser image) holds the notes of the page. It stays in a temp folder that is deleted after each page, everything homr prints is thrown away, and the service logs page ids, timings and the kind of a failure only.
+
+It has no always-on machine and nothing connects to it (no Fly service). The web app starts one machine (`performance-2x`, 4 GB) through the Machines API when it queues reading work (`lib/omr-machine.ts`, with `OMR_MACHINES_TOKEN`, a deploy token of the OMR app: the web app's own token does not reach another app). The service stops itself after two minutes with nothing to claim, like a worker, and after four hours whatever happens. It has no database, so when it stops it tells the web app how long it lived (`POST /api/omr/stopped`), and the web app writes its `machine.life` row. homr's ONNX sessions are held to two threads each: with its defaults every session uses every core.
+
+The periodic sweep (`/api/ingest/sftp/sweep`) is the safety net (`sweepMusicPass`): it starts the machine again while pages wait, makes the verdicts for a batch whose last answer was lost, and gives up a page that has waited two hours, so nothing waits for ever when the machine cannot start.
+
 ### CLI (local Node.js)
 
 A thin command-line wrapper (`@notegruva/cli`) for batch processing outside the web app. Runs on the developer's machine with full filesystem access.
@@ -227,6 +237,8 @@ The graph is acyclic. Domain orchestrations that *consume* the generic primitive
 | Sheet-music vision prompts + reply parsing | `packages/core/src/vlm-tasks/` | The caller owns *what we ask*; stays domain-specific |
 | Text parsing (OCR → metadata) | `packages/parser/src/` | Pure functions, zero dependencies, fast to test |
 | Pipeline stage definitions | `packages/core/src/pipeline/` | DAG shape is universal; execution is runtime-specific |
+| Comparing pages by their music (bar facts, the bar score, the plan and the verdict) | `packages/core/src/music/` | Pure functions over bar facts; the web app does the I/O (`lib/music-pass.ts`) |
+| Reading the music on a page (homr) | `apps/omr/` | Python, its own Fly app; holds no policy |
 | Pipeline orchestration (DB updates, blob I/O) | `apps/web/src/lib/run-*.ts` | Depends on Drizzle, storage providers, SSE |
 | Storage abstraction | `apps/web/src/lib/storage/` | S3 and local providers behind `BlobStorage` interface |
 | Database schema & migrations | `apps/web/src/db/` | Web-only concern |

@@ -401,3 +401,35 @@ describe("mergeRawLines", () => {
     expect(merged).toHaveLength(2)
   })
 })
+
+describe("executeExtractStage staff width", () => {
+  /** A white page with `staves` drawn staves, each `share` of the page wide. */
+  async function drawnPage(staves: number, share: number): Promise<Buffer> {
+    const sharp = (await import("sharp")).default
+    const width = 1000
+    const height = 1400
+    const gray = Buffer.alloc(width * height, 255)
+    const left = Math.round((width * (1 - share)) / 2)
+    const right = left + Math.round(width * share)
+    for (let s = 0; s < staves; s++) {
+      for (let line = 0; line < 5; line++) {
+        const top = 200 + s * 180 + line * 12
+        for (let y = top; y < top + 2; y++) gray.fill(0, y * width + left, y * width + right)
+      }
+    }
+    return sharp(gray, { raw: { width, height, channels: 1 } }).png().toBuffer()
+  }
+  const noText = { name: "none", available: async () => true, detect: async () => [], recognize: async () => "" }
+
+  it("stores how long the staves are, as a share of the page", { timeout: 30_000 }, async () => {
+    const result = await executeExtractStage({ cleanedBuffer: await drawnPage(6, 0.8), ocr: noText })
+    expect(result.staffWidth).not.toBeNull()
+    expect(result.staffWidth!).toBeGreaterThan(0.79)
+    expect(result.staffWidth!).toBeLessThan(0.81)
+  })
+
+  it("stores null for a page with no staves", { timeout: 30_000 }, async () => {
+    const result = await executeExtractStage({ cleanedBuffer: await drawnPage(0, 0.8), ocr: noText })
+    expect(result.staffWidth).toBeNull()
+  })
+})

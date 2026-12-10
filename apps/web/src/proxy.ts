@@ -31,6 +31,8 @@ export default authkitProxy({
     // - `/api/ingest/email` inbound mail from the Cloudflare Email Worker. Mail
     //                     carries no session either; auth'd by EMAIL_INGEST_TOKEN,
     //                     then by recipient token + sender allowlist in the route.
+    // - `/api/omr/*`    the OMR service asking for pages to read and answering
+    //                     (no session); auth'd by OMR_SECRET, 404 without one.
     unauthenticatedPaths: [
       "/",
       "/login",
@@ -45,6 +47,10 @@ export default authkitProxy({
       "/api/ingest/sftp/close",
       "/api/ingest/sftp/sweep",
       "/api/ingest/sweep",
+      "/api/omr/claim",
+      "/api/omr/page",
+      "/api/omr/result",
+      "/api/omr/stopped",
     ],
   },
 })
