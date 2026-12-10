@@ -24,7 +24,7 @@
  * (or with --detail): every group of both, with the note sets its pages sit
  * in today, and the moves counted by "old title → new title". --detail also
  * lists every page with its old and new group, page type (`*`: credited),
- * title, arrangers and footers.
+ * title, arrangers, footers and running titles (after `~`).
  *
  * "Now in" is what production made of the pages, merges and moves by hand
  * included. It is the truth only where a person has checked the set.
@@ -131,7 +131,8 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
       console.log(
         `   ${String(i + 1).padStart(3)} o${String(oldAt.get(page.id)).padEnd(3)} n${String(newAt.get(page.id)).padEnd(3)} ` +
           `${((page.pageType ?? "-") + (page.credited ? "*" : "")).padEnd(11)} ${oldTitle(page.id, page.title)}${JSON.stringify(page.title).slice(0, 44).padEnd(44)} ` +
-          `${(page.arrangers ?? []).join(",").slice(0, 22).padEnd(22)} ${(page.fingerprints ?? []).join(" ")}`,
+          `${(page.arrangers ?? []).join(",").slice(0, 22).padEnd(22)} ${(page.fingerprints ?? []).join(" ")}` +
+          ((page.runningTitles?.length ?? 0) > 0 ? `  ~ ${page.runningTitles?.join(" | ")}` : ""),
       ),
     )
   })
