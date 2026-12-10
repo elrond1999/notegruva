@@ -141,13 +141,13 @@ A polling process (`apps/web/worker.ts`) that drives the file-processing queue d
 
 ## Dependency policy
 
-The Fly+Docker runtime removes most technical limits on which packages we can ship — native binaries, system services, long-lived processes, and on-disk work are all available. The remaining constraint is **legal**: Notegruva is the origin codebase, but the productized offering ([[project_brand_pagium]]) ships as a commercial product, so every dependency must be compatible with proprietary distribution and SaaS hosting.
+The Fly+Docker runtime removes most technical limits on which packages we can ship: native binaries, system services, long-lived processes, and on-disk work are all available. The remaining constraint is **legal**. Notegruva is open source under AGPL-3.0-only (`LICENSE`, public repository) and runs as a hosted service that organizations pay for. So every dependency must have a license that lets its code be part of an AGPL-3.0 program and be run for others for money.
 
-Before adding a new runtime dependency, check the license against this list. The same rules apply transitively — if a permissively-licensed package pulls in a copyleft dependency at runtime, treat it as that copyleft license.
+Before adding a new runtime dependency, check the license against this list. The same rules apply transitively: if a package pulls in a dependency with a stricter license at runtime, treat the package as having that stricter license.
 
 ### Allowed by default
 
-Permissive licenses with no copyleft or use restrictions. Add freely.
+Permissive licenses, and the copyleft licenses that fit AGPL-3.0. Add freely.
 
 - MIT
 - Apache-2.0
@@ -155,34 +155,37 @@ Permissive licenses with no copyleft or use restrictions. Add freely.
 - ISC
 - Unlicense, CC0-1.0
 - Zlib
+- AGPL-3.0 (our own license)
+- GPL-3.0, and GPL-2.0 "or later" (used as GPL-3.0)
+- LGPL-2.1, LGPL-3.0
+- MPL-2.0
+- EUPL-1.2
 
 ### Allowed with care
 
-Weak copyleft. Allowed only as an unmodified dependency consumed at the package boundary; if we need to patch the upstream source, escalate.
-
-- LGPL-2.1, LGPL-3.0 — dynamic linking / npm-style consumption only
-- MPL-2.0 — file-level copyleft; fine as a dependency, do not paste MPL source into our files
-- EUPL-1.2 — treated as weak copyleft
+- **A copyleft dependency we change** (AGPL, GPL, LGPL, MPL, EUPL). The changed source must be public under that dependency's own license. Keep the change in this repository, and keep the license text and copyright notices of the files.
+- **Source copied into our files** from any dependency keeps its license header and copyright notice.
+- **Model weights and data under CC BY 4.0 or CC BY-SA 4.0.** Credit the source (name, author, license, link) in the README of the app or package that uses it. If we share a changed copy of CC BY-SA material, it carries the same license.
+- **GPL-2.0-only.** It cannot be combined with AGPL-3.0 in one program. Allowed only as a separate program we call over IPC (see *Process*), never as a package imported into our code.
 
 ### Disallowed
 
-Strong copyleft and source-available licenses that conflict with shipping a closed-source commercial product or with SaaS hosting:
+Licenses that do not fit AGPL-3.0, or that forbid running the code as a paid service:
 
-- GPL-2.0, GPL-3.0 (any variant without a linking exception)
-- AGPL-3.0 — explicitly forbidden; the "network use" clause triggers source disclosure for our hosted product
-- SSPL, Elastic License v2, BSL — source-available, not OSS
-- Any "non-commercial use only" / "research use only" / "free for personal use" license
+- GPL-2.0-only code imported into our code (see *Allowed with care*)
+- SSPL, Elastic License v2, BSL: source-available, not open source
+- Any "non-commercial use only" / "research use only" / "free for personal use" license, also for model weights and data (CC BY-NC and the like)
 - Custom or unspecified license fields in `package.json`
 
 ### Build-time / dev-only exceptions
 
-Tools that run only in CI or on a developer machine (linters, formatters, code generators, type checkers, test runners) are not distributed and do not contaminate the runtime. GPL-licensed dev tools are acceptable in that role. Anything that ships in the Docker image or in `dependencies` (not just `devDependencies`) is **runtime** for this policy.
+Tools that run only in CI or on a developer machine (linters, formatters, code generators, type checkers, test runners) are not part of what we ship or run for others. GPL-licensed dev tools, GPL-2.0-only included, are acceptable in that role. Anything that ships in a Docker image or in `dependencies` (not just `devDependencies`) is **runtime** for this policy.
 
 ### Process
 
 - New runtime dep → confirm the license in `node_modules/<pkg>/package.json` and `LICENSE`, not just on the registry page; many packages have outdated license fields.
 - Note the license in the PR description for anything outside the "Allowed by default" list.
-- System packages added to the Dockerfile go through the same check. The current additions (`poppler-utils` GPL-2.0, `tesseract-ocr` Apache-2.0) are both OK because they run as separate processes invoked by IPC, not linked into our binary — system packages installed via `apt` and called over IPC are equivalent to "Allowed with care" use of LGPL, not copyleft contamination of our source.
+- System packages added to the Dockerfile go through the same check. The current additions are `poppler-utils` (GPL-2.0) and `tesseract-ocr` (Apache-2.0). poppler is fine because it runs as a separate program called over IPC, not linked into our code.
 
 ## Package architecture
 
