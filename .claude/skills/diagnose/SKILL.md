@@ -826,6 +826,10 @@ It prints each page's first lines, the other side of its sheet, and for a hidden
 page it hides behind. For a page with no label, compare the other sides: a back is a true
 copy when its front is a copy too.
 
+After the production re-run, `npx tsx $X check $R/new.json <noteSetId> [...]` compares production
+with the rehearsal, page by page and field by field. Run it before the reset too: it then shows what
+the re-run is expected to change (0 for a set the rehearsal left alone).
+
 It cannot show a page that needs extract again (no blobs are copied), or what the LLM
 would pick (no keys: it refuses to run when they are set). Found with it on 2026-12-10:
 

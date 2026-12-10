@@ -9,6 +9,7 @@
  *   rehearse-reanalyze.mts run <out.json> [--root <checkout>] [noteSetId ...]
  *   rehearse-reanalyze.mts diff <out.json> [<other.json>]
  *   rehearse-reanalyze.mts pages <dir> <old.json> <new.json> [noteSetId ...]
+ *   rehearse-reanalyze.mts check <out.json> <noteSetId> [...]   production now against the rehearsed result
  *
  * The files hold OCR text and ids: keep them in the scratchpad.
  */
@@ -68,18 +69,22 @@ const TABLES: Array<[table: string, where: (org: string) => string]> = [
   ["stage_runs", (org) => `t.note_set_id in (select id from note_sets where org_id = ${org})`],
 ]
 
+/** One jsonb column per row, read from production. Each CSV line is one quoted value (jsonb text has no raw newline). */
+function prodRows(sql: string): string[] {
+  const csv = execFileSync(join(here, "prod-sql.sh"), ["--csv", sql], { encoding: "utf8", maxBuffer: 2 ** 30 })
+  return csv
+    .split("\n")
+    .slice(1)
+    .filter((l) => l.trim() !== "")
+    .map((l) => (l.startsWith('"') ? l.slice(1, -1).replaceAll('""', '"') : l))
+}
+
 function exportOrg(dir: string, setId: string) {
   if (!ID.test(setId)) die(`bad id: ${setId}`)
   mkdirSync(dir, { recursive: true })
   const org = `(select org_id from note_sets where id = '${setId}')`
   for (const [table, where] of TABLES) {
-    const csv = execFileSync(join(here, "prod-sql.sh"), ["--csv", `select to_jsonb(t) as row from ${table} t where ${where(org)}`], {
-      encoding: "utf8",
-      maxBuffer: 2 ** 30,
-    })
-    // One jsonb column, so each CSV line is one quoted value (jsonb text has no raw newline).
-    const rows = csv.split("\n").slice(1).filter((l) => l.trim() !== "")
-    const lines = rows.map((l) => (l.startsWith('"') ? l.slice(1, -1).replaceAll('""', '"') : l))
+    const lines = prodRows(`select to_jsonb(t) as row from ${table} t where ${where(org)}`)
     writeFileSync(join(dir, `${table}.jsonl`), lines.join("\n"))
     console.log(`${table}: ${lines.length} rows`)
   }
@@ -100,13 +105,14 @@ async function load(dir: string) {
   await client.end()
 }
 
+const SET_FIELDS =
+  "id, title, composer, arranger, lyricist, recording_artist, cover_file_id, review_reason, approved_at, split_suggestion is not null as split"
+const FILE_FIELDS =
+  "id, note_set_id, duplicate_of_id, ignored_at is not null as ignored, page_category, assigned_instrument, assigned_instrument_source, page_approved_at"
+
 async function snapshot(client: Client): Promise<Snapshot> {
-  const sets = await client.query(
-    "select id, title, composer, arranger, lyricist, recording_artist, cover_file_id, review_reason, approved_at, split_suggestion is not null as split from note_sets",
-  )
-  const files = await client.query(
-    "select id, note_set_id, duplicate_of_id, ignored_at is not null as ignored, page_category, assigned_instrument, assigned_instrument_source, page_approved_at from files",
-  )
+  const sets = await client.query(`select ${SET_FIELDS} from note_sets`)
+  const files = await client.query(`select ${FILE_FIELDS} from files`)
   return { sets: sets.rows, files: files.rows }
 }
 
@@ -228,10 +234,49 @@ function pages(dir: string, oldFile: string, newFile: string, setIds: string[]) 
   }
 }
 
+/** After a production re-run: does every page and field equal what the rehearsal gave? */
+function check(file: string, setIds: string[]) {
+  for (const id of setIds) if (!ID.test(id)) die(`bad id: ${id}`)
+  const rehearsed = (JSON.parse(readFileSync(file, "utf8")) as Result).after
+  const list = setIds.map((id) => `'${id}'`).join(",")
+  const read = (sql: string) => prodRows(`select to_jsonb(t) as row from (${sql}) t`).map((l) => JSON.parse(l) as Row)
+  const sets = read(`select ${SET_FIELDS}, pipeline_status from note_sets where id in (${list})`)
+  const files = read(`select ${FILE_FIELDS} from files where note_set_id in (${list})`)
+  // Object keys come back in another order from jsonb than from the app's rows.
+  const sorted = (v: Json | undefined): Json =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : (v ?? null)
+  const same = (x: Json | undefined, y: Json | undefined) => JSON.stringify(sorted(x)) === JSON.stringify(sorted(y))
+  let differences = 0
+  for (const set of sets) {
+    if (set.pipeline_status !== "done") console.log(`NOT DONE  ${String(set.title)}: ${String(set.pipeline_status)}`)
+    const want = rehearsed.sets.find((s) => s.id === set.id)
+    for (const k of Object.keys(want ?? {})) {
+      if (k === "approved_at" || same(set[k], want?.[k])) continue
+      differences++
+      console.log(`${String(set.title)}  ${k}: ${JSON.stringify(set[k])}, rehearsed ${JSON.stringify(want?.[k])}`)
+    }
+  }
+  const want = new Map(rehearsed.files.map((f) => [f.id, f]))
+  const counts = new Map<string, number>()
+  for (const page of files) {
+    for (const k of ["note_set_id", "duplicate_of_id", "ignored", "page_category", "assigned_instrument"]) {
+      if (same(page[k], want.get(page.id)?.[k])) continue
+      differences++
+      const what = `${String(sets.find((s) => s.id === page.note_set_id)?.title)}  ${k}`
+      counts.set(what, (counts.get(what) ?? 0) + 1)
+    }
+  }
+  for (const [what, n] of counts) console.log(`${what}: ${n} pages`)
+  console.log(`${sets.length} of ${setIds.length} sets, ${files.length} pages, ${differences} differences from the rehearsal`)
+}
+
 const [mode, target, ...rest] = process.argv.slice(2)
 if (mode === "export" && target && rest[0]) exportOrg(target, rest[0])
 else if (mode === "load" && target) await load(target)
 else if (mode === "run" && target) await run(target, rest)
 else if (mode === "diff" && target) diff(target, rest[0])
 else if (mode === "pages" && target && rest[0] && rest[1]) pages(target, rest[0], rest[1], rest.slice(2))
-else die("usage: rehearse-reanalyze.mts export <dir> <noteSetId> | load <dir> | run <out.json> [--root <checkout>] [id ...] | diff <out.json> [<other.json>] | pages <dir> <old.json> <new.json> [id ...]")
+else if (mode === "check" && target && rest.length > 0) check(target, rest)
+else die("usage: rehearse-reanalyze.mts export <dir> <noteSetId> | load <dir> | run <out.json> [--root <checkout>] [id ...] | diff <out.json> [<other.json>] | pages <dir> <old.json> <new.json> [id ...] | check <out.json> <id> [...]")
