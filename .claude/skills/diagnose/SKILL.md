@@ -694,6 +694,12 @@ own line from `rawLines` instead. The score-page box match also paired different
 of a book (the set titled *Org.*, 0.25 to 0.27), which is why the rules are
 asked before it.
 
+A numbered title that the rule does not read: `movementNumber` (parser, `movement.ts`)
+takes a name that starts like a month for a date ("17. mai"), and the check is loose,
+so "5. Deck The Halls" ("Deck" starts like "dec") is not a numbered title. One page in
+production on 2026-12-10, left alone: tightening it also changes which page titles
+count as movement titles when a set's title is picked.
+
 What does not tell a rescan from another page (all measured that day, do not try
 again): a lower dHash threshold (404 real rescans sit at 6 to 15 bits), a floor on
 full-text likeness (real rescans with poor OCR go down to 0.6, wrong pairs up to 0.98),
