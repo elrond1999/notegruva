@@ -230,6 +230,14 @@ What a Letter upload leaves behind, next to a later A3 scan of the same parts:
 - Counted over every batch, asking for ink at the band keeps the warning on both Letter scans and drops it from every A3 one. Not judged: one browser upload with gap 0 (ink at the very edge).
 - The email can also leave early, since the 30% is of the pages checked so far: two batches of 2026-11-30 were mailed, and neither passes the rule with all pages in.
 
+### Judge a day's uploads on the new code (2026-12-10)
+
+1. Which code ran: compare `files.created_at` with `fly releases -a notegruva --json` (`CreatedAt`). Uploads after the last release already ran the new path, so the stored rows are its result, and the useful comparison is old code against new.
+2. Build before any replay (`pnpm --filter "@notegruva/web^..." build`). "does not provide an export named ..." means `packages/*/dist` is stale.
+3. Old code: `git worktree add --detach <scratchpad>/old <commit>`, install, build, then `rehearse-reanalyze.mts run --root` on a second fresh database.
+4. "Same as before" is not "right": list every hidden page's first OCR lines beside those of the page it hides behind. Both old and new code hid *1st Flute* behind *Junior Flute*, and only that list showed it.
+5. A dismissed split suggestion stays in `split_suggestion` after a re-run, for diagnostics, so `split: true` in the rehearsal's diff does not mean it came back. `split_suggestion_dismissed_at` decides what the app shows and whether voice dedupe runs per piece. To rehearse a dismissal, set that column in the local copy and run again.
+
 ### Pages of a voice in the wrong order (page 2 before page 1)
 
 The order is `sortPagesInPart` in `apps/web/src/lib/page-order.ts` (docs/spec.md, *Page order within a voice*): a person's dragged order, the printed page number, the first-page sign, bar numbers, the lowest rehearsal letter, scan order. Each page stores its own evidence in `clean_analysis.pageOrder` (`page`, `first`, `bar`, `manual`), written at analysis. So read what the pages store before blaming the sort:
