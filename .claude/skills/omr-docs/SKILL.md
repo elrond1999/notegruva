@@ -45,7 +45,7 @@ Second study, 2026-12-10 (840 pages read, six printer batches): can the music sa
 - Rhythm alone cannot tell a duplicate from a parallel part or the same part in another clef. That needs pitch.
 - Staff width as a share of the page (from `--write-staff-positions`, or from our own detector in `spike-director-score/detect.mts` at 0.14 s a page) is the cheapest same-printing signal: see the idea doc.
 - **The bar for a match depends on how many pages are compared.** Every extra reference page is one more chance of a false high score: with our own staff width as the first check and a bar of 15, three reference pages a set gave 0 wrong matches and every reference page gave 10. Tune the bar and the number of reference pages together. Our own staff width is also a little noisier than homr's (median 0.4% apart), so a bar found with one does not carry over to the other.
-- Proposed as changes on 2026-12-10, waiting for the owner: `docs/changes/running-titles/` and `docs/changes/music-suggestions/` (music only for weak pages, behind a `music` flag, homr in a Fly app of its own).
+- Two changes came out of it, both approved on 2026-12-10. Running titles are built (`docs/changes/archive/2026-12-10-running-titles/`; the rule is in the spec, *`groupPages`* → *Running titles*: only a line that prints a page number counts). `docs/changes/music-suggestions/` is the other (music only for weak pages, behind a `music` flag, homr in a Fly app of its own).
 
 Traps:
 
