@@ -9,7 +9,7 @@
  */
 import { db } from "@/db/index"
 import { omrJobs } from "@/db/schema"
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
 
 /** A claim this old was lost (the machine died mid-page) and is given out again. */
 export const OMR_CLAIM_STALE_MS = 5 * 60_000
@@ -91,6 +91,26 @@ export async function isClaimed(fileId: string): Promise<boolean> {
 }
 
 const waiting = or(eq(omrJobs.status, "pending"), eq(omrJobs.status, "claimed"))
+
+/** A page that has waited this long is given up: the service cannot be
+ *  started, or cannot boot. Without this the sweep would try every minute
+ *  for ever, and keep the web app awake for it. */
+export const OMR_WAIT_MAX_MS = 2 * 60 * 60_000
+
+/**
+ * Give up the pages that have waited longer than `OMR_WAIT_MAX_MS`. Returns
+ * their batches: the reading of those may be over now.
+ */
+export async function expireOmrJobs(now: Date = new Date()): Promise<string[]> {
+  const before = new Date(now.getTime() - OMR_WAIT_MAX_MS)
+  const rows = await db
+    .update(omrJobs)
+    .set({ status: "failed", error: "expired" })
+    .where(and(waiting, lt(omrJobs.createdAt, before)))
+    .returning({ batchId: omrJobs.batchId })
+  return [...new Set(rows.map((r) => r.batchId))]
+}
+
 
 /** How many of a batch's pages still wait to be read. */
 export async function countWaiting(batchId: string): Promise<number> {

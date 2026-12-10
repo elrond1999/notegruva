@@ -1,0 +1,4 @@
+# Only bar_facts.py and service.py go into the image.
+*
+!bar_facts.py
+!service.py

@@ -27,7 +27,15 @@ import { parseOutcome, placeStagingPages } from "@/lib/ingest-grouping"
 import { logger } from "@/lib/log"
 import { isApprovalCurrent } from "@/lib/note-set-approval"
 import { omrConfigured } from "@/lib/omr-auth"
-import { anyWaiting, countWaiting, markScored, queueOmrJobs, readPages, unscoredBatches } from "@/lib/omr-jobs"
+import {
+  anyWaiting,
+  countWaiting,
+  expireOmrJobs,
+  markScored,
+  queueOmrJobs,
+  readPages,
+  unscoredBatches,
+} from "@/lib/omr-jobs"
 import { startOmrMachine, type OmrStart } from "@/lib/omr-machine"
 import { orgHasFeature } from "@/lib/org-features"
 import { pipelineLog } from "@/lib/pipeline-log"
@@ -282,12 +290,18 @@ export async function finishMusicPassIfRead(batchId: string): Promise<void> {
 const UNSCORED_GRACE_MS = 2 * 60_000
 
 /**
- * The safety net, run by the periodic sweep: bring the machine up when
+ * The safety net, run by the periodic sweep: give up pages that have waited
+ * for hours (the machine cannot be started), bring the machine up when
  * pages wait (it stopped between a queue and a claim, or died mid-page),
  * and make the verdicts for a batch whose last answer did not get to.
  */
 export async function sweepMusicPass(): Promise<{ waiting: boolean }> {
   if (!omrConfigured()) return { waiting: false }
+  for (const batchId of await expireOmrJobs()) {
+    await finishMusicPassIfRead(batchId).catch((err: unknown) => {
+      log.warn("music pass failed after pages were given up", { batchId, error: err instanceof Error ? err.message : "Unknown error" })
+    })
+  }
   const waiting = await anyWaiting()
   if (waiting) await startOmrMachine()
   for (const batchId of await unscoredBatches(UNSCORED_GRACE_MS)) {

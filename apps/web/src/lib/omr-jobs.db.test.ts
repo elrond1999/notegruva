@@ -6,10 +6,12 @@ import { connectTestDb, disconnectTestDb, hasTestDb, resetDb, seedFile, seedNote
 const {
   OMR_CLAIM_STALE_MS,
   OMR_MAX_ATTEMPTS,
+  OMR_WAIT_MAX_MS,
   anyWaiting,
   claimOmrJob,
   completeOmrJob,
   countWaiting,
+  expireOmrJobs,
   isClaimed,
   markScored,
   queueOmrJobs,
@@ -76,6 +78,18 @@ describe.skipIf(!hasTestDb)("omr jobs", () => {
     expect(await claimOmrJob(later(OMR_MAX_ATTEMPTS))).toEqual({ fileId: null, gaveUp: ["b1"] })
     expect(await job(pages[0])).toMatchObject({ status: "failed", error: "gave up" })
     expect(await countWaiting("b1")).toBe(0)
+  })
+
+  it("gives up pages that have waited for hours, so nothing waits for ever", async () => {
+    await queueOmrJobs("b1", pages.slice(0, 2))
+    await queueOmrJobs("b2", [pages[2]])
+    await claimOmrJob()
+    expect(await expireOmrJobs()).toEqual([])
+    const late = new Date(Date.now() + OMR_WAIT_MAX_MS + 60_000)
+    expect((await expireOmrJobs(late)).sort()).toEqual(["b1", "b2"])
+    expect(await anyWaiting()).toBe(false)
+    expect(await job(pages[0])).toMatchObject({ status: "failed", error: "expired" })
+    expect(await expireOmrJobs(late)).toEqual([])
   })
 
   it("lists a batch as unjudged once every page is answered, until it is marked", async () => {
