@@ -69,6 +69,8 @@ first, so they can be reviewed before any code exists.
 ## The other folders
 
 - `docs/ideas/` holds ideas we have not committed to. An idea that becomes work
-  becomes a change folder here.
+  becomes a change folder here. A proposal the owner puts off goes the other way:
+  move its folder there and set `Status: parked`, so every folder here is one
+  that is being worked on.
 - `docs/plans/` and `docs/specs/` are from before this flow. They stay where
   they are because code and documents link to them. New work goes here.

@@ -21,7 +21,8 @@ propose it.
 ## 2. Propose
 
 1. Read the sections of `use-cases.md` and `docs/spec/` the change touches, and
-   look in `docs/changes/` for an open folder on the same area.
+   look in `docs/changes/` for an open folder on the same area, and in
+   `docs/ideas/` for a parked one (move it back instead of starting over).
 2. `cp -r docs/changes/_template docs/changes/<name>` and fill in `proposal.md`
    and `delta.md`. Leave `tasks.md` as it is for now.
 3. In the delta, quote the real sentences that go away. Do not write the delta
@@ -29,7 +30,8 @@ propose it.
 4. Write no code. A spike to answer a question is fine: keep it out of the PR
    and put what it showed under *Decisions*.
 5. Stop and give the owner: a three-line summary, the open questions, and links
-   to the two files. Wait for a yes.
+   to the two files. Wait for a yes. "Not now": move the folder to `docs/ideas/`,
+   set `Status: parked`, and open a PR with only that.
 
 ## 3. Build
 
