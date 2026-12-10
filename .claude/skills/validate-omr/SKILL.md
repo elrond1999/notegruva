@@ -142,3 +142,8 @@ Four batches on 2026-12-10 together (267 pages read): 1 placed, right (score 169
 24 wrong, 3 the printed text cannot settle. Right ones scored 9 to 26, wrong ones 8 to 16, so no single
 level splits them. The usual wrong one is a page whose song has no set in the batch, and it often prints its
 own song name (a player's folder of single pages from many songs gave 7 of them).
+
+To use the readings once an org's pages are read: `.claude/skills/diagnose/music-check.mts` (usage in its
+header). `copies` compares every hidden page with the page it hides behind (a true copy has the same
+rhythm and pitches in nearly every bar). `sets` scores every page against every set and lists pages whose
+music fits another set better. Both are leads to check against the printed text.
