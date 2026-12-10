@@ -4,6 +4,7 @@ import { detectBoilerplateLines, stripBoilerplateLines } from "../../text/boiler
 import type { InstrumentEntry } from "@notegruva/parser"
 import { matchScorePages, readScorePage, type PageBox, type ScorePage } from "./score-page-match.js"
 import { pickPageInstrument } from "./analyze-stage.js"
+import { pageDifference, readPageIdentity } from "../page-identity.js"
 
 /**
  * After boilerplate-stripping, if either page in a pair has fewer than this
@@ -70,6 +71,10 @@ export interface DedupeFileInput {
   imageHash?: string
   /** Parsed instruments for this page, used to prevent false duplicates. */
   instruments?: InstrumentEntry[]
+  /** Every line OCR read on the page, top to bottom (the extract stage's
+   *  `rawLines`, text only). Its numbered titles and part lines say when two
+   *  pages hold different music (`page-identity.ts`). */
+  rawLines?: readonly string[]
   /**
    * Set only on a page the parser reads as a page of the full score: all its
    * OCR boxes with their places (the extract stage's `rawLines`). Two such
@@ -134,6 +139,9 @@ function hasDistinctInstruments(a: DedupeFileInput, b: DedupeFileInput): boolean
  * Two score pages (`scoreBoxes`) are also a duplicate when their OCR boxes
  * sit in the same places (`SCORE_MATCH_MIN`).
  * Later files (by array index) are duplicates of earlier ones.
+ * Two pages that print different numbered titles or different part lines
+ * (`pageDifference` in page-identity.ts) are never duplicates, whatever the
+ * image and the text say.
  * Files with distinct instrument identities are never duplicates, except two
  * score pages that match by their boxes.
  */
@@ -154,7 +162,16 @@ export interface DedupeComparison {
    *  boxes match (`matchScorePages`), or null when they could not be lined
    *  up. Absent on other pairs. */
   scoreMatch?: number | null
-  result: "duplicate" | "skipped-instrument" | "skipped-image" | "skipped-text" | "skipped-already-dup"
+  /** `skipped-titles` and `skipped-part-lines`: the two pages print
+   *  different numbered titles or part lines (`pageDifference`). */
+  result:
+    | "duplicate"
+    | "skipped-titles"
+    | "skipped-part-lines"
+    | "skipped-instrument"
+    | "skipped-image"
+    | "skipped-text"
+    | "skipped-already-dup"
 }
 
 export interface DedupeStageOutput {
@@ -196,6 +213,11 @@ export async function executeDedupeStage(
     f.scoreBoxes ? readScorePage(f.scoreBoxes) : undefined,
   )
 
+  // What each page prints that says which page it is, read once.
+  const identities = input.files.map((f) =>
+    readPageIdentity({ rawLines: f.rawLines ?? [], ocrText: f.ocrText, instruments: f.instruments ?? [] }),
+  )
+
   const duplicateIds = new Set<string>()
   const duplicates: DuplicatePair[] = []
   const comparisons: DedupeComparison[] = []
@@ -209,6 +231,15 @@ export async function executeDedupeStage(
 
       if (duplicateIds.has(fileB)) {
         comparisons.push({ fileA, fileB, imageDistance: -1, textSimilarity: -1, rawTextSimilarity: -1, textThreshold: -1, distinctInstruments: false, strippedAvailable: false, result: "skipped-already-dup" })
+        continue
+      }
+
+      // Another song of the book, or another part: never one page scanned
+      // twice, and no match below can overrule it. Every part of a song
+      // book has one layout on all its pages, so the image says nothing.
+      const difference = pageDifference(identities[i], identities[j])
+      if (difference) {
+        comparisons.push({ fileA, fileB, imageDistance: -1, textSimilarity: -1, rawTextSimilarity: -1, textThreshold: -1, distinctInstruments: false, strippedAvailable: false, result: difference === "numbered-titles" ? "skipped-titles" : "skipped-part-lines" })
         continue
       }
 

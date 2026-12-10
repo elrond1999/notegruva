@@ -445,13 +445,16 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
     )
 
   const ocrById = new Map<string, string>()
+  const rawLinesById = new Map<string, string[]>()
   const fullTextById = new Map<string, string>()
   const hashById = new Map<string, string>()
   for (const r of extractRows) {
     if (!r.fileId || !r.result) continue
     const result = r.result as { ocrText?: string; rawLines?: Array<{ text?: string }>; imageHash?: string }
     if (result.ocrText) ocrById.set(r.fileId, result.ocrText)
-    const fullText = (result.rawLines ?? []).map((l) => l.text ?? "").join("\n")
+    const rawLines = (result.rawLines ?? []).map((l) => l.text ?? "")
+    if (rawLines.length > 0) rawLinesById.set(r.fileId, rawLines)
+    const fullText = rawLines.join("\n")
     if (fullText) fullTextById.set(r.fileId, fullText)
     if (result.imageHash) hashById.set(r.fileId, result.imageHash)
   }
@@ -459,6 +462,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
   const stageInputs: VoiceDedupeFileInput[] = candidates.map((c) => {
     const imageHash = hashById.get(c.id)
     const fullText = fullTextById.get(c.id)
+    const rawLines = rawLinesById.get(c.id)
     return {
       fileId: c.id,
       slot: c.slot,
@@ -469,6 +473,9 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       createdAtMs: c.createdAtMs,
       ...(imageHash ? { imageHash } : {}),
       ...(fullText ? { fullText } : {}),
+      // The numbered titles and part lines are read from these: another song
+      // of a song book or another part is never a second scan.
+      ...(rawLines ? { rawLines } : {}),
       ...(c.pageIndex !== undefined ? { pageIndex: c.pageIndex } : {}),
       ...(c.firstPage ? { firstPage: true } : {}),
       ...(c.clef !== undefined ? { clef: c.clef } : {}),

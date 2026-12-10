@@ -15,6 +15,7 @@ interface FileOpts {
   approvedAtMs?: number
   fullText?: string
   firstPage?: boolean
+  rawLines?: string[]
 }
 
 function file(
@@ -36,6 +37,7 @@ function file(
     ...(opts.approvedAtMs !== undefined ? { approvedAtMs: opts.approvedAtMs } : {}),
     ...(opts.fullText !== undefined ? { fullText: opts.fullText } : {}),
     ...(opts.firstPage !== undefined ? { firstPage: opts.firstPage } : {}),
+    ...(opts.rawLines !== undefined ? { rawLines: opts.rawLines } : {}),
   }
 }
 
@@ -807,6 +809,71 @@ describe("executeVoiceDedupeStage", () => {
         { maxPagesPerSlot: 2 },
       )
       expect(out.duplicates).toEqual([])
+    })
+  })
+
+  describe("pages of one voice that print different music", () => {
+    // One voice of a song book: every page has the same layout, so the
+    // hashes sit within the threshold of each other (*18 Christmas Songs*
+    // in production: 6 to 15 bits, 46 pages hidden, 2026-12-10).
+    const SLOT = "part 1|C|1|"
+    const song = (id: string, n: number, title: string, imageHash: string, sortOrder: number) =>
+      file(id, SLOT, "Part 1 in C", {
+        imageHash,
+        sortOrder,
+        rawLines: ["Part 1 in C", `${n}. ${title}`, "mf", "Arr.: Jérôme Naulais"],
+        fullText: `Part 1 in C\n${n}. ${title}\nmf\nArr.: Jérôme Naulais`,
+      })
+
+    it("keeps every song of a song book, in the main pass and under the cap", () => {
+      const out = executeVoiceDedupeStage(
+        {
+          files: [
+            song("s6", 6, "Il Est Né Le Divin Enfant", "0000000000000000", 1),
+            song("s11", 11, "O Holy Night", "0000000000000003", 2),
+            song("s15", 15, "Still, Still, Still", "000000000000000f", 3),
+            song("s17", 17, "We Wish You A Merry Christmas", "00000000000000ff", 4),
+          ],
+        },
+        { maxPagesPerSlot: 2 },
+      )
+      expect(out.duplicates).toEqual([])
+    })
+
+    it("still puts a second scan of a song behind its own first scan", () => {
+      const out = executeVoiceDedupeStage(
+        {
+          files: [
+            song("s6", 6, "Il Est Né Le Divin Enfant", "0000000000000000", 1),
+            song("s11", 11, "O Holy Night", "0000000000000003", 2),
+            song("s15", 15, "Still, Still, Still", "000000000000000f", 3),
+            // Closest in image to song 6, but it prints song 15.
+            song("s15-again", 15, "Still, Still, Still", "0000000000000001", 4),
+          ],
+        },
+        { maxPagesPerSlot: 2 },
+      )
+      expect(out.duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["s15-again", "s15"]])
+    })
+
+    it("keeps two parts that got one voice: the part lines differ", () => {
+      const part = (id: string, n: number, imageHash: string, sortOrder: number) =>
+        file(id, "horn|F|1|", "F Horn", {
+          imageHash,
+          sortOrder,
+          rawLines: ["IT'S BEGINNING TO LOOK", "LIKE CHRISTMAS", `PART ${n}`, "F Horn", "Arranged by MICHAEL BROWN"],
+        })
+      const out = executeVoiceDedupeStage(
+        { files: [part("part-3", 3, PAGE1_HASH_A, 1), part("part-4", 4, PAGE1_HASH_B, 2), part("part-4-again", 4, PAGE1_HASH_A, 3)] },
+        { maxPagesPerSlot: 2 },
+      )
+      expect(out.duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["part-4-again", "part-4"]])
+    })
+
+    it("pairs them as before when no lines are passed", () => {
+      const bare = (id: string, imageHash: string, sortOrder: number) => file(id, SLOT, "Part 1 in C", { imageHash, sortOrder })
+      const out = executeVoiceDedupeStage({ files: [bare("a", "0000000000000000", 1), bare("b", "0000000000000003", 2)] })
+      expect(out.duplicates).toHaveLength(1)
     })
   })
 })
