@@ -829,7 +829,11 @@ would pick (no keys: it refuses to run when they are set). Found with it on 2026
 - A copy chosen with "Foretrekk denne" survives a re-run (all 87 did).
 
 In production the same day, 11 sets (801 pages) re-run with `reanalyze-sets.mts --any-batch
---write` matched the rehearsal page for page, in about 14 minutes for the last ten. Cost:
+--write` matched the rehearsal page for page, in about 14 minutes for the last ten. Two sets
+reset that evening took 46 minutes: the first sweep came after 16, kicked both
+(`reanalyzed: 2` in `fly logs -a notegruva-sftp`), but only one ran, and the next sweep was
+30 minutes later. So a set left in `file_processing` with no stage runs is waiting, not
+stuck, until a second sweep has passed. Cost:
 about 0.35 kr, nearly all of it the worker starting and waiting to stop (about 130 s a
 start, two or three sets each). `cost-report.mts` shows 0.01 kr for it, since a set's row
 counts busy seconds only: add up the `machine.life` rows of group `worker` instead. A
