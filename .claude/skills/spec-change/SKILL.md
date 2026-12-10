@@ -29,7 +29,13 @@ propose it.
    from memory of the documents.
 4. Write no code. A spike to answer a question is fine: keep it out of the PR
    and put what it showed under *Decisions*.
-5. Stop and give the owner: a three-line summary, the open questions, and links
+5. The repo is public (dev-env skill): name a note set by its title and a batch
+   by its date, never by a production id, in the proposal, the delta, the spec
+   text and code comments. `docs/spec/` still holds set ids from before
+   2026-12-05: do not copy that habit. Keep the ids in the session's notes. On
+   2026-12-10 a proposal was committed with set and batch ids and the branch
+   had to be squashed before its first push.
+6. Stop and give the owner: a three-line summary, the open questions, and links
    to the two files. Wait for a yes. "Not now": move the folder to `docs/ideas/`,
    set `Status: parked`, and open a PR with only that.
 
