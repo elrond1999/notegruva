@@ -13,14 +13,15 @@ Pure parts:
 
 The web app:
 
-- [ ] Flag `music` in `org-features.ts` (proof: `org-features.test.ts`)
-- [ ] Tables `omr_jobs` and `music_matches`, blob category `bars` (schema, `syncSchema`, a hand-written migration, `resetDb`)
-- [ ] `/api/omr/claim`, `/api/omr/page/<id>`, `/api/omr/result`, `/api/omr/stopped`, behind `OMR_SECRET`, 404 without it (proof: `omr-jobs.db.test.ts`, `omr-auth.test.ts`)
-- [ ] Starting the OMR machine through the Machines API (proof: `omr-machine.test.ts`)
-- [ ] The pass: queue after grouping, score when the batch's pages are read, place the clear matches, keep the rest (proof: `music-pass.db.test.ts`, with made-up bar facts)
-- [ ] `loadStaged` shows a stored match as a suggestion, "samme musikk"; a text suggestion wins; taking and refusing are logged with `from: "music"` (proof: `staging-match.test.ts`, `staging-suggestion-text.test.ts`, `music-suggestions.db.test.ts`)
-- [ ] Cost: `omr.page` rows, the `machine.life` row of group `omr`, the reading-music column in `cost-report.mts`, **Notelesing** in *Kostnad*, `checkWorkerHours` and `fly-cost-watch.yml` (proof: `note-set-cost.db.test.ts`, `cost-view-model.test.ts`, `cost-alerts.db.test.ts`)
-- [ ] `pnpm ops music-pass <batchId>` and `pnpm ops music-report --days N` (proof: `registry.test.ts`, `music-report.db.test.ts`)
+- [x] Flag `music` in `org-features.ts` (proof: `org-features.test.ts`)
+- [x] Tables `omr_jobs` and `music_matches`, blob category `bars` (schema, `syncSchema`, a hand-written migration, `resetDb`)
+- [x] `/api/omr/claim`, `/api/omr/page?file=<id>`, `/api/omr/result`, `/api/omr/stopped`, behind `OMR_SECRET`, 404 without it (proof: `omr-routes.db.test.ts`, `omr-jobs.db.test.ts`, `omr-auth.test.ts`)
+- [x] Starting the OMR machine through the Machines API (proof: `omr-machine.test.ts`)
+- [x] The pass: queue after grouping, score when the batch's pages are read, place the clear matches, keep the rest (proof: `music-pass.db.test.ts`, with made-up bar facts)
+- [x] `loadStaged` shows a stored match as a suggestion, "samme musikk"; a text suggestion wins; taking and refusing are logged with `from: "music"` (proof: `staging-match.test.ts`, `staging-suggestion-text.test.ts`, `music-pass.db.test.ts`)
+- [x] Cost: `omr.page` rows, the `machine.life` row of group `omr`, the reading-music column in `cost-report.mts`, **Notelesing** in *Kostnad*, `checkWorkerHours` and `fly-cost-watch.yml` (proof: `service-cost.db.test.ts`, `metrics/omr.test.ts`, `cost-view-model.test.ts`, `cost-alerts.db.test.ts`)
+- [x] `pnpm ops music-pass --batch <batchId>` and `pnpm ops music-report --days N` (proof: `registry.test.ts`, `ops/commands/music.test.ts`, `music-report.db.test.ts`)
+- [x] Deleting a page, a set or an org takes the bar facts and the two tables' rows with it (proof: `org-data.test.ts`, `org-data.db.test.ts`, `music-pass.db.test.ts`)
 
 The service:
 

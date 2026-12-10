@@ -23,6 +23,8 @@ export interface ServiceOrg extends OrgCost {
   computeUsd: number
   llmUsd: number
   syncUsd: number
+  /** Reading music (the OMR machine). */
+  omrUsd: number
   /** All pages the org has now. */
   pages: number
   storageBytes: number
@@ -98,6 +100,7 @@ export async function readServiceCost(window: CostWindow, options: ServiceCostOp
         computeUsd: sum(own.map((s) => s.computeUsd)),
         llmUsd: sum(own.map((s) => s.llmUsd)),
         syncUsd: sum(own.map((s) => s.syncUsd)),
+        omrUsd: sum(own.map((s) => s.omrUsd)),
         pages: num(o.pages),
       }
     }),

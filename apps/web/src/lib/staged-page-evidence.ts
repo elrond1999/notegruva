@@ -13,7 +13,14 @@ import { stageRuns } from "@/db/schema"
 import type { OcrLine, PageEvidence } from "@notegruva/core/pipeline"
 import { hasAnyCredit, runningTitles } from "@notegruva/core/pipeline"
 import { executeParseStage } from "@notegruva/core/pipeline/stages/parse-stage"
-import { footerFingerprints, marginFingerprints, type Clef, type MarginLine } from "@notegruva/parser"
+import {
+  footerFingerprints,
+  footerPageNumber,
+  marginFingerprints,
+  marginPageNumber,
+  type Clef,
+  type MarginLine,
+} from "@notegruva/parser"
 import { and, eq, inArray } from "drizzle-orm"
 
 export interface ParsedPage {
@@ -23,6 +30,13 @@ export interface ParsedPage {
   credited: boolean
   fingerprints: string[]
   runningTitles: string[]
+  /** Median staff length as a share of the page width (extract), or null:
+   *  no staves, or a page processed before staff widths were stored. */
+  staffWidth: number | null
+  /** The page number printed on the page, when one is read: the part
+   *  label's own ("Baritone - 2"), else the footer's, else a lone number in
+   *  the margin. */
+  printedPage: number | null
 }
 
 interface StoredExtract {
@@ -32,6 +46,7 @@ interface StoredExtract {
   pageHeight?: number
   detectedClef?: Clef
   marginLines?: MarginLine[]
+  staffWidth?: number | null
 }
 
 /** The parse of every page in `fileIds` whose OCR is done. */
@@ -63,17 +78,30 @@ export async function readPageEvidence(fileIds: string[]): Promise<Map<string, P
   const running = new Map(
     stored.map(({ fileId, result: r }): [string, string[]] => [fileId, runningTitles(r.rawLines ?? [], r.pageHeight ?? 0)]),
   )
+  const extracts = new Map(stored.map(({ fileId, result }) => [fileId, result]))
   return new Map(
-    parsed.results.map((r) => [
-      r.fileId,
-      {
-        title: r.parseResult.title,
-        pageType: r.parseResult.pageType,
-        arrangers: r.parseResult.credits.arrangers,
-        credited: hasAnyCredit(r.parseResult.credits),
-        fingerprints: footers.get(r.fileId) ?? [],
-        runningTitles: running.get(r.fileId) ?? [],
-      },
-    ]),
+    parsed.results.map((r) => {
+      const extract = extracts.get(r.fileId)
+      const rawLines = extract?.rawLines ?? []
+      const pageHeight = extract?.pageHeight ?? 0
+      const staffWidth = extract?.staffWidth
+      return [
+        r.fileId,
+        {
+          title: r.parseResult.title,
+          pageType: r.parseResult.pageType,
+          arrangers: r.parseResult.credits.arrangers,
+          credited: hasAnyCredit(r.parseResult.credits),
+          fingerprints: footers.get(r.fileId) ?? [],
+          runningTitles: running.get(r.fileId) ?? [],
+          staffWidth: typeof staffWidth === "number" && staffWidth > 0 ? staffWidth : null,
+          printedPage:
+            r.parseResult.instruments.find((i) => i.pageIndex !== undefined)?.pageIndex ??
+            footerPageNumber(rawLines, pageHeight) ??
+            marginPageNumber(rawLines, pageHeight) ??
+            null,
+        },
+      ]
+    }),
   )
 }

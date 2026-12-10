@@ -37,6 +37,15 @@ describe("featureEnabledIn", () => {
   })
 })
 
+describe("the music flag", () => {
+  it("is its own key, enabled by the same value, and changes no setting by itself", () => {
+    expect(ORG_FEATURES.music.key).toBe("music")
+    expect(featureEnabledIn({ music: "enabled" }, "music")).toBe(true)
+    expect(featureEnabledIn({ ai: "enabled" }, "music")).toBe(false)
+    expect("scope" in ORG_FEATURES.music).toBe(false)
+  })
+})
+
 describe("orgHasFeature", () => {
   it("reads the org's metadata", async () => {
     getOrgMetadata.mockResolvedValue({ ai: "enabled" })

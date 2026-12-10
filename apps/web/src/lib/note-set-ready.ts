@@ -9,6 +9,7 @@ import { pipelineLog, registerPipelineRun, unregisterPipelineRun } from "@/lib/p
 import { logger } from "@/lib/log"
 import { findBatchByStagingSet, groupBatch } from "@/lib/ingest-grouping"
 import { maybeNotifyBatch, notifyBatchNow } from "@/lib/batch-notify"
+import { startMusicPass } from "@/lib/music-pass"
 import { checkForDuplicateSet } from "@/lib/note-set-duplicates"
 import { isShuttingDown } from "@/lib/shutdown"
 import { holdBusy } from "@/lib/process-busy"
@@ -203,6 +204,10 @@ export async function startPipelineIfReady(
     }
     const setIds = await groupBatch(batch.id, orgId)
     for (const id of setIds ?? []) checkNoteSetReady(id, orgId)
+    // The pages grouping left unsorted get one more chance, by their music
+    // (lib/music-pass.ts). It reads pages on another machine and takes
+    // minutes, so nothing here waits for it, and it never fails the batch.
+    if (setIds && setIds.length > 0) startMusicPass(batch.id, orgId)
     // Nothing to analyze, so no set's run will send the batch's email: do
     // it here, so the unsorted pages are not forgotten.
     if (setIds && setIds.length === 0) await notifyBatchNow(batch.id)

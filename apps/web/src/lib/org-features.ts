@@ -45,6 +45,14 @@ export const ORG_FEATURES = {
    * that pays a margin must not have it: the tab knows no margin.
    */
   costs: { key: "costs" },
+  /**
+   * The music on the org's pages may be read (by homr, on our own machine)
+   * to place pages that print nothing about their song (docs/spec,
+   * *Music reading is opt-in per organization*). It costs machine time, so
+   * the owner enables it. No scope: only the music pass and the staging
+   * area ask, with `orgHasFeature`.
+   */
+  music: { key: "music" },
 } satisfies Record<string, OrgFeature>
 
 export type OrgFeatureKey = keyof typeof ORG_FEATURES
