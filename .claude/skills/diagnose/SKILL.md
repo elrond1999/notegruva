@@ -757,6 +757,39 @@ Two traps when you measure a new rule:
   (`apps/web/scripts/replay-dedupe.mts`, build core first): a rule in
   `page-identity.ts` runs in both steps.
 
+### Rehearse a re-analysis on a local copy (added 2026-12-10)
+
+Before re-analyzing sets in production, run the real thing on a copy.
+`rehearse-reanalyze.mts` copies the rows of one org to a throwaway database, runs the
+app's own reset and analysis there, and prints per set what changes: pages shown again
+or hidden, voices, categories, title, credits, cover, split suggestion, lost page
+approvals, hand-set voices that end up hidden. Production is only read. The offline
+replays test one step each, and miss what the steps do together.
+
+```bash
+R=<scratchpad>/rehearsal; X=.claude/skills/diagnose/rehearse-reanalyze.mts
+npx tsx $X export $R <noteSetId>      # every set of that set's org
+(cd apps/web && npx tsx scripts/dev-db.mts)   # own terminal or background; prints DATABASE_URL
+export DATABASE_URL=<that>            # anything but 127.0.0.1 is refused
+npx tsx $X load $R                    # into an empty database
+npx tsx --tsconfig apps/web/tsconfig.json $X run $R/new.json [noteSetId ...]
+npx tsx $X diff $R/new.json           # stored against re-run
+```
+
+`pnpm install` and a build of `packages/*` come first. For old code against new code, load
+a second fresh database, `run` with `--root <checkout of the old commit>` (and that
+checkout's tsconfig), then `diff old.json new.json`: the stored rows also hold the effect
+of older fixes, so stored against new alone blames today's change for too much.
+
+It cannot show a page that needs extract again (no blobs are copied), or what the LLM
+would pick (no keys: it refuses to run when they are set). Found with it on 2026-12-10:
+
+- A re-run writes over a typed title and typed credits (2 typed titles of 103 sets).
+- 10 of 17 approved sets would change, so never re-run those in bulk.
+- A re-run can make a false split suggestion, and while one stands, voice dedupe runs
+  per piece and shows second copies. Dismiss it and run again.
+- A copy chosen with "Foretrekk denne" survives a re-run (all 87 did).
+
 ### Two parts paired as duplicates ("Trombone 2 is a copy of Trombone 1")
 
 The dedupe stage pairs pages by image hash + stripped OCR text; two first pages of one medley that differ only in "1"/"2" pass both gates. What stops them is the distinct-instrument guard (`hasDistinctInstruments` in `dedupe-stage.ts`), so check what the parser reads on each page. Its stage result has no per-pair reason, so:
