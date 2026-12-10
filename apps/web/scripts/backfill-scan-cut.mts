@@ -77,7 +77,8 @@ for (const [sourceId, pages] of bySource) {
     for (const page of pages) {
       let cut: ScanCut | null
       try {
-        cut = await detectScanCut(await extractPageImage(pdf, page.sourcePageNumber ?? 0))
+        const { image, longSideMm } = await extractPageImage(pdf, page.sourcePageNumber ?? 0)
+        cut = await detectScanCut(image, longSideMm)
       } catch (err) {
         failed += 1
         console.error(`  file ${page.id}: ${err instanceof Error ? err.message : String(err)}`)
