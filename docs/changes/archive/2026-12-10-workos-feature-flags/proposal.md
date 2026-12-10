@@ -1,6 +1,6 @@
-# `music` and `costs` follow WorkOS Feature Flags
+# The organization flags follow WorkOS Feature Flags
 
-Status: proposed
+Status: done
 Date: 2026-12-10
 
 ## Why
@@ -11,11 +11,11 @@ That page is the natural place to look for a flag, so the app should follow it.
 
 ## What changes
 
-- The owner gives an organization `music` or `costs` on the *Feature Flags* page
-  in WorkOS. The same two keys in the metadata no longer do anything.
+- The owner gives an organization `music`, `costs` or `ai` on the *Feature Flags*
+  page in WorkOS. The same keys in the metadata no longer do anything.
 - The rest works as before: a change reaches the app within a minute, and a short
   WorkOS outage changes nothing.
-- `ai` and `plan` stay in the metadata (see *Open questions* for `ai`).
+- `plan` is a value, not a flag, and stays in the metadata.
 
 ### What WorkOS answers
 
@@ -51,9 +51,13 @@ Flag called `costs` yet. In this order, or the *Kostnad* tab disappears:
 3. **Merge and deploy**, when the owner says yes. Check that the *Kostnad* tab is
    still there.
 4. **Owner, when that works.** Remove the key `costs` from the organization's
-   metadata. Keep `plan`. No organization has `music` there, so there is nothing
-   else to remove. Until this step the old version can be deployed again and the
+   metadata. Keep `plan`. No organization has `music` or `ai` there, so there is
+   nothing else to remove. Until this step the old version can be deployed again and the
    tab stays.
+
+`ai` needs no step: no organization has it today, and WorkOS has no flag called
+`ai`, so it stays disabled for all. When an organization has agreed to it, the
+owner creates the flag the same way as `costs`, with *Everyone else* on False.
 
 `music` starts working for its organization with the deploy. From then on, new
 batches there are read by the music pass.
@@ -81,16 +85,16 @@ batches there are read by the music pass.
   and machine, the last answer reused when WorkOS fails, otherwise disabled with a
   warning. One failing call does not take the other with it. It is one extra call
   (about 0.15 s) when the answer is not cached.
-- **Each flag has one source, named in `ORG_FEATURES`** (2026-12-10). Reading both
-  places would make the switch-over easier, but then a flag removed in one place
-  could still be enabled by the other. A new flag uses Feature Flags unless it is a
-  consent.
+- **`ai` moves too** (owner, 2026-12-10). The first proposal kept it in the
+  metadata, because `ai` is the consent to send licensed pages to an AI vendor and
+  on the *Feature Flags* page one change (*Everyone else* to True) enables a flag
+  for every organization. The owner chose one place for all flags. What guards the
+  consent now is a rule for the owner, written in the spec: *Everyone else* stays
+  False for `ai`. The code does not check it.
+- **The metadata is not read as a second place** (2026-12-10). That would make the
+  switch-over easier, but a flag removed in one place could still be enabled by the
+  other.
 
 ## Open questions
 
-1. **Should `ai` stay in the metadata?** Recommended: yes. `ai` is the consent to
-   send an organization's licensed pages and text to an AI vendor. On the *Feature
-   Flags* page one change (*Everyone else* to True) would enable it for every
-   organization at once, demos too. In the metadata it can only be given to one
-   organization at a time, on that organization's own page. No organization has it
-   today, so waiting costs nothing.
+None.

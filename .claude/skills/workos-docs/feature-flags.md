@@ -1,9 +1,7 @@
 # WorkOS Feature Flags (the product)
 
-Read 2026-12-10, SDK `@workos-inc/node` 9.3.1. Whether the app reads this product or
-the org metadata for a given flag: see `docs/spec/organizations.md`, *Organization
-feature flags*. `docs/changes/workos-feature-flags/` proposes the move for `music`
-and `costs`.
+Read 2026-12-10, SDK `@workos-inc/node` 9.3.1. Our org flags live here: `docs/spec/organizations.md`,
+*Organization feature flags*. What the app sees now: `org-flags.mts` beside this file.
 
 ## The call for one organization
 

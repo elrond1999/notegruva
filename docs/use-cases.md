@@ -417,7 +417,7 @@ The pilot pays what the machines cost and nothing on top, so its directors can s
 
 The numbers are worked out from what the app measures, at list prices and without VAT. The page says so, and that it is not an invoice.
 
-Only directors see the tab, only in an organization where the team has enabled it (WorkOS metadata `costs: enabled`), and they see only their own organization. A demo never has it. It shows direct cost, so it is for organizations that pay direct cost. When an organization later pays a margin, the tab must show its price instead; that is not built.
+Only directors see the tab, only in an organization where the team has enabled it (the WorkOS Feature Flag `costs`), and they see only their own organization. A demo never has it. It shows direct cost, so it is for organizations that pay direct cost. When an organization later pays a margin, the tab must show its price instead; that is not built.
 
 ### UC-11: A band stops using Notegruva
 

@@ -31,18 +31,20 @@ Not limited: pages added to an existing set (upload on a set's page), re-analysi
 
 ### Organization feature flags
 
-A feature that only some orgs get is a flag in the org's WorkOS metadata, next to `plan`. The org has the feature when the key's value is exactly `enabled`; no key, or any other value, means it does not. The owner sets it in the WorkOS dashboard. Every flag is opt-in.
+A feature that only some orgs get is a flag on WorkOS's own *Feature Flags* page, which the owner sets in the WorkOS dashboard. The flag's slug is its key here. Every flag is opt-in. The org's WorkOS metadata holds the plan, never a flag.
+
+Only the org's own answer counts. The app asks WorkOS for the flags enabled for an org id (`featureFlags.listOrganizationFeatureFlags`), so a page, a worker and an ops command get the same answer, with no user session. A rule that serves the org enables the flag. A rule for a user does nothing here. *Everyone else* set to True enables the flag for every org, demo orgs too. A flag that is disabled for the environment is disabled for all, and one that does not exist in WorkOS is disabled. Staging and Production have their own rules.
 
 `lib/org-features.ts` holds the flags and the two ways to use one. Each takes a flag's key (`"ai"`) or its definition (`ORG_FEATURES.ai`):
 
 - **`orgHasFeature(orgId, feature)`** answers yes or no.
 - **`withOrgFeature(orgId, feature, fn)`** runs `fn` with the answer applied to it, for a flag that code below the web app asks about. Such a flag's definition has a `scope` function that carries the answer into the work. `withNoteSetFeature` is the same for work that only knows its note set.
 
-A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The metadata comes from `getOrgMetadata(orgId)` in `lib/auth.ts`, one cached WorkOS lookup (60 seconds, per machine) shared with the plan, so a change in the dashboard reaches every machine within a minute. If WorkOS cannot be reached, the machine's last answer for the org is used for another minute, so a short outage changes nothing. With no earlier answer the flag counts as disabled and a warning is logged.
+A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The org's enabled flags come from `getOrgFeatureFlags(orgId)` in `lib/auth.ts`, one cached WorkOS lookup for all of them (60 seconds, per machine; the plan has its own), so a change in the dashboard reaches every machine within a minute. If WorkOS cannot be reached, the machine's last answer for the org is used for another minute, so a short outage changes nothing. With no earlier answer the flag counts as disabled and a warning is logged.
 
 ### AI is opt-in per organization
 
-Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then sets the org's `ai` feature flag (WorkOS metadata `ai: enabled`, see *Organization feature flags*). A demo org starts without it.
+Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then serves the org the `ai` feature flag (see *Organization feature flags*) with a rule for that org. *Everyone else* must stay False for this flag: True would send every org's pages to the vendor without their consent, and nothing in the code stops it. A demo org starts without it.
 
 **What the flag gates.** All three model calls: `ocr-vision` and `rehearsal-marks` (the page image, `packages/core/src/vlm-tasks/`) and `analyze-metadata` (OCR text, the analyze stage). Without the flag the pipeline runs as it does with no provider configured: OCR is Paddle and Tesseract only, rehearsal marks come from the local detector only, and the title and credits come from the heuristic. Analysis records no `llmError` for this, since nothing failed.
 
@@ -52,7 +54,7 @@ Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor
 
 ### Music reading is opt-in per organization
 
-Reading the notes on a page costs machine time and is new, so it runs only for an org with the `music` feature flag (WorkOS metadata `music: enabled`, see *Organization feature flags*). The owner sets it. The reader is homr, on our own machine (`docs/spec/architecture.md`, *OMR service*). It is no AI vendor: no page leaves our machines, and the `ai` flag has nothing to do with it.
+Reading the notes on a page costs machine time and is new, so it runs only for an org with the `music` feature flag (on WorkOS's *Feature Flags* page, see *Organization feature flags*). The owner sets it. The reader is homr, on our own machine (`docs/spec/architecture.md`, *OMR service*). It is no AI vendor: no page leaves our machines, and the `ai` flag has nothing to do with it.
 
 **What the flag gates.** The music pass after a batch is grouped, the pages it places and the suggestions it makes (*Batch ingestion* → *Matching by music*). Without the flag no page is read, no bar facts are stored, no page is placed by music and no music suggestion is made or shown. The staff width of a page is measured for every org: it is our own pixel code, costs 0.14 s a page and shows nothing.
 
