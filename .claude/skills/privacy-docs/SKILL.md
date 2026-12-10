@@ -60,10 +60,10 @@ public sub-processor list, and give org admins 30 days notice.
 Why: sheet music is licensed, and the owner does not want it sent to an AI
 vendor on a general basis (risk of use for model training).
 
-- The flag is WorkOS org metadata `ai: enabled` (built 2026-11-13, see spec, *AI is opt-in per organization*). No key means no AI. The owner sets it in the WorkOS dashboard.
+- The flag is `ai` on WorkOS's *Feature Flags* page (org metadata until 2026-12-10; see spec, *AI is opt-in per organization*). An org no rule serves has no AI. The owner sets it in the WorkOS dashboard, one org at a time: *Everyone else* stays False, or every org's pages go to the vendor.
 - Without it, all three model calls are skipped: `ocr-vision` and `rehearsal-marks` (page image) and `analyze-metadata` (OCR text). Nothing from the org reaches Anthropic or Gemini.
 - Enforced by an ambient policy (`@notegruva/core/ai-policy`): the web app's default is "no AI", and `withOrgFeature(orgId, "ai", fn)` / `withNoteSetFeature` (`apps/web/src/lib/org-features.ts`) open a scope per org. Unwrapped work sends nothing.
-- New orgs, demo orgs included, start without the key. The owner sets it by hand for the orgs that existed on 2026-11-12.
+- New orgs, demo orgs included, start without the flag.
 - The base agreement does not list any AI vendor and does not cover AI processing. No in-app terms for AI: the owner agrees with each org directly before enabling the flag.
 - A new feature that sends org data to a model must call `aiAllowed()` before the call and run inside a `withOrgFeature(orgId, "ai", fn)` scope.
 

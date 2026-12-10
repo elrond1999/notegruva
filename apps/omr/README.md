@@ -110,7 +110,7 @@ pnpm deploy:omr
 #    token of this app as the repo secret FLY_OMR_API_TOKEN.
 ```
 
-Then enable the `music` flag on an org (WorkOS metadata `music: enabled`).
+Then enable the `music` flag on an org (WorkOS dashboard, *Feature Flags*).
 `pnpm ops music-pass --batch <id>` tries the pass on a batch that is already
 grouped, and `pnpm ops music-report --days 30` says how it went.
 

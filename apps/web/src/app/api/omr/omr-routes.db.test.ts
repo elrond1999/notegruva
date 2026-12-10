@@ -12,7 +12,7 @@ import { resetMetricsSink, setMetricsSink } from "@notegruva/telemetry"
 vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))
-vi.mock("@/lib/auth", () => ({ getOrgMetadata: vi.fn(async () => ({ music: "enabled" })) }))
+vi.mock("@/lib/auth", () => ({ getOrgFeatureFlags: vi.fn(async () => new Set(["music"])) }))
 vi.mock("@/lib/omr-machine", () => ({ startOmrMachine: vi.fn(async () => "started" as const) }))
 
 const { POST: claim } = await import("@/app/api/omr/claim/route")

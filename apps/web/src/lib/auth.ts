@@ -78,37 +78,70 @@ const PLAN_METADATA_KEY = "plan"
 
 export type OrgPlan = "demo" | "full"
 
-// Same TTL as memberships: metadata is changed in the WorkOS dashboard, so a
-// change there reaches the app within a minute (per machine).
-const ORG_METADATA_TTL_MS = 60_000
-const orgMetadataCache = new Map<string, { metadata: Record<string, string>; expiresAt: number }>()
+// Same TTL as memberships: plans and flags are changed in the WorkOS
+// dashboard, so a change there reaches the app within a minute (per machine).
+const ORG_ANSWER_TTL_MS = 60_000
 
 /**
- * The org's WorkOS metadata: its plan and its feature flags
- * (`lib/org-features.ts`). Cached for a minute.
+ * Ask WorkOS something about an org, at most once a minute.
  *
  * When WorkOS cannot be reached, the last answer we had is used (and kept for
  * another minute, so a batch of pages does not ask and warn once per page): a
- * short WorkOS outage must not change what an org gets. It throws only when
+ * short WorkOS outage must not change what an org gets. `get` throws only when
  * there is no earlier answer on this machine.
  */
-export async function getOrgMetadata(orgId: string): Promise<Record<string, string>> {
-  const cached = orgMetadataCache.get(orgId)
-  if (cached && cached.expiresAt > Date.now()) return cached.metadata
-
-  let metadata: Record<string, string>
-  try {
-    metadata = (await getWorkOS().organizations.getOrganization(orgId)).metadata ?? {}
-  } catch (err) {
-    if (!cached) throw err
-    log.warn("WorkOS did not answer, using the org's last known metadata", {
-      orgId,
-      error: err instanceof Error ? err.message : String(err),
-    })
-    metadata = cached.metadata
+function cachedOrgAnswer<T>(what: string, ask: (orgId: string) => Promise<T>) {
+  const cache = new Map<string, { answer: T; expiresAt: number }>()
+  const set = (orgId: string, answer: T): void => {
+    cache.set(orgId, { answer, expiresAt: Date.now() + ORG_ANSWER_TTL_MS })
   }
-  orgMetadataCache.set(orgId, { metadata, expiresAt: Date.now() + ORG_METADATA_TTL_MS })
-  return metadata
+  const get = async (orgId: string): Promise<T> => {
+    const cached = cache.get(orgId)
+    if (cached && cached.expiresAt > Date.now()) return cached.answer
+
+    let answer: T
+    try {
+      answer = await ask(orgId)
+    } catch (err) {
+      if (!cached) throw err
+      log.warn(`WorkOS did not answer, using the org's last known ${what}`, {
+        orgId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+      answer = cached.answer
+    }
+    set(orgId, answer)
+    return answer
+  }
+  return { get, set }
+}
+
+const orgMetadata = cachedOrgAnswer<Record<string, string>>(
+  "metadata",
+  async (orgId) => (await getWorkOS().organizations.getOrganization(orgId)).metadata ?? {},
+)
+
+const orgFeatureFlags = cachedOrgAnswer<ReadonlySet<string>>("feature flags", async (orgId) => {
+  const flags = await getWorkOS().featureFlags.listOrganizationFeatureFlags({
+    organizationId: orgId,
+    limit: 100,
+  })
+  return new Set(flags.data.filter((flag) => flag.enabled).map((flag) => flag.slug))
+})
+
+/** The org's WorkOS metadata, which holds its plan. Cached for a minute. */
+export function getOrgMetadata(orgId: string): Promise<Record<string, string>> {
+  return orgMetadata.get(orgId)
+}
+
+/**
+ * The slugs of the WorkOS Feature Flags that are enabled for the org
+ * (`lib/org-features.ts`). Cached for a minute. WorkOS works out the answer
+ * from the flag's rules for the org id alone: no user and no session is
+ * involved, so a worker gets the same answer as a page.
+ */
+export function getOrgFeatureFlags(orgId: string): Promise<ReadonlySet<string>> {
+  return orgFeatureFlags.get(orgId)
 }
 
 /** The org's plan, from its WorkOS metadata. See {@link PLAN_METADATA_KEY}. */
@@ -139,10 +172,7 @@ export async function createDemoOrganization(userId: string, name: string): Prom
     throw err
   }
   forgetMemberships(userId)
-  orgMetadataCache.set(org.id, {
-    metadata: { [PLAN_METADATA_KEY]: "demo" },
-    expiresAt: Date.now() + ORG_METADATA_TTL_MS,
-  })
+  orgMetadata.set(org.id, { [PLAN_METADATA_KEY]: "demo" })
   return org.id
 }
 

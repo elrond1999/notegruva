@@ -12,8 +12,8 @@ vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: v
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))
 // The org's flags come from WorkOS.
-const getOrgMetadata = vi.fn(async (): Promise<Record<string, string>> => ({ music: "enabled" }))
-vi.mock("@/lib/auth", () => ({ getOrgMetadata }))
+const getOrgFeatureFlags = vi.fn(async (): Promise<ReadonlySet<string>> => new Set(["music"]))
+vi.mock("@/lib/auth", () => ({ getOrgFeatureFlags }))
 const startOmrMachine = vi.fn(async () => "started" as const)
 vi.mock("@/lib/omr-machine", () => ({ startOmrMachine }))
 
@@ -48,7 +48,7 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
   beforeEach(async () => {
     await resetDb()
     process.env.OMR_SECRET = "s3cret"
-    getOrgMetadata.mockReset().mockResolvedValue({ music: "enabled" })
+    getOrgFeatureFlags.mockReset().mockResolvedValue(new Set(["music"]))
     startOmrMachine.mockClear()
   })
 
@@ -136,7 +136,7 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
     expect(await isMusicSuggestion(ORG, [page], batch.sets[1].id)).toBe(true)
 
     // Without the flag the suggestion is not shown; the match stays stored.
-    getOrgMetadata.mockResolvedValue({})
+    getOrgFeatureFlags.mockResolvedValue(new Set())
     expect((await loadStagingArea(ORG)).suggestions).toEqual([])
     expect(await matches()).toHaveLength(1)
   })
@@ -216,9 +216,9 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
 
   it("does nothing for an org without the flag, or with no OMR service", async () => {
     const batch = await fourTunes()
-    getOrgMetadata.mockResolvedValue({})
+    getOrgFeatureFlags.mockResolvedValue(new Set())
     expect(await queueMusicPass(batch.batchId, ORG)).toEqual({ status: "off" })
-    getOrgMetadata.mockResolvedValue({ music: "enabled" })
+    getOrgFeatureFlags.mockResolvedValue(new Set(["music"]))
     delete process.env.OMR_SECRET
     expect(await queueMusicPass(batch.batchId, ORG)).toEqual({ status: "off" })
     startMusicPass(batch.batchId, ORG)
@@ -230,7 +230,7 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
     const batch = await fourTunes()
     await queueMusicPass(batch.batchId, ORG)
     await readWaitingPages(batch)
-    getOrgMetadata.mockResolvedValue({})
+    getOrgFeatureFlags.mockResolvedValue(new Set())
     expect(await finishMusicPass(batch.batchId)).toMatchObject({ matched: 0, placed: 0 })
     expect(await matches()).toEqual([])
   })

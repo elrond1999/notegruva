@@ -48,7 +48,7 @@ export const musicPass = defineOpsCommand({
     }
     // The flag decides, here as in the app: this command is no way around it.
     if (!(await orgHasFeature(pass.orgId, "music"))) {
-      throw new Error("The batch's org does not have the music flag (WorkOS metadata music: enabled).")
+      throw new Error("The batch's org does not have the music flag (WorkOS dashboard, Feature Flags).")
     }
     const toRead = pagesToRead(pass.plan)
     const read = await readPages(toRead)
