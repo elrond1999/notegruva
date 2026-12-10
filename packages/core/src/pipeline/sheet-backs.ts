@@ -29,6 +29,8 @@ export interface SheetSide<P extends SheetPart> {
   lines: readonly string[]
   /** The page's own part, null when it names none. */
   part: P | null
+  /** A person chose the part: it says nothing about how the file was scanned. */
+  placed: boolean
   /** A cover, an instrument list, a score page: no side of a part. */
   notAPart: boolean
 }
@@ -70,6 +72,7 @@ export function sheetBackParts<P extends SheetPart>(
       const [front, back] = aTitled ? [a, b] : [b, a]
       if (!front.part) return true
       if (!back.part) backs.set(back.fileId, front.part)
+      else if (front.placed || back.placed) return true
       else if (back.part.name !== front.part.name || back.part.voice !== front.part.voice) return false
       return true
     })

@@ -7,7 +7,7 @@ const part = (name: string, voice = 1): SheetPart => ({ name, voice })
 
 /** One file, its pages in order. */
 const file = (
-  ...pages: Array<{ lines: string[]; part?: SheetPart; notAPart?: boolean }>
+  ...pages: Array<{ lines: string[]; part?: SheetPart; placed?: boolean; notAPart?: boolean }>
 ): SheetSide<SheetPart>[] =>
   pages.map((p, i) => ({
     fileId: `p${i + 1}`,
@@ -15,6 +15,7 @@ const file = (
     pageNumber: i + 1,
     lines: p.lines,
     part: p.part ?? null,
+    placed: p.placed ?? false,
     notAPart: p.notAPart ?? false,
   }))
 const front = (name: string, voice = 1) => ({ lines: FRONT, part: part(name, voice) })
@@ -46,6 +47,13 @@ describe("sheetBackParts", () => {
   it("leaves the whole file alone when a back names another part than its front", () => {
     const other = { lines: ["2nd Bb Clarinet"], part: part("clarinet", 2) }
     expect(read(file(back, front("oboe"), back, front("flute"), other, front("tuba")))).toEqual({})
+  })
+
+  it("keeps the rule when a person moved one side to another part", () => {
+    const moved = { lines: BACK, part: part("tuba"), placed: true }
+    const movedFront = { ...front("horn"), placed: true }
+    const named = { lines: ["Trombone"], part: part("trombone") }
+    expect(read(file(back, front("oboe"), moved, front("flute"), named, movedFront))).toEqual({ p1: "oboe 1" })
   })
 
   it("keeps going past a back that names its front's own part, and a front that reads no part", () => {

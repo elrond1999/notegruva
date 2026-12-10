@@ -1,6 +1,6 @@
 # The cut-off check measures in millimetres
 
-Status: building
+Status: done
 Date: 2026-12-10
 
 ## Why
@@ -31,6 +31,12 @@ Every stored mark, judged again with the new rule:
 | the two Letter scans that really were cut (2026-11-02, 2026-11-05) | both warn | both warn |
 | A3 sessions that warn (2026-11-22, 2026-12-10) | 2 | 0 |
 | the A4 upload of 2026-12-05 | warns | warns |
+
+These numbers came from the gaps stored with the marks. The finished code read every
+marked page again from its source PDF (a dry run, 2026-12-10): of 550 pages it keeps
+238 and clears 312. It keeps 8 more than the estimate. A mark stores one edge, the
+closest as a share of the frame, and on an A3 frame another edge can be closer in
+millimetres. The other rows of the table came out the same.
 
 Nobody has checked whether the A4 upload of 2026-12-05 is really cut. This change
 does not touch it: its ink starts right at the edge.

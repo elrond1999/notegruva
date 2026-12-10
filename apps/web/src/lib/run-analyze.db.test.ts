@@ -602,6 +602,8 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
     await rerun(noteSetId)
     expect(await read(ids[1])).toMatchObject(OFF_VOICE)
     expect(await read(ids[3])).toMatchObject({ assignedInstrument: { name: "tuba" }, assignedInstrumentSource: "manual" })
+    // The moved page does not stop the rule for the rest of the file.
+    expect(await read(ids[5])).toMatchObject({ assignedInstrument: { name: "trumpet" }, assignedInstrumentSource: "auto" })
   })
 
   it("keeps a page marked for a new scan in use over its older version, also one only voice dedupe had matched", async () => {

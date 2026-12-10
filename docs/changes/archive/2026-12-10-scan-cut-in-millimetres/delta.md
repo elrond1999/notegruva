@@ -22,7 +22,7 @@ Was:
 
 Becomes:
 
-> A page is flagged when the white between an edge and the first ink is at most 3.1 mm (`MAX_GAP_MM`). That is the scanner's own band, 3 mm on every edge whatever the format: what is cut starts right where the band ends, and a page that is only printed close to its edge has more white than that. The frame's size in mm comes from the PDF page (`extractPageImage` returns it with the image), since the image alone does not tell A3 from A4. A page with no known size (an image file) is not judged. Until 2026-12-10 the limit was 1.4% of the frame's size, 5.9 mm on A3, which marked 88 of 214 whole pages that day and sent a false email. Of the 548 marks stored by then 230 are within 3.1 mm. The result goes in `files.scan_cut` as `{ edge, gap }`, the gap as a share of the frame.
+> A page is flagged when the white between an edge and the first ink is at most 3.1 mm (`MAX_GAP_MM`). That is the scanner's own band, 3 mm on every edge whatever the format: what is cut starts right where the band ends, and a page that is only printed close to its edge has more white than that. The frame's size in mm comes from the PDF page (`extractPageImage` returns it with the image), since the image alone does not tell A3 from A4. A page with no known size (an image file) is not judged. Until 2026-12-10 the limit was 1.4% of the frame's size, 5.9 mm on A3, which marked 88 of 214 whole pages that day and sent a false email. Of the 550 pages marked by then, the new limit keeps 238. The result goes in `files.scan_cut` as `{ edge, gap }`, the gap as a share of the frame.
 
 Was:
 

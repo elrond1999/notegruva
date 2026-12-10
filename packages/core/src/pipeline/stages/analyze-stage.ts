@@ -761,6 +761,7 @@ function completeSheetBacks(
           ...file.sheet,
           lines: (file.rawLines ?? file.lines).map((l) => l.text),
           part: file.placedOn ?? own.part,
+          placed: file.placedOn !== undefined,
           notAPart: own.pageType === "cover" || own.pageType === "overview" || own.pageType === "score",
         },
       ]
