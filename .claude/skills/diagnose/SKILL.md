@@ -399,7 +399,10 @@ where sr.note_set_id = '<id>' and sr.file_id is null and sr.stage = 'dedupe'
   and '<fileId>' in (d->>'fileId', d->>'duplicateOfId');
 ```
 
-False duplicates are common in some batches (measured 2026-12-10, cause not found yet).
+False duplicates were common in some batches (measured 2026-12-10, before the content
+guards in `page-identity.ts` were merged the same day: different numbered titles or
+different part lines are never duplicates). A set analyzed before that may still
+carry such flags.
 In a sample of 104 flagged pairs from six printer batches, 28 were not the same printed
 page by their stored text: other songs of one carol book, another page of the same part,
 parallel parts, clef variants. One batch had 45 false of 48 sampled.
