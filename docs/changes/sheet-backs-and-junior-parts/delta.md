@@ -46,7 +46,7 @@ Was:
 
 Becomes:
 
-> every form is read ("B♭ Bass B.C.", "Bh Bass" and "B Bass" are all the Bb tuba; before 2026-11-20 the first two had no part). "C Bass" is the tuba in C, the singular of "C Basses"; "String Bass" and a bare "Bass" are not.
+> every form is read ("B♭ Bass B.C.", "Bh Bass" and "B Bass" are all the Bb tuba; before 2026-11-20 the first two had no part). "C Bass" is the tuba in C, the singular of "C Basses"; "C Bass Clarinet" stays the bass clarinet.
 
 ### Changed: Analyze, *Instrument detection*
 
