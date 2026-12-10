@@ -35,8 +35,10 @@ const hosting = {
   keepMonths: 3,
 }
 const priceSentence =
-  "Ensemblet betaler for det maskinene og databasen bruker, pluss et lite " +
-  "påslag, med en lav minstepris per måned."
+  "Ensemblet betaler for det maskinene og databasen bruker, pluss et lite påslag."
+const quietMonthSentence =
+  "Det er en lav minstepris, men bare i måneder der dere laster opp noter eller " +
+  "sender dem til notearkivet. I andre måneder betaler dere bare for lagringen."
 
 // Bilingual keyword spread (NO + EN) for crawlers and LLM retrieval. Mirrors the
 // product's domain language: digitalization & synchronization of sheet music
@@ -186,7 +188,7 @@ const faq = [
   {
     q: "Hva koster Notegruva?",
     a:
-      `Demoen er gratis. ${priceSentence} Administratoren kan se kostnaden i fanen ` +
+      `Demoen er gratis. ${priceSentence} ${quietMonthSentence} Administratoren kan se kostnaden i fanen ` +
       `Kostnad under Innstillinger. Vil dere drifte Notegruva selv, er det ` +
       `gratis: all koden ligger åpent på GitHub.`,
   },
@@ -1017,6 +1019,7 @@ const jsonLd = {
               Vi drifter Notegruva for ensemblet ditt på app.notegruva.no. {priceSentence}
             </p>
             <ul class="terms">
+              <li>{quietMonthSentence}</li>
               <li>
                 Vil dere følge med på kostnadene, finner administratoren dem i fanen
                 <em>Kostnad</em> under <em>Innstillinger</em>.
