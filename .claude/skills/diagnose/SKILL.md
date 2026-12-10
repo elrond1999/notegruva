@@ -790,6 +790,13 @@ would pick (no keys: it refuses to run when they are set). Found with it on 2026
   per piece and shows second copies. Dismiss it and run again.
 - A copy chosen with "Foretrekk denne" survives a re-run (all 87 did).
 
+In production the same day, 11 sets (801 pages) re-run with `reanalyze-sets.mts --any-batch
+--write` matched the rehearsal page for page, in about 14 minutes for the last ten. Cost:
+about 0.35 kr, nearly all of it the worker starting and waiting to stop (about 130 s a
+start, two or three sets each). `cost-report.mts` shows 0.01 kr for it, since a set's row
+counts busy seconds only: add up the `machine.life` rows of group `worker` instead. A
+worker is `performance-4x`, $0.19 an hour; `performance-1x` in `fly.toml` is `sync`.
+
 ### Two parts paired as duplicates ("Trombone 2 is a copy of Trombone 1")
 
 The dedupe stage pairs pages by image hash + stripped OCR text; two first pages of one medley that differ only in "1"/"2" pass both gates. What stops them is the distinct-instrument guard (`hasDistinctInstruments` in `dedupe-stage.ts`), so check what the parser reads on each page. Its stage result has no per-pair reason, so:
