@@ -126,3 +126,14 @@ a page that waits two hours is given up.
 `music-pass` measures the staff width of every page in the batch that has none, from storage,
 in the dry run and again with `--execute`: 747 pages took about 7 minutes each time. Run it in
 the background.
+
+Second real run (2026-12-10, 747 pages in the batch): 122 read in 29 minutes (14 s a page), 0 placed,
+20 suggested, only 8 right. So do not expect the first run's 5 of 5. What to know when judging a run:
+
+- A suggestion can be wrong up to a score of about 19. All 12 wrong ones were pages of one piece whose own
+  set was not a candidate (its staff width was more than 1% off), so the best of the wrong sets won.
+- Compare `read` in the log line `music pass done` (`fly logs -a notegruva`) with the pages queued. It said
+  121 of 122: `readBarFacts` leaves out a page whose blob could not be fetched, and a verdict is written
+  once, so a hiccup in storage changes the answer for good.
+- `.claude/skills/diagnose/music-scores.mts <batchId>` works out every candidate's score again and shows
+  what the staging area offers. A difference from `music_matches` means the app judged with a page missing.
