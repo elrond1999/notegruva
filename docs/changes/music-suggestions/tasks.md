@@ -1,10 +1,35 @@
-# Tasks: <title>
+# Tasks: Matching pages by their music, behind a flag
 
 In order. Tick each task when it is done and checked. Name the test or the
 validate skill that proves a task where there is one.
 
-- [ ] <first piece of work> (proof: `<test file or skill>`)
-- [ ] <next piece of work>
+Pure parts:
+
+- [ ] The staff detector moves from the spike into `@notegruva/image` (`detectStaves`, `staffWidth`, `measureStaffWidth`), and the spike imports it (proof: `packages/image/src/staves.test.ts`; the same widths as the study on its 83 pages, to 0.05%)
+- [ ] Extract stores `staffWidth` for every page (proof: `extract-stage.pixel.test.ts`)
+- [ ] Bar facts as a checked shape, and `barScore` / `musicMatch` in `@notegruva/core`, a port of the study's `llr_sw` (proof: `packages/core/src/music/match.test.ts`, with a fixture scored by the study's Python; the same scores as the Python on the study's pages)
+- [ ] The plan and the verdict, pure: candidate sets by staff width within 1%, up to three named reference pages a set, `MUSIC_PLACE`, `MUSIC_SUGGEST`, two sets named when close (proof: `packages/core/src/music/pass.test.ts`)
+- [ ] The reader of homr's output, MusicXML to bar facts, in Python (`apps/omr/bar_facts.py`; proof: `apps/omr/test_bar_facts.py`, and the fixture above)
+
+The web app:
+
+- [ ] Flag `music` in `org-features.ts` (proof: `org-features.test.ts`)
+- [ ] Tables `omr_jobs` and `music_matches`, blob category `bars` (schema, `syncSchema`, a hand-written migration, `resetDb`)
+- [ ] `/api/omr/claim`, `/api/omr/page/<id>`, `/api/omr/result`, `/api/omr/stopped`, behind `OMR_SECRET`, 404 without it (proof: `omr-jobs.db.test.ts`, `omr-auth.test.ts`)
+- [ ] Starting the OMR machine through the Machines API (proof: `omr-machine.test.ts`)
+- [ ] The pass: queue after grouping, score when the batch's pages are read, place the clear matches, keep the rest (proof: `music-pass.db.test.ts`, with made-up bar facts)
+- [ ] `loadStaged` shows a stored match as a suggestion, "samme musikk"; a text suggestion wins; taking and refusing are logged with `from: "music"` (proof: `staging-match.test.ts`, `staging-suggestion-text.test.ts`, `music-suggestions.db.test.ts`)
+- [ ] Cost: `omr.page` rows, the `machine.life` row of group `omr`, the reading-music column in `cost-report.mts`, **Notelesing** in *Kostnad*, `checkWorkerHours` and `fly-cost-watch.yml` (proof: `note-set-cost.db.test.ts`, `cost-view-model.test.ts`, `cost-alerts.db.test.ts`)
+- [ ] `pnpm ops music-pass <batchId>` and `pnpm ops music-report --days N` (proof: `registry.test.ts`, `music-report.db.test.ts`)
+
+The service:
+
+- [ ] `apps/omr`: claim, download, read with homr, post bar facts; temp folder deleted per page; logs ids and timings only; two ONNX threads a session; stops after two idle minutes; `Dockerfile`, `fly.toml`, `README.md` with the credit for homr and its weights (proof: `apps/omr/test_service.py` with a stand-in reader; a dry run against the local app)
+- [ ] Review notes kept for the decisions in the proposal
+
+Waiting for the owner's yes, each one asked by itself: create the Fly app
+`notegruva-omr`, set the secrets, deploy, enable the `music` flag, run
+`music-pass --execute` on a real batch.
 
 Always last:
 
