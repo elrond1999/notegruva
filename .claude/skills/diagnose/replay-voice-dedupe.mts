@@ -13,8 +13,10 @@
  *
  * `dedupe-pages.csv` is the export of `apps/web/scripts/replay-dedupe.mts sql`
  * (one export serves both replays). Put <dir> in the scratchpad: it holds the
- * OCR text of every page. Run from the repo root. Core and the parser are read
- * from source, so a change in the working tree counts at once.
+ * OCR text of every page. Run from the repo root. Core is read from source,
+ * so a change there counts at once. The parser is not: core imports
+ * `@notegruva/parser`, which is its `dist/`. After a parser change run
+ * `pnpm --filter @notegruva/parser build` first, or the replay shows no change.
  *
  * What it runs, per set: the analyze heuristic on every page (no model call),
  * then `executeVoiceDedupeStage` on the pages that reach it in production

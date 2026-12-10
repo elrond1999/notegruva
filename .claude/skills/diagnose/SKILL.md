@@ -605,6 +605,10 @@ allow rule to match. To look at the pages a list points at, `contact-sheet.mts`
 
 **Before/after of a parser change over every page:** `parse-diff.mts` (this folder) runs an old parser build and the current one over the same export and prints every page whose full parse result differs (entries, raw texts, title, scores), which two census outputs do not show. Its header has the three commands (keep the old `dist`, rebuild, diff). On 2026-11-12 (PR 184): 1024 pages, 1 changed, in seconds.
 
+With `--labels` after the two paths it lists only what a person sees: the pages whose page type, own label (`pickPageInstrument`) or title differ, one "was" and one "now" line each. Use both: the plain run counts every changed reading, `--labels` says which pages move to another voice or type. It reads the export of `replay-dedupe.mts sql` too, so one export serves the two dedupe replays and this. On 2026-12-10 (a credit-line rule): 7,024 pages, 26 changed, 22 with another label.
+
+**How often does a line shape occur?** `line-census.mts <export.csv> '<regex>' [--reads]` counts the OCR lines of every page that match, with how far down the page they stand and in which sets; `--reads` keeps the ones the matcher reads as an instrument and says which. Run it before teaching the parser a name or a rule: on 2026-12-10 it showed that "Percussion by ..." stands on pages of three pieces only, and that a bare "Toms" or "Tenor Drum" is an equipment note inside the music on dozens of pages, so only the whole labels ("Quad Toms", "Quint Toms") were safe to teach.
+
 ### A part did not show up as a voice (pages under "Ukategorisert")
 
 List the pages with no category that are not duplicates, with the top of what OCR read. `ocrText` is often empty on these, so read `rawLines`:
@@ -684,6 +688,23 @@ the same voice (flex parts, "T.C." and "B.C.", percussion parts read as one
 percussion parts whose label is read from a credit line ("Percussion by ...", *Uprising*
 7, *Crazy train* 2), a label that is not a line of its own, and
 another page of the part with no page number.
+
+The 9 percussion links have one cause, in the parser (studied 2026-12-10, change folder
+`percussion-credit-lines`): a drumline piece prints "Percussion by <name>" or "Perc.
+arr. by <name>" on every first page, `matchInstruments` reads it as `percussion` voice
+1, and on a page where every name is percussion `pickPageInstrument` takes the
+"percussion" entry over "Snare" or "Cymbals". "Aux. Perc. 1" is then dropped as a cue of
+the credit (same name and voice, shorter alias). The credit phase does not help: it
+blanks credit lines in the header text only, and the unfiltered `rawLines` are matched
+whole. So when several percussion parts share one voice, print each page's entries
+with their `raw` text and look for an entry whose `raw` is no label. And after a rule
+stops a line from naming a part, check the pages that named nothing else: with a title
+or credits and no instrument they turn into `cover` ("Quint Toms", "Synth").
+
+The replay runs core from source but the parser from `packages/parser/dist` (core
+imports `@notegruva/parser`). After a parser change, `pnpm --filter @notegruva/parser
+build` first: without it the replay shows no change at all, which looks like a rule
+that does nothing (lost a round to this on 2026-12-10).
 
 How the label line is read matters, and both of these fired wrongly on the first try:
 the parser's `raw` drops a count in front ("1 Trombone Bb" reads as "Trombone Bb", so
