@@ -959,6 +959,33 @@ describe("percussion part pages (multi-song suite layout)", () => {
     expect(page).toMatchObject({ instrument: "percussion", voice: 1, group: "slagverk" })
   })
 
+  it("names a drumline part by its own label, not by the credit for the percussion writer", async () => {
+    // Uprising (2026-12-10): "Percussion by ..." stands on the first page of
+    // every part. Read as a label it was the umbrella on each percussion
+    // page, so Snare, Cymbals and Quint Toms were one voice, "Percussion 1",
+    // and voice dedupe hid most of them.
+    const header = (label: string) =>
+      `Words and Music by MATTHEW BELLAMY\nUPRISING\n${label}\nArranged by TOM WALLACE\nPercussion by TONY McCUTCHEN`
+    const result = await executeAnalyzeStage({
+      files: [
+        makeFile("snare", header("Snare")),
+        makeFile("cymbals", header("Cymbals")),
+        makeFile("toms", header("Quint Toms")),
+        makeFile("aux", header("Aux. Perc. 1")),
+      ],
+    })
+
+    const voice = (fileId: string) => {
+      const page = result.pages.find((p) => p.fileId === fileId)
+      return `${page?.pageType}: ${page?.instrument} ${page?.voice}`
+    }
+    expect(voice("snare")).toBe("instrument: snare drum 1")
+    expect(voice("cymbals")).toBe("instrument: cymbals 1")
+    // No name was known for this label, so with the credit gone it would be a cover.
+    expect(voice("toms")).toBe("instrument: tenor drums 1")
+    expect(voice("aux")).toBe("instrument: percussion 1")
+  })
+
   it("assigns voice 2 on a Percussion II page with the 'Il' OCR misread", async () => {
     const result = await executeAnalyzeStage({
       files: [

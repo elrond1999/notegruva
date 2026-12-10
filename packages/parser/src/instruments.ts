@@ -126,6 +126,11 @@ const INSTRUMENTS: InstrumentDef[] = [
   { canonical: "snare drum", aliases: ["snare drum", "skarptromme", "snare"] },
   { canonical: "bass drum", aliases: ["bass drum", "stortromme"] },
   { canonical: "cymbals", aliases: ["cymbals", "cymbal", "bekken"] },
+  // The tenor drums of a marching drumline: three to five small drums that
+  // one player carries. Publishers name the part by how many drums it has.
+  // Only the whole printed labels are aliases: "Tenor Drum" and a bare "Toms"
+  // stand as equipment notes inside the music on many pages (2026-12-10).
+  { canonical: "tenor drums", aliases: ["quad toms", "quint toms", "tri-toms", "tri toms"] },
   // "Klokke spill": a handwritten part OCR read as two words (Store Bergan,
   // "A Snowy Christmas Day", 2026-12-01).
   { canonical: "bells", aliases: ["bells", "mallets", "glockenspiel", "klokkespill", "klokke spill"] },
@@ -145,6 +150,9 @@ const INSTRUMENTS: InstrumentDef[] = [
   { canonical: "piano", aliases: ["piano"] },
   { canonical: "organ", aliases: ["organ", "orgel"] },
   { canonical: "harp", aliases: ["harp", "harpe"] },
+  // The keyboard part of a drumline piece, printed "Synth". A whole-word
+  // alias (`WHOLE_WORD_ALIASES`).
+  { canonical: "synthesizer", aliases: ["synthesizer", "synth"] },
 
   // Vocal — routed to "ikke-instrument" group
   { canonical: "vocal", aliases: ["vocals", "vocal", "vokal", "voice", "sang", "chorus", "choir", "kor"] },
@@ -205,9 +213,10 @@ const ALL_ALIASES: { canonical: string; alias: string }[] = SORTED_INSTRUMENTS
  * would otherwise tag the whole title page as a vocal part. The same goes
  * for "hom" (OCR's misread of "Horn") in "Home for Christmas" and "A Home
  * Alone Christmas" (on 2026-11-17, 20 of 21 parts of the first became horn
- * 1 and lost their title), and "sang" (song) in the title "Sangen fra Nord".
+ * 1 and lost their title), "sang" (song) in the title "Sangen fra Nord", and
+ * "synth" in "synthetic".
  */
-const WHOLE_WORD_ALIASES = new Set(["kor", "hom", "sang"])
+const WHOLE_WORD_ALIASES = new Set(["kor", "hom", "sang", "synth"])
 
 const OPT_PATTERN = /\(opt\.?\)/gi
 
@@ -1478,6 +1487,34 @@ function isTitleNaming(line: string): boolean {
   return numbered !== null && !LABEL_LEAD_WORD.test(numbered[1])
 }
 
+/** What follows the instrument's name on a section credit: "by", "arr. by",
+ *  "arranged by", or "av" in Norwegian. OCR reads "by" as "bv". */
+const SECTION_CREDIT_WORDS = /^[\s.]*(?:arr(?:\.|anged|angement|angert)?\s*)?(b[yv]|av)/i
+
+/**
+ * Whether the line credits the person who wrote one section's music:
+ * "Percussion by TONY McCUTCHEN", "Perc. arr. by NICK ANGELIS". A piece for
+ * a marching drumline prints it under the arranger on the first page of every
+ * part, and it names no part. Read as a label it was "percussion" voice 1 on
+ * every percussion page, where `pickPageInstrument` takes that entry over
+ * "Snare" or "Cymbals": the parts of *Uprising* became one voice and voice
+ * dedupe hid seven of them (2026-12-10).
+ *
+ * The credit phase of `parse` cannot do this. It blanks credit lines in the
+ * header text only, and the unfiltered lines are matched whole.
+ */
+function isSectionCredit(line: string): boolean {
+  const hit = findAliasHits(line.toLowerCase())[0]
+  if (!hit) return false
+  const tail = line.slice(hit.end)
+  const words = SECTION_CREDIT_WORDS.exec(tail)
+  if (!words) return false
+  const name = tail.slice(words[0].length)
+  if (/^\s+\S/.test(name)) return true
+  // "byWILL RAPP": OCR glued the name to the word.
+  return words[1].toLowerCase() === "by" && /^\p{Lu}\p{L}{2,}/u.test(name)
+}
+
 // ---------------------------------------------------------------------------
 // Flex parts: "3 in Eb" over the instruments that may play it
 // ---------------------------------------------------------------------------
@@ -1850,6 +1887,12 @@ export function matchInstruments(
       if (isNarrativeLine(line)) continue
       if (isTracklistLine(line)) continue
       if (isTitleNaming(stripSymbolTokens(line))) continue
+      // A section credit names no part. It still counts as used: the title
+      // pass must not read "Percussion by ..." as the page's title.
+      if (isSectionCredit(stripSymbolTokens(line))) {
+        for (const idx of groups[i].span) matchedIndices.add(idx)
+        continue
+      }
       // Strip symbol tokens for alias matching but pass original line to expandParts
       const stripped = stripSymbolTokens(line)
       // Only what comes before a cue or a "with" can name the page's part. The

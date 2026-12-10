@@ -14,22 +14,28 @@
  *
  * Prints each changed page (id, set, title, category) with the lines of the
  * JSON result that left ("-") and came ("+"), then the totals.
+ *
+ * `--labels` (after the two paths) prints only what a person sees: the pages
+ * whose page type, own label (`pickPageInstrument`) or title differ, as one
+ * "was" and one "now" line each. A page whose entries change but whose label
+ * stays (an extra name dropped) is not listed.
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { pickPageInstrument } from "../../../packages/core/src/pipeline/stages/analyze-stage.js"
 
 interface OcrLine { text: string; height: number; centerY: number; centerX?: number }
 interface Page {
-  id: string; set: string; title: string | null; cat: string | null
+  id: string; set: string; title: string | null; cat: string | null; dupOf?: string | null
   pageHeight: number | null; detectedClef: string | null; ocrText: string | null
   lines: OcrLine[] | null; rawLines: OcrLine[] | null
 }
 type Parse = (...args: unknown[]) => unknown
 
-const [oldDist, csv] = process.argv.slice(2)
-if (!oldDist || !csv) {
-  console.error("usage: parse-diff.mts <old parser dist dir> <pages.csv>")
+const [oldDist, csv, mode] = process.argv.slice(2)
+if (!oldDist || !csv || (mode !== undefined && mode !== "--labels")) {
+  console.error("usage: parse-diff.mts <old parser dist dir> <pages.csv> [--labels]")
   process.exit(1)
 }
 const load = async (dir: string): Promise<Parse> =>
@@ -48,6 +54,21 @@ const strip = (t: string) =>
 
 /** The same call the parse stage (and `ocr-census.mts`) makes. */
 function run(parse: Parse, p: Page): string[] {
+  return JSON.stringify(result(parse, p), null, 1).split("\n")
+}
+
+interface Entry { name: string; key: string; voice: number; raw: string }
+interface Parsed { instruments: Entry[]; pageType: string | null; title: string }
+
+/** Page type, the page's own label and the title, as one line. */
+function seen(parse: Parse, p: Page): string {
+  const r = result(parse, p) as Parsed
+  const own = pickPageInstrument(r.instruments as never) as Entry | undefined
+  const label = own ? `${own.name}/${own.key}/${own.voice} <${own.raw}>` : "no label"
+  return `${r.pageType ?? "no type"} | ${label} | title: ${r.title}`
+}
+
+function result(parse: Parse, p: Page): unknown {
   const lines = p.lines ?? []
   const raw = p.rawLines ?? []
   const ph = p.pageHeight ?? 0
@@ -69,7 +90,21 @@ function run(parse: Parse, p: Page): string[] {
       : undefined,
     p.detectedClef ?? undefined,
   )
-  return JSON.stringify(result, null, 1).split("\n")
+  return result
+}
+
+if (mode === "--labels") {
+  let moved = 0
+  for (const p of pages) {
+    const was = seen(oldParse, p)
+    const now = seen(newParse, p)
+    if (was === now) continue
+    moved++
+    const state = p.dupOf ? "hidden" : "shown"
+    console.log(`${p.id} set ${p.set} "${p.title ?? ""}" ${state}\n  was: ${was}\n  now: ${now}`)
+  }
+  console.log(`${pages.length} pages, ${moved} with another page type, label or title`)
+  process.exit(0)
 }
 
 let changed = 0
