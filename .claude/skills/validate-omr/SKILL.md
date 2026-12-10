@@ -137,3 +137,8 @@ Second real run (2026-12-10, 747 pages in the batch): 122 read in 29 minutes (14
   once, so a hiccup in storage changes the answer for good.
 - `.claude/skills/diagnose/music-scores.mts <batchId>` works out every candidate's score again and shows
   what the staging area offers. A difference from `music_matches` means the app judged with a page missing.
+
+Four batches on 2026-12-10 together (267 pages read): 1 placed, right (score 169). 40 suggested: 13 right,
+24 wrong, 3 the printed text cannot settle. Right ones scored 9 to 26, wrong ones 8 to 16, so no single
+level splits them. The usual wrong one is a page whose song has no set in the batch, and it often prints its
+own song name (a player's folder of single pages from many songs gave 7 of them).
