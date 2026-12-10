@@ -819,6 +819,9 @@ every page that changed, before believing the counts:
 npx tsx $X pages $R $R/old.json $R/new.json [noteSetId ...]   # OCR text only
 ```
 
+`pages` compares the `after` of two runs. For stored against re-run, make the old file from
+one run: copy `new.json` with `after` set to its `before`.
+
 It prints each page's first lines, the other side of its sheet, and for a hidden page the
 page it hides behind. For a page with no label, compare the other sides: a back is a true
 copy when its front is a copy too.
