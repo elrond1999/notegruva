@@ -27,6 +27,20 @@ const accessHref = `mailto:${contactEmail}?subject=${encodeURIComponent(
 const githubUrl = "https://github.com/hakonkrogh/notegruva"
 const licenseName = "AGPL-3.0"
 
+// The hosted service on app.notegruva.no: the price formula and what a band
+// can expect. Stated here on purpose (the cost code is public too). The signed
+// agreement says the same in full; keep the two in step. Owner, 2026-12-09.
+const hosting = {
+  marginPct: 10,
+  floorNok: 100,
+  invoiceAtNok: 500,
+  noticeMonths: 3,
+  keepMonths: 3,
+}
+const priceSentence =
+  `Ensemblet betaler sin egen driftskostnad, pluss ${hosting.marginPct} %, ` +
+  `og minst ${hosting.floorNok} kr i måneden.`
+
 // Bilingual keyword spread (NO + EN) for crawlers and LLM retrieval. Mirrors the
 // product's domain language: digitalization & synchronization of sheet music
 // into an ensemble's external archive. The archive is deliberately generic in
@@ -171,6 +185,15 @@ const faq = [
       `opplasting på e-post og fra skriveren, send en e-post til ` +
       `${contactEmail}. Bruker ensemblet ditt allerede Notegruva? Be ` +
       `dirigenten om en invitasjon.`,
+  },
+  {
+    q: "Hva koster Notegruva?",
+    a:
+      `Demoen er gratis. ${priceSentence} Kostnaden er de faktiske regningene ` +
+      `for maskiner, database og lagring, delt etter hvor mye hvert ensemble ` +
+      `bruker, og dirigenten ser den under Innstillinger. Det faktureres når ` +
+      `beløpet har nådd ${hosting.invoiceAtNok} kr. Vil dere drifte Notegruva ` +
+      `selv, er det gratis: all koden ligger åpent på GitHub.`,
   },
   {
     q: "Er Notegruva åpen kildekode?",
@@ -339,7 +362,7 @@ const jsonLd = {
         priceCurrency: "NOK",
         url: loginHref,
         description:
-          "Gratis demo med plass til tre notesett. Full tilgang etter avtale på e-post.",
+          `Gratis demo med plass til tre notesett. Full tilgang etter avtale: ${priceSentence}`,
       },
       provider: { "@id": `${siteUrl}/#organization` },
     },
@@ -801,6 +824,19 @@ const jsonLd = {
         max-width: 64ch;
       }
 
+      .terms {
+        max-width: 640px;
+        margin: 16px 0 0;
+        padding-left: 20px;
+        line-height: 1.6;
+      }
+      .terms a {
+        color: var(--accent-11);
+        font-weight: 500;
+      }
+      .terms li + li {
+        margin-top: 8px;
+      }
       .access {
         text-align: center;
       }
@@ -976,6 +1012,47 @@ const jsonLd = {
             <div class="cta-row" style="justify-content: flex-start;">
               <a class="btn btn-soft" href={githubUrl} rel="noopener">Se koden på GitHub</a>
             </div>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Pris og drift</h2>
+            <p class="section-intro">
+              Vi drifter Notegruva for ensemblet ditt på app.notegruva.no. {priceSentence}
+            </p>
+            <ul class="terms">
+              <li>
+                Kostnaden er de faktiske regningene for maskiner, database, lagring og
+                e-post. Det som brukes, deles etter bruk. Det som står der uansett,
+                deles likt mellom ensemblene.
+              </li>
+              <li>
+                Dirigenten ser hva ensemblet har kostet hver måned under
+                <em>Innstillinger</em>.
+              </li>
+              <li>
+                Det faktureres for hele måneder, når beløpet har nådd
+                {hosting.invoiceAtNok} kr. Et lite ensemble får faktura noen ganger i året.
+              </li>
+              <li>
+                Notegruva drives av én person. Feil rettes så fort det lar seg gjøre,
+                men det er ingen garanti for oppetid eller svartid.
+              </li>
+              <li>
+                Påslaget og minsteprisen endres ikke uten {hosting.noticeMonths} måneders varsel.
+              </li>
+              <li>
+                Slutter ensemblet, slettes notene og alle data hos oss etter
+                {hosting.keepMonths} måneder. Til da betaler ensemblet bare for lagringen.
+                Notesettene som er sendt til notearkivet deres, ligger der fortsatt.
+              </li>
+              <li>
+                Dere kan også drifte Notegruva selv, gratis. All koden ligger åpent på
+                <a href={githubUrl} rel="noopener">GitHub</a>, og da betaler dere bare
+                deres egne regninger for maskiner og lagring.
+              </li>
+            </ul>
           </div>
         </section>
 

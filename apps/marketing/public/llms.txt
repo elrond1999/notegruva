@@ -59,6 +59,18 @@ for three note sets (browser upload). For full access, including upload by email
 and from a network scanner (SFTP), email hei@notegruva.no. Members of an
 ensemble that already uses Notegruva ask their director for an invite.
 
+## Price and hosting
+
+The hosted service on app.notegruva.no costs what the ensemble costs to run
+(the real bills for machines, database, storage and email, split by use) plus
+10 %, at least 100 NOK a month. Invoiced for whole months once the amount
+reaches 500 NOK. The director sees the monthly cost in the app. Run by one
+person: best effort, no uptime guarantee. 3 months notice before the margin or
+the minimum price changes. When an ensemble stops, its data is deleted after
+3 months; until then it pays for storage only. Self-hosting is free: the whole product is open
+source (AGPL-3.0), and a self-hosted ensemble pays only its own machine and
+storage bills.
+
 ## Norsk sammendrag
 
 Notegruva digitaliserer papirnoter og laster dem opp i ensemblets notearkiv. Du
