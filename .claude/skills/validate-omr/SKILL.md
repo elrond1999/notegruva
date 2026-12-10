@@ -84,3 +84,19 @@ background.
 
 The driver reuses `FakeApp` from `apps/omr/test_service.py`, so a change to
 the contract is made there once.
+
+## The deployed service (first deploy 2026-12-10)
+
+Read-only checks that it is healthy. A good start logs `ready` (about 1 s) and, with
+nothing queued, `stopped` with `reason: idle` after two minutes. A `claim-failed` line
+means the web app refused or could not be reached (`OMR_SECRET` differs: compare the
+digests in `fly secrets list` of both apps).
+
+```bash
+fly logs -a notegruva-omr --no-tail | grep '"event"'
+.claude/skills/diagnose/prod-sql.sh "select recorded_at, duration_ms, detail from stage_timings where stage = 'machine.life' and detail::text like '%omr%' order by recorded_at desc limit 5"
+```
+
+`pnpm ops music-pass --execute` from a laptop: `pnpm env:pull` does not pull `OMR_SECRET`
+or `OMR_MACHINES_TOKEN`. Without the first it queues nothing, without the second it
+starts no machine (`fly machine start <id> -a notegruva-omr` does).

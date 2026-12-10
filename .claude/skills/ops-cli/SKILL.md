@@ -21,6 +21,9 @@ pnpm ops <command> [flags]        # a dry run, if the command writes
 pnpm ops <command> [flags] --execute
 ```
 
+`ERR_MODULE_NOT_FOUND` for `@notegruva/core/dist/...` means the packages are not built since
+the last pull: `pnpm --filter './packages/*' -r build`.
+
 The first line names what the command talks to (`database <host>/<name>,
 s3://<bucket>/<prefix>`) and its mode (`read-only`, `dry run`,
 `EXECUTE: writes`). Read it before `--execute`.

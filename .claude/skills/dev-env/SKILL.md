@@ -618,6 +618,20 @@ It then shows as `Staged` in `fly secrets list` and applies on the next `fly dep
 with no pointless restart of an image that ignores it. Never add a production secret to
 `apps/web/.env.local` — see the `SENTRY_DSN` reasoning in the backend skill.
 
+To give two apps the same secret without printing it or putting it in a command's arguments,
+pipe it, stage it on both, and compare the digests in `fly secrets list` (2026-12-10, `OMR_SECRET`):
+
+```sh
+S="$(openssl rand -hex 32)"
+printf 'NAME=%s\n' "$S" | fly secrets import --stage -a notegruva-omr
+printf 'NAME=%s\n' "$S" | fly secrets import --stage -a notegruva
+```
+
+`fly secrets deploy -a notegruva` then applies it in under a minute when the workers are idle
+(it kept the 11 machines). Wait for a running Fly Deploy to end first, and gather all secrets
+before it, so the machines roll once. Creating a Fly token and piping it into
+`gh secret set` was refused by the auto-mode check that day: ask the owner for that step.
+
 `fly auth whoami` first: an agent shell often has no token even when the user's terminal
 does, and you cannot log in for them.
 
