@@ -5,7 +5,7 @@ description: Knowledge about optical music recognition (OMR), reading the notes 
 
 # OMR: from a scanned page to MusicXML
 
-Checked 2026-12-09 by web research, plus one spike with homr on one of our sets, and a study on 2026-12-10 (homr on 903 pages of six batches, music as a grouping signal). Nothing is built into the pipeline. Audiveris has not been run on our pages.
+Checked 2026-12-09 by web research, plus one spike with homr on one of our sets, and a study on 2026-12-10 (homr on 903 pages of six batches, music as a grouping signal). One thing is built on it: matching untitled pages by their music, behind the `music` org flag (see *What is built* below). Audiveris has not been run on our pages.
 
 ## Where the decision stands
 
@@ -27,6 +27,24 @@ Checked 2026-12-09 by web research, plus one spike with homr on one of our sets,
 
 The homr FAQ lists the training data licences behind its weights. One open point it names itself: the ImageNet backbones the weights start from.
 
+## What is built (2026-12-10)
+
+Matching by music: the spec is `docs/spec/batch-ingestion.md` (*Matching by music*) and `docs/spec/architecture.md` (*OMR service (Fly app)*). Where the code is:
+
+- `apps/omr/` (Python): `service.py` claims a page from the web app, reads it with homr and posts its **bar facts**; `bar_facts.py` reduces homr's MusicXML to them. Tests need Python only (`cd apps/omr && python3 -m unittest test_bar_facts test_service`). The README has the Fly setup and the credit for homr and its weights.
+- `packages/core/src/music/`: the bar score (a port of the study's `llr_sw`, same scores as the Python), the plan (which pages to read) and the verdict (place, suggest, nothing). Pure.
+- `apps/web/src/lib/music-pass.ts`, `omr-jobs.ts`, `omr-machine.ts`, `/api/omr/*`: the queue, the routes the service calls, and the pass after grouping.
+- `pnpm ops music-pass --batch <id>` tries it on a grouped batch, `pnpm ops music-report --days N` says how it went.
+
+What the service build found out about homr 0.7.1 (read from its source, since its docs do not say):
+
+- **Calling it from Python**: `homr.main.process_image(image_path, ProcessingConfig(...), XmlGeneratorArguments(False, None, None))` returns the path of the `.musicxml` it wrote next to the image, and also writes `<image>_teaser.png` there. `ProcessingConfig` takes nine fields, all required (see `HomrReader` in `service.py`); `title_detection=False` is the `--no-title` of the CLI.
+- **Weights**: `homr.main.download_weights(False, False, False)` fetches the CPU models into the package's own folder (about 180 MB), and does nothing when they are there. The Dockerfile runs it at build time, so the machine downloads nothing.
+- **A page with no music fails with a plain `Exception`**, with one of two fixed texts: "No staffs found" or "No noteheads or clefs found" (a blank page gives the second, after about 6 s). The service names them `NoStaffs` and `NoNotes`.
+- **Its output cannot be silenced from Python alone**: it prints through `eprint` to stderr, and ONNX Runtime writes to the file descriptors. `quiet_output()` in `service.py` points descriptors 1 and 2 at `/dev/null` and keeps a private copy of stderr for the service's own log lines.
+- **Threads**: the same wrap of `onnxruntime.InferenceSession.__init__` as the study's `sitecustomize.py`, done in-process (`cap_onnx_threads`).
+- Not proven before the first deploy: the real reader on a page with music inside the service (the tests use a stand-in reader, and the real one was only run on a blank page). No tool that draws an invented tune as a page is installed here.
+
 ## Measured on our own pages (homr 0.7.1, 2026-12-09)
 
 One set (27 parts, one page each, 70 bars). The numbers, what it could be used for (score and voices above all) and what must happen before building are in `docs/ideas/musicxml-omr.md`. The owner parked it on 2026-12-09.
@@ -45,7 +63,7 @@ Second study, 2026-12-10 (840 pages read, six printer batches): can the music sa
 - Rhythm alone cannot tell a duplicate from a parallel part or the same part in another clef. That needs pitch.
 - Staff width as a share of the page (from `--write-staff-positions`, or from our own detector in `spike-director-score/detect.mts` at 0.14 s a page) is the cheapest same-printing signal: see the idea doc.
 - **The bar for a match depends on how many pages are compared.** Every extra reference page is one more chance of a false high score: with our own staff width as the first check and a bar of 15, three reference pages a set gave 0 wrong matches and every reference page gave 10. Tune the bar and the number of reference pages together. Our own staff width is also a little noisier than homr's (median 0.4% apart), so a bar found with one does not carry over to the other.
-- Two changes came out of it, both approved on 2026-12-10. Running titles are built (`docs/changes/archive/2026-12-10-running-titles/`; the rule is in the spec, *`groupPages`* → *Running titles*: only a line that prints a page number counts). `docs/changes/music-suggestions/` is the other (music only for weak pages, behind a `music` flag, homr in a Fly app of its own).
+- Two changes came out of it, both approved on 2026-12-10. Running titles are built (`docs/changes/archive/2026-12-10-running-titles/`; the rule is in the spec, *`groupPages`* → *Running titles*: only a line that prints a page number counts). Matching by music is the other (`docs/changes/archive/2026-12-10-music-suggestions/`; music only for weak pages, behind a `music` flag, homr in a Fly app of its own; see *What is built*).
 
 Traps:
 

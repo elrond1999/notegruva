@@ -26,7 +26,7 @@ The web app:
 The service:
 
 - [x] `apps/omr`: claim, download, read with homr, post bar facts; temp folder deleted per page; logs ids, timings and the kind of a failure only; two ONNX threads a session; stops after two idle minutes; `Dockerfile`, `fly.toml`, `README.md` with the credit for homr and its weights (proof: `apps/omr/test_service.py` with a stand-in reader and a stand-in app; the image builds, and in it, with no network, the real reader loads its models and answers `NoNotes` for a blank page. Not proven here: the real reader on a page with music, inside the service. That is the first thing to look at after a deploy)
-- [ ] Review notes kept for the decisions in the proposal
+- [x] Review notes kept for the decisions in the proposal and the ones made while building (16, kept for the branch; posted when the PR is opened)
 
 Waiting for the owner's yes, each one asked by itself: create the Fly app
 `notegruva-omr`, set the secrets, deploy, enable the `music` flag, run
@@ -34,6 +34,6 @@ Waiting for the owner's yes, each one asked by itself: create the Fly app
 
 Always last:
 
-- [ ] Tests, typecheck and lint pass
-- [ ] `delta.md` is applied to `docs/use-cases.md` and `docs/spec/`
-- [ ] Folder moved to `docs/changes/archive/<YYYY-MM-DD>-<name>/`, status `done`
+- [x] Tests, typecheck and lint pass (`turbo run typecheck`; the fast tests of every package from `@notegruva/image` up, 1,397 in the web app; 24 Python tests in `apps/omr`. The repo has no lint config: the type check is the static check)
+- [x] `delta.md` is applied to `docs/use-cases.md` and `docs/spec/` (the delta was first brought in line with what was built)
+- [x] Folder moved to `docs/changes/archive/<YYYY-MM-DD>-<name>/`, status `done`

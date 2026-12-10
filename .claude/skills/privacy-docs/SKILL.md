@@ -30,7 +30,7 @@ or a decision changes.
 | Vendor | Receives | Location |
 |--------|----------|----------|
 | WorkOS | names, emails, memberships, Styreportalen password (Vault) | US |
-| Fly.io | runs web, workers, SFTP gateway; Fly's logs hold the SFTP clients' IP addresses (the gateway logs them for the login lockout) | `arn` (Stockholm), see `fly.toml` |
+| Fly.io | runs web, workers, SFTP gateway and the OMR service (page images and bar facts only, no personal data); Fly's logs hold the SFTP clients' IP addresses (the gateway logs them for the login lockout) | `arn` (Stockholm), see `fly.toml` |
 | PlanetScale | the whole database (shared cluster `shared`, database `notegruva`; billed through Cloudflare, which does not see the data). Neon until 2026-11-16 | `eu-central-1` (Frankfurt), from the host in `DATABASE_URL` |
 | AWS S3 | all scans and page images | `eu-west-1`, see `fly.toml` |
 | Cloudflare | inbound mail (Email Worker), outbound mail (`lib/mail.ts`), marketing site | global |

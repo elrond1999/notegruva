@@ -1,6 +1,6 @@
 # Matching pages by their music, behind a flag
 
-Status: building <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-10
 
 ## Why

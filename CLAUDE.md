@@ -20,6 +20,7 @@ pnpm monorepo:
 - `apps/web` — the Next.js app on `app.notegruva.no` (auth'd, dynamic; also owns the external-archive sync under `src/lib/external/`).
 - `apps/email-worker` — the Cloudflare Email Worker for the email ingestion channel. Parses inbound mail and POSTs it to the web app's `/api/ingest/email`; holds no policy of its own.
 - `apps/sftp-gateway`: the SFTP server printers upload scans to (own Fly app, `notegruva-sftp`). Checks logins and posts each file to the web app's `/api/ingest/sftp/*`; holds no policy of its own.
+- `apps/omr`: the Python service that reads the music on a page with homr (own Fly app, `notegruva-omr`). Asks the web app's `/api/omr/*` for a page and posts back its bar facts; holds no policy of its own. Its tests need Python only: `cd apps/omr && python3 -m unittest test_bar_facts test_service`.
 - `apps/marketing` — the static Astro landing page on the apex `notegruva.no`, served from Cloudflare Pages. It is the product's public SEO / LLM-discoverability surface and is where the value proposition is stated publicly; validate changes with the `validate-marketing` skill.
 
 Dependency direction is acyclic: `image` is the leaf; `ocr` and `vlm` depend only on `image`; `core` depends on all of them; `apps/web` and `cli` import only from `@notegruva/core` / `@notegruva/parser` (plus the standalone leaves `@notegruva/telemetry` and `@notegruva/log`).

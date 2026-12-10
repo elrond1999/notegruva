@@ -40,6 +40,16 @@ Reading the notes on a page costs machine time and is new, so it runs only for a
 
 There is no setting for directors yet. The flag alone enables it while it is tried in one org. Before a paying org gets it, it needs a setting that shows what it costs.
 
+### Changed: a sentence in *Deleting an organization*
+
+Was:
+
+> rows through the org's note sets and pages (`files`, `stage_runs`, `stage_timings`) and through its batches (`ingest_batch_documents`).
+
+Becomes:
+
+> rows through the org's note sets and pages (`files`, `stage_runs`, `stage_timings`, `omr_jobs`) and through its batches (`ingest_batch_documents`).
+
 ## docs/spec/architecture.md
 
 ### Added: the section *OMR service (Fly app)*, in *Runtime environments*, after *SFTP gateway (Fly app)*
@@ -53,6 +63,11 @@ homr's own output (MusicXML, its log, a teaser image) holds the notes of the pag
 It has no always-on machine and nothing connects to it (no Fly service). The web app starts one machine (`performance-2x`, 4 GB) through the Machines API when it queues reading work (`lib/omr-machine.ts`, with `OMR_MACHINES_TOKEN`, a deploy token of the OMR app: the web app's own token does not reach another app). The service stops itself after two minutes with nothing to claim, like a worker, and after four hours whatever happens. It has no database, so when it stops it tells the web app how long it lived (`POST /api/omr/stopped`), and the web app writes its `machine.life` row. homr's ONNX sessions are held to two threads each: with its defaults every session uses every core.
 
 The periodic sweep (`/api/ingest/sftp/sweep`) is the safety net (`sweepMusicPass`): it starts the machine again while pages wait, makes the verdicts for a batch whose last answer was lost, and gives up a page that has waited two hours, so nothing waits for ever when the machine cannot start.
+
+### Added: two rows in the table of *What lives where*, after "Pipeline stage definitions"
+
+| Comparing pages by their music (bar facts, the bar score, the plan and the verdict) | `packages/core/src/music/` | Pure functions over bar facts; the web app does the I/O (`lib/music-pass.ts`) |
+| Reading the music on a page (homr) | `apps/omr/` | Python, its own Fly app; holds no policy |
 
 ## docs/spec/processing-pipeline.md
 
@@ -91,7 +106,9 @@ Simulated on the study's six batches with running titles in place (levels picked
 
 | `bars` | The bar facts the OMR service read from the page (see *Batch ingestion* → *Matching by music*). A reduced copy of the notes: never printed by tooling | JSON |
 
-### Added: two tables in *Schema*
+### Added: two tables in *Schema*, after the paragraph on batch ingestion
+
+Matching by music adds two tables (*Batch ingestion* → *Matching by music*):
 
 - **`omr_jobs`** (`file_id` primary key with `ON DELETE CASCADE`, `batch_id`, `status` `pending` / `claimed` / `done` / `failed`, `claimed_at`, `attempts`, `error`, `scored_at`, `created_at`): the pages waiting to be read, and the ones that were. A claim older than 5 minutes is given out again, three times at most (`attempts`). `error` is the kind of a failure. `scored_at` says the page's batch has had its verdicts, so the sweep does not make them again.
 - **`music_matches`** (`file_id` primary key and `note_set_id`, both with `ON DELETE CASCADE`, `org_id`, `score`, `next_note_set_id` with `ON DELETE SET NULL`, `next_score`, `placed_at`, `created_at`; one row per page): the set a page's music matched, the next best one, and when the match placed the page (null for a suggestion).

@@ -197,9 +197,10 @@ Auth is enforced everywhere including local dev — there is no escape hatch —
 |---|---|---|
 | `ci.yml` | PRs that touch `apps/**` or `packages/**` (not marketing, email-worker or `*.md`) or root build config | one job on `ubuntu-24.04`: the fast tests (every test file without `.pixel.` in its name) with `turbo run test --affected` (changed packages plus their dependents; every package when `ci.yml` itself changes), then the web type check. No OCR tools: it fails when a fast test uses one |
 | `ci-pixel.yml` | PRs that touch a path in its `paths` list (image and OCR code, the web page flow, the lockfile, any `*.pixel.*` file); by hand with `gh workflow run ci-pixel.yml --ref <branch>`; a push to `main` that changes the lockfile only saves the caches | 2 jobs on `ubuntu-24.04` (pinned, see below): installs the prod OCR native deps (tesseract 5.5.x from the PPA, poppler) and runs `turbo run test:pixel` (the `*.pixel.test.ts` files in core, ocr and web) |
-| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, `flyctl deploy --remote-only` (the app), guard again |
+| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway, omr); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, `flyctl deploy --remote-only` (the app), guard again |
 | `pages-deploy.yml` | push to `main`, path `apps/marketing/**` | `pnpm deploy:www` |
 | `worker-deploy.yml` | push to `main`, path `apps/email-worker/**`; PRs check-only | `pnpm deploy:email`; on PRs typecheck + `wrangler deploy --dry-run` |
+| `ci-omr.yml` | PRs that touch `apps/omr/**` | the OMR service's Python tests (`python3 -m unittest test_bar_facts test_service`); they need no homr. Nothing deploys the service: `pnpm deploy:omr` by hand |
 
 **`ci.yml` never runs `next build`, so a green PR can still break the deploy.**
 Only `fly-deploy.yml` builds (the `Dockerfile`'s `RUN pnpm build`), after the
@@ -311,7 +312,7 @@ credentials pulled from Fly log in locally.
 
 ## There is no staging environment (as of 2026-10-16)
 
-Fly has exactly one app, `notegruva` (plus `notegruva-sftp` once created), and every
+Fly has exactly one app, `notegruva` (plus `notegruva-sftp` and `notegruva-omr` once created), and every
 secret on it is production. Nothing in the repo, the docs, or the Neon host names
 describes a staging stack, and there is no WorkOS staging key stored anywhere an
 agent can reach. "Pull the staging vars" therefore cannot be answered by

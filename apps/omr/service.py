@@ -166,15 +166,11 @@ def machine_info(env=None):
     return info
 
 
-def read_page(app, reader, job, workdir=None):
-    """Bar facts of one claimed page. Nothing of the page is left on disk."""
-    folder = tempfile.mkdtemp(prefix="omr-", dir=workdir)
-    try:
-        image = os.path.join(folder, "page.png")
-        app.download(job["image"], image)
-        return bar_facts(reader(image))
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+def read_page(app, reader, job, folder):
+    """Bar facts of one claimed page, read in `folder`. The caller deletes the folder."""
+    image = os.path.join(folder, "page.png")
+    app.download(job["image"], image)
+    return bar_facts(reader(image))
 
 
 def _post_result(app, body, sleep, tries=3):
@@ -203,20 +199,29 @@ def handle(app, reader, job, *, machine, clock=time.monotonic, sleep=time.sleep,
     def too_long(_signum, _frame):
         raise PageTimeout()
 
+    # Everything homr writes about the page (MusicXML, a teaser image) lands
+    # in this folder, which is deleted whatever happens.
+    folder = tempfile.mkdtemp(prefix="omr-", dir=workdir)
     previous = signal.signal(signal.SIGALRM, too_long) if page_seconds else None
     try:
-        if page_seconds:
-            signal.alarm(page_seconds)
-        body["bars"] = read_page(app, reader, job, workdir)
+        try:
+            if page_seconds:
+                signal.alarm(page_seconds)
+            body["bars"] = read_page(app, reader, job, folder)
+        finally:
+            # The alarm is off before the folder is deleted, so a late
+            # timeout cannot cut the deleting short.
+            if page_seconds:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
     except Stop:
         raise
     except Exception as error:
         failure = failure_name(error)
+        body.pop("bars", None)
         body["error"] = failure
     finally:
-        if page_seconds:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
+        shutil.rmtree(folder, ignore_errors=True)
     ms = round((clock() - started) * 1000)
     body["durationMs"] = ms
     body["machine"] = machine
@@ -353,6 +358,9 @@ def main(env=None):
     quiet_output()
 
     def stop(_signum, _frame):
+        # Once is enough: a second signal must not cut the clean-up short.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         raise Stop()
 
     signal.signal(signal.SIGTERM, stop)
