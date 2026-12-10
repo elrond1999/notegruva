@@ -8,6 +8,7 @@
  *   rehearse-reanalyze.mts load <dir>                    into the local DATABASE_URL
  *   rehearse-reanalyze.mts run <out.json> [--root <checkout>] [noteSetId ...]
  *   rehearse-reanalyze.mts diff <out.json> [<other.json>]
+ *   rehearse-reanalyze.mts pages <dir> <old.json> <new.json> [noteSetId ...]
  *
  * The files hold OCR text and ids: keep them in the scratchpad.
  */
@@ -186,9 +187,51 @@ function diff(file: string, other?: string) {
   console.log(`total: ${[...total].map(([k, n]) => `${k} ${n}`).join(", ") || "no page changes"}`)
 }
 
+/** Every page that differs between two runs, with its first OCR lines, and for a
+ *  newly hidden page the page it hides behind. Each also shows the other side of
+ *  its sheet, since a back often prints no part. */
+function pages(dir: string, oldFile: string, newFile: string, setIds: string[]) {
+  const after = (path: string) => (JSON.parse(readFileSync(path, "utf8")) as Result).after.files
+  const table = (name: string) =>
+    readFileSync(join(dir, `${name}.jsonl`), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Row)
+  const now = new Map(after(newFile).map((f) => [f.id, f]))
+  const stored = new Map(table("files").map((f) => [f.id, f]))
+  const text = new Map<Json, string>()
+  for (const run of table("stage_runs")) {
+    const result = run.result as { lines?: Array<{ text: string }>; rawLines?: Array<{ text: string }> } | null
+    if (run.stage !== "extract" || !result) continue
+    text.set(run.file_id, (result.rawLines ?? result.lines ?? []).slice(0, 7).map((l) => l.text).join(" | ").slice(0, 140))
+  }
+  const sheetKey = (f: Row, n: number) => `${String(f.source_id)}|${n}`
+  const bySheet = new Map([...stored.values()].filter((f) => f.source_id).map((f) => [sheetKey(f, Number(f.source_page_number)), f.id]))
+  const voice = (f: Row) => {
+    const a = f.assigned_instrument as { name?: string; key?: string; voice?: number } | null
+    return a ? `${a.name} ${a.key ?? ""} ${a.voice}`.replace("  ", " ") : "no voice"
+  }
+  const shown = (f: Row) => f.duplicate_of_id === null && f.ignored === false
+  const show = (id: Json): string => {
+    const f = stored.get(id)
+    const n = Number(f?.source_page_number ?? 0)
+    const other = f && n > 0 ? bySheet.get(sheetKey(f, n % 2 === 1 ? n + 1 : n - 1)) : undefined
+    const line = (i: Json) => text.get(i) ?? "(no text)"
+    return `${String(f?.created_at).slice(0, 10)} p${n}: ${line(id)}${other === undefined ? "" : `\n      other side: ${line(other)}`}`
+  }
+  for (const page of after(oldFile)) {
+    const next = now.get(page.id)
+    if (!next || (setIds.length > 0 && !setIds.includes(String(page.note_set_id)))) continue
+    const [was, is] = [shown(page), shown(next)]
+    if (!was && !is) continue
+    if (was === is && voice(page) === voice(next) && page.page_category === next.page_category) continue
+    const what = was === is ? "CHANGED" : is ? "SHOWN" : "HIDDEN"
+    console.log(`${what} ${String(page.note_set_id)}  ${voice(page)} -> ${voice(next)}\n   ${show(page.id)}`)
+    if (!is && next.duplicate_of_id !== null) console.log(`   behind (${voice(now.get(next.duplicate_of_id) ?? next)}) ${show(next.duplicate_of_id)}`)
+  }
+}
+
 const [mode, target, ...rest] = process.argv.slice(2)
 if (mode === "export" && target && rest[0]) exportOrg(target, rest[0])
 else if (mode === "load" && target) await load(target)
 else if (mode === "run" && target) await run(target, rest)
 else if (mode === "diff" && target) diff(target, rest[0])
-else die("usage: rehearse-reanalyze.mts export <dir> <noteSetId> | load <dir> | run <out.json> [--root <checkout>] [id ...] | diff <out.json> [<other.json>]")
+else if (mode === "pages" && target && rest[0] && rest[1]) pages(target, rest[0], rest[1], rest.slice(2))
+else die("usage: rehearse-reanalyze.mts export <dir> <noteSetId> | load <dir> | run <out.json> [--root <checkout>] [id ...] | diff <out.json> [<other.json>] | pages <dir> <old.json> <new.json> [id ...]")

@@ -807,7 +807,17 @@ npx tsx $X diff $R/new.json           # stored against re-run
 `pnpm install` and a build of `packages/*` come first. For old code against new code, load
 a second fresh database, `run` with `--root <checkout of the old commit>` (and that
 checkout's tsconfig), then `diff old.json new.json`: the stored rows also hold the effect
-of older fixes, so stored against new alone blames today's change for too much.
+of older fixes, so stored against new alone blames today's change for too much. The two
+runs can go side by side (107 sets took about 5 minutes). `diff` only counts. Then read
+every page that changed, before believing the counts:
+
+```bash
+npx tsx $X pages $R $R/old.json $R/new.json [noteSetId ...]   # OCR text only
+```
+
+It prints each page's first lines, the other side of its sheet, and for a hidden page the
+page it hides behind. For a page with no label, compare the other sides: a back is a true
+copy when its front is a copy too.
 
 It cannot show a page that needs extract again (no blobs are copied), or what the LLM
 would pick (no keys: it refuses to run when they are set). Found with it on 2026-12-10:
