@@ -116,6 +116,14 @@ Extra flags for `pnpm story` go straight after it: `pnpm story --no-open`. With 
 `--` in between (`pnpm story -- --no-open`) pnpm passes the `--` on and Storybook
 fails with `too many arguments for 'dev'`.
 
+**Shots are Retina by default (2 pixels per CSS pixel).** For rings, thin borders and
+small round shapes, also shoot with `--scale 1`: the owner uses an ordinary screen
+too, and a ring with a gap around a small chip looked fine at 2 but jagged at 1
+(2026-12-11). Draw such a ring with `outline` and `outline-offset: 3px`, not with two
+stacked shadows: the outer shadow shows through as a faint line on the chip's edge
+(`.filter-chip` in `globals.css`). To compare the pixels, put the shots in an HTML
+file with `image-rendering: pixelated`, enlarged, and shoot it with `shot-html.mjs`.
+
 `--serve` refuses to start when something already answers on the port (kill it, or
 drop `--serve` and attach). A running Storybook picks up a **new** `*.stories.tsx`
 file by itself, about 2 seconds after it is written (seen 2026-11-11), and edits

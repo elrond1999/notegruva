@@ -15,6 +15,11 @@ change is merged? Yes: make a folder. No (a bug fix toward what the documents
 say, a refactor, tooling, styling): skip the flow and say in one line that you
 did.
 
+Styling is not always free: `use-cases.md` describes how some parts look. Before
+you restyle something, grep both documents for it. On 2026-12-11 a new ring on the
+home page's filter chips was built and committed before the check at PR time found
+the sentence that described the old one.
+
 When a bug report turns out to need a new rule, that is a change. Stop and
 propose it.
 
