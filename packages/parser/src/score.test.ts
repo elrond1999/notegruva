@@ -136,6 +136,7 @@ describe("readScoreLayout", () => {
       staffLabels: true,
       scoreHeading: true,
       partStaves: false,
+      seriesSheet: false,
     })
   })
 
@@ -149,6 +150,7 @@ describe("readScoreLayout", () => {
       staffLabels: false,
       scoreHeading: false,
       partStaves: false,
+      seriesSheet: false,
     })
   })
 
@@ -270,5 +272,70 @@ describe("flex scores", () => {
     const lines: Line[] = [["Instrumentation", 250, 660, 43], ...page(["Part 1", "Part 2", "Part 3", "Part 4"])]
     const names: Line[] = ["Flute", "Oboe", "Bb Clarinet 1", "Trombone 1"].map((n, i) => [n, 420 + i * 170, 1200, 50])
     expect(parseLines([...lines, ...names]).pageType).toBe("overview")
+  })
+})
+
+describe("the info sheet of a flex series", () => {
+  const column = (texts: string[], x: number, h = 40): Line[] => texts.map((t, i) => [t, 900 + i * 90, x, h])
+  const chart = [
+    ...column(["Part 1", "Part 2", "Part 3", "Part 4", "Part 5", "Part 6", "Part 7"], 300),
+    ...column(["1. Flute", "2. Clarinet", "3. Alto Saxophone", "F Horn", "Trombone", "Euphonium", "Tuba"], 900),
+  ]
+  const flex7: Line[] = [
+    ["FLEX-7", 200, 1200, 95],
+    ["With these pieces 7 players can cover the parts 1-7.", 400, 1200, 45],
+    ["Flex 7 - Septet Series (7 Flexible parts + Perc.)", 600, 1200, 45],
+    ["Wind Band instrumentation", 750, 900, 45],
+    ...chart,
+  ]
+  const titled = (lines: Line[]) =>
+    parse(
+      lines.map((l) => l[0]).join("\n"),
+      lines.map((l) => l[3]),
+      lines.map((l) => l[1] / 4300),
+    )
+
+  it("is an overview that names no instruments and no song", () => {
+    expect(layoutOf(flex7).seriesSheet).toBe(true)
+    const result = titled(flex7)
+    expect(result.pageType).toBe("overview")
+    expect(result.instruments).toEqual([])
+    expect(result.title).toBe("")
+  })
+
+  it("is told by its text, whatever its layout looks like", () => {
+    // Two of the four sheets in production had a layout flag of a score.
+    const spread = flex7.map((l): Line => [l[0], l[1] * 2, l[2], l[3]])
+    expect(layoutOf(spread, 8600).partStaves).toBe(true)
+    expect(parseLines(spread, 8600).pageType).toBe("overview")
+  })
+
+  it("drops a paragraph about the series that OCR read as the title", () => {
+    const flex4: Line[] = [
+      ["Our new issues in the Flex 4 Serie are easy to play for small groups.", 300, 1200, 200],
+      ["Instrumentation", 750, 900, 45],
+      ...chart.filter((l) => !/[567]$/.test(l[0])),
+    ]
+    expect(layoutOf(flex4).seriesSheet).toBe(true)
+    expect(titled(flex4).title).toBe("")
+  })
+
+  it("keeps a song's title printed on the sheet", () => {
+    expect(titled([["Evening Song", 100, 1200, 180], ...flex7]).title).toBe("Evening Song")
+  })
+
+  it("is not a list grouped by part that counts copies", () => {
+    const list: Line[] = [
+      ["FLEX-BAND SERIES", 200, 1200, 60],
+      ["INSTRUMENTATION", 400, 1200, 60],
+      ...column(["Part 1", "Part 2", "Part 3", "Part 4"], 300),
+      ...column(["8 - Flute", "2 - Oboe", "4 - Bb Clarinet", "2 - F Horn"], 900),
+    ]
+    expect(layoutOf(list).seriesSheet).toBe(false)
+    expect(parseLines(list).instruments.length).toBeGreaterThan(3)
+  })
+
+  it("is not a flex score, which has no instrumentation heading", () => {
+    expect(layoutOf(flex7.filter((l) => !/instrumentation/i.test(l[0]))).seriesSheet).toBe(false)
   })
 })

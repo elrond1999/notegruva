@@ -1,6 +1,6 @@
 # The info sheet of a flex series is no parts list and no song
 
-Status: proposed
+Status: done
 Date: 2026-12-11
 
 ## Why
@@ -52,8 +52,13 @@ the real code on the same pages before anything is merged.
 
 ## Decisions
 
-None yet.
+- 2026-12-11: approved by the owner. The sheet stays visible as an overview page, so the
+  director can still read it.
+- 2026-12-11, during the build: one sheet's largest "line" is a whole paragraph about the
+  series. Such a title is dropped too, or it could name a song.
 
-## Open questions
+## Result
 
-- Should the sheet stay visible as an overview page (proposed), or be set aside as ignored?
+Replayed with the finished code on 2026-12-11. Parser: 4 of 7,263 stored pages change, the
+four sheets. Grouping: 2 of 37 stored batches change. Both *Fra Jul i Blåfjell* sheets join
+their song, and the *Pie Jesu* sheet leaves the unsorted pages for *Quinque*, as expected.
