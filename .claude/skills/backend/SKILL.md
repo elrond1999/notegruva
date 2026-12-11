@@ -187,6 +187,14 @@ in prod and the test harness applies every `drizzle/*.sql` file by glob. For a
 small additive change, writing the next numbered file by hand avoids the
 catch-up problem below entirely.
 
+**A backfill for a new column** goes in `instrumentation.ts` only, inside the
+`IF NOT EXISTS (... column ...)` block that adds the column, so it runs once
+(`typed_fields`, 2026-12-11). The `drizzle/*.sql` file just adds the column: some
+old columns (`note_sets.composer`) are in no drizzle file, so a backfill there
+that reads one fails the whole test setup with "column does not exist". To test
+the backfill: seed rows, drop the column, call `syncSchema(db)`
+(`typed-metadata.db.test.ts`).
+
 Some tables exist only in `syncSchema()`, never in a `drizzle/*.sql` file
 (`external_sessions`, `stage_timings`; `grep -l <table> apps/web/drizzle/*.sql`
 to check). A column on one of those goes in `instrumentation.ts` only: a

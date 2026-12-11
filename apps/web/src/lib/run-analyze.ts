@@ -1,9 +1,10 @@
 import { db } from "@/db/index"
+import { saveAnalyzedMetadata } from "@/lib/typed-metadata"
 import { files, stageRuns, noteSets } from "@/db/schema"
 import { and, eq, isNull, inArray, asc, or, sql } from "drizzle-orm"
 import { executeAnalyzeStage } from "@notegruva/core/pipeline/stages/analyze-stage"
 import { executeExtractStage } from "@notegruva/core/pipeline/stages/extract-stage"
-import { sameTitle, type AnalyzeFileInput, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
+import type { AnalyzeFileInput, AnalyzeStageOutput } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import type { ImageType } from "@notegruva/core"
 import {
@@ -669,22 +670,6 @@ async function augmentExpectedWithScans(noteSetId: string, orgId: string): Promi
   }
 }
 
-interface StoredTitles {
-  title: string | null
-  ingestTitle: string | null
-}
-
-/**
- * Last-resort title when analysis found none on any page: the title batch
- * grouping read off the pages or the email subject (`ingest_title`), which
- * is stored normalized, so it is sentence-cased here. Only for a set that
- * has no title yet, so a title someone typed is never replaced.
- */
-function ingestTitleFallback(stored: StoredTitles | undefined): string {
-  if (!stored?.ingestTitle || stored.title?.trim()) return ""
-  return stored.ingestTitle.charAt(0).toUpperCase() + stored.ingestTitle.slice(1)
-}
-
 export async function runAnalyze(
   noteSetId: string,
   signal: AbortSignal,
@@ -922,44 +907,8 @@ async function runAnalyzeScoped(
       () => augmentExpectedWithScans(noteSetId, orgId),
     )
 
-    // Update note set metadata from analyze result
-    const metadataUpdate: Record<string, unknown> = {
-      updatedAt: new Date(),
-    }
-    const stored = await db.query.noteSets.findFirst({
-      where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
-      columns: { title: true, ingestTitle: true },
-    })
-    const title = output.title || ingestTitleFallback(stored)
-    if (title) {
-      metadataUpdate.title = title
-      // A title that names another piece than before is new evidence for the
-      // duplicate check (lib/note-set-duplicates.ts), which otherwise runs
-      // once: a set checked under a wrong first title, or before its siblings
-      // were named, gets checked again under this one.
-      if (!sameTitle(stored?.title, title)) {
-        metadataUpdate.duplicateCheckedAt = null
-      }
-    }
-    if (output.credits.composers.length > 0) {
-      metadataUpdate.composer = output.credits.composers
-    }
-    if (output.credits.lyricists.length > 0) {
-      metadataUpdate.lyricist = output.credits.lyricists
-    }
-    if (output.credits.arrangers.length > 0) {
-      metadataUpdate.arranger = output.credits.arrangers
-    }
-    if (output.credits.recordingArtists.length > 0) {
-      metadataUpdate.recordingArtist = output.credits.recordingArtists
-    }
-    if (Object.keys(output.metadata).length > 0) {
-      metadataUpdate.metadata = output.metadata
-    }
-    await db
-      .update(noteSets)
-      .set(metadataUpdate)
-      .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
+    // Title and credits, except the ones a member typed
+    await saveAnalyzedMetadata(noteSetId, orgId, output)
 
     // Advance store stage_run to pending
     const storeRun = await db.query.stageRuns.findFirst({

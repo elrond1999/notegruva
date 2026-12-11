@@ -1,6 +1,7 @@
 import {
   bigint, doublePrecision, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
+import type { TypedField } from "@/lib/typed-metadata"
 
 export const fileStatusEnum = pgEnum("file_status", ["pending", "processing", "done", "failed"])
 
@@ -67,6 +68,9 @@ export const noteSets = pgTable("note_sets", {
   lyricist: text("lyricist").array(),
   arranger: text("arranger").array(),
   recordingArtist: text("recording_artist").array(),
+  // Which of the title and credits above a member typed (lib/typed-metadata.ts).
+  // A re-analysis leaves those alone. Null until someone edits one.
+  typedFields: jsonb("typed_fields").$type<TypedField[]>(),
   metadata: jsonb("metadata"),
   expectedInstruments: jsonb("expected_instruments"),
   coverFileId: text("cover_file_id"),

@@ -6,6 +6,7 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { getStorage, detectModeFromUrl, type BlobStorage } from "@/lib/storage"
+import { saveTypedMetadata, type MetadataEdit } from "@/lib/typed-metadata"
 import { requireNoteSetOrgId, requireEditableNoteSet, requireEditableFile, assertNotSyncLocked } from "@/lib/note-set-access"
 import { logger } from "@/lib/log"
 import { orgHasFeature } from "@/lib/org-features"
@@ -183,13 +184,7 @@ export async function kickCleanQueue(): Promise<void> {
   // No-op — processing is now synchronous in /api/ingest
 }
 
-export interface NoteSetMetadataUpdate {
-  title?: string
-  composer?: string[]
-  lyricist?: string[]
-  arranger?: string[]
-  recordingArtist?: string[]
-}
+export type NoteSetMetadataUpdate = MetadataEdit
 
 export async function updateNoteSetMetadata(
   id: string,
@@ -197,10 +192,7 @@ export async function updateNoteSetMetadata(
 ) {
   const orgId = await requireEditableNoteSet(id)
   const seen = await observe(id)
-  await db
-    .update(noteSets)
-    .set({ ...data, updatedAt: new Date() })
-    .where(and(eq(noteSets.id, id), eq(noteSets.orgId, orgId)))
+  await saveTypedMetadata(id, orgId, data)
   await recordManualAction({
     action: "set.metadata.edit",
     orgId,

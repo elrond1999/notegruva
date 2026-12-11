@@ -147,7 +147,7 @@ The note set detail page shows a gallery of all pages. The director can:
 - See which pages are still processing, which are done, which failed
 - See the auto-detected page category and instrument assignment for each page
 - Override any automatic classification manually
-- Edit the note set's title and arranger (auto-saves)
+- Edit the note set's title and arranger (auto-saves). What the director typed is kept when the set is analyzed again
 - Delete or re-upload individual pages
 - See which pages were flagged as duplicates, and choose which version to prefer
 - Move pages that belong to another song to a new or an existing note set (see *UC-6b*)
