@@ -734,6 +734,37 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
       sql`CREATE INDEX IF NOT EXISTS "manual_actions_note_set_idx" ON "manual_actions" ("note_set_id")`,
     )
 
+    // Which of the title and credits a member typed, so a re-analysis leaves
+    // them alone (lib/typed-metadata.ts). When the column is made, fields typed
+    // before it existed are marked from the log above, if the typed value still
+    // stands. Once only.
+    await db.execute(sql`DO $$ BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'note_sets' AND column_name = 'typed_fields'
+      ) THEN
+        ALTER TABLE "note_sets" ADD COLUMN "typed_fields" jsonb;
+        WITH edits AS (
+          SELECT DISTINCT ON (m."note_set_id", e.key) m."note_set_id", e.key, e.value
+          FROM "manual_actions" m, jsonb_each(m."after") e
+          WHERE m."action" = 'set.metadata.edit'
+          ORDER BY m."note_set_id", e.key, m."created_at" DESC
+        ), typed AS (
+          SELECT n."id", jsonb_agg(e.key) AS fields
+          FROM "note_sets" n JOIN edits e ON e."note_set_id" = n."id"
+          WHERE e.value = CASE e.key
+            WHEN 'title' THEN to_jsonb(nullif(n."title", ''))
+            WHEN 'composer' THEN to_jsonb(n."composer")
+            WHEN 'lyricist' THEN to_jsonb(n."lyricist")
+            WHEN 'arranger' THEN to_jsonb(n."arranger")
+            WHEN 'recordingArtist' THEN to_jsonb(n."recording_artist")
+          END
+          GROUP BY n."id"
+        )
+        UPDATE "note_sets" n SET "typed_fields" = typed.fields FROM typed WHERE typed."id" = n."id";
+      END IF;
+    END $$`)
+
     // "Ikke her" on a suggested place for an unsorted page
     // (lib/staging-suggestions.ts).
     await db.execute(sql`CREATE TABLE IF NOT EXISTS "staging_suggestion_dismissals" (
