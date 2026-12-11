@@ -37,7 +37,7 @@ or a decision changes.
 | Anthropic | page images and OCR text (`packages/vlm`) | US |
 | Sentry | error events from web and the Email Worker. Rule in spec, *Operational alerting*: ids only, never emails, scans or OCR text | not in the repo; the Sentry MCP can tell (`find_organizations` gives the region URL) |
 | Google Gemini | page images, only when `VLM_PROVIDER` selects it. Not in use | n/a |
-| OpenAI | page images when `VLM_PROVIDER=openai` and the org has opted in. Responses API requests use `store: false` | depends on the API project data controls |
+| OpenAI | page images when `VLM_PROVIDER=openai` and the org has opted in. Responses API requests use `store: false` and skip automatic prompt caching | depends on the API project data controls |
 
 OCR (Paddle, Tesseract) runs inside our own container: no vendor.
 Styreportalen is not a sub-processor: the band tells us to push its data there.

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
+import sharp from "sharp"
 import { describe, it, expect, afterAll, afterEach, beforeAll } from "vitest"
 import { registerVlmProvider, runWithAi, setAiDefault, type VlmProvider, type VlmRequest } from "@notegruva/vlm"
 import { LLM_CALL_STAGE, resetMetricsSink, setMetricsSink, type TimingEvent } from "@notegruva/telemetry"
@@ -117,6 +118,17 @@ describe("detectRehearsalMarksWithVision bands large pages", () => {
     }
     // Overlap duplicates collapse; band order preserved.
     expect(result).toEqual(["K", "L", "M", "N"])
+  })
+
+  it("discards partial marks when the second band has no usable reply", async () => {
+    const largeImage = await sharp({
+      create: { width: 600, height: 1800, channels: 3, background: "white" },
+    }).png().toBuffer()
+    let call = 0
+    const seen = useFake(async () => (call++ === 0 ? '["A", "B"]' : null))
+
+    expect(await detectRehearsalMarksWithVision(largeImage)).toBeNull()
+    expect(seen).toHaveLength(2)
   })
 
   it.skipIf(!hasPrivateFixtures)("fails the whole page when any band call fails", async () => {

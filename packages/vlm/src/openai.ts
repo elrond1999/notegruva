@@ -21,7 +21,7 @@ interface ResponsesReply {
   }>
   usage?: {
     input_tokens: number
-    input_tokens_details?: { cached_tokens?: number }
+    input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number }
     output_tokens: number
   }
 }
@@ -71,6 +71,8 @@ export function createOpenAiVlmProvider(): VlmProvider {
           model: MODEL,
           service_tier: serviceTier,
           store: false,
+          // Each scan is a one-shot request with no reusable image prefix.
+          prompt_cache_options: { mode: "explicit" },
           reasoning: { effort: "none" },
           max_output_tokens: maxTokens ?? 1024,
           instructions: prompt,
@@ -93,16 +95,18 @@ export function createOpenAiVlmProvider(): VlmProvider {
 
       const result: ResponsesReply = await response.json()
       const usage = result.usage
-      // Responses includes cache hits in input_tokens. Telemetry counts them separately.
+      // Responses includes cache reads and writes in input_tokens.
       const cachedTokens = usage?.input_tokens_details?.cached_tokens ?? 0
+      const cacheWriteTokens = usage?.input_tokens_details?.cache_write_tokens ?? 0
       return {
         text: responseText(result),
         model: result.model ?? MODEL,
         serviceTier: result.service_tier,
         usage: usage && {
-          inputTokens: Math.max(0, usage.input_tokens - cachedTokens),
+          inputTokens: Math.max(0, usage.input_tokens - cachedTokens - cacheWriteTokens),
           outputTokens: usage.output_tokens,
           cacheReadTokens: cachedTokens,
+          cacheWriteTokens,
         },
       }
     },

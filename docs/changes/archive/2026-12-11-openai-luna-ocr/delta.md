@@ -6,7 +6,7 @@ Replace “Anthropic, Gemini, OpenAI skeleton” with “Anthropic, Gemini, Open
 
 Add:
 
-**OpenAI provider** (`VLM_PROVIDER=openai`) uses GPT-6 Luna through the synchronous Responses API for vision OCR and rehearsal marks. It sends a JPEG bounded to 2048 px on each side with high image detail, requests no reasoning and disables response storage. Rehearsal mark detection still uses overlapping crops for large pages. If a band produces no usable reply, the detector falls back to its local observation. The cost report prices the effective Standard or Flex tier using fresh, cached and output tokens.
+**OpenAI provider** (`VLM_PROVIDER=openai`) uses GPT-6 Luna through the synchronous Responses API for vision OCR and rehearsal marks. It sends a JPEG bounded to 2048 px on each side with high image detail, requests no reasoning, disables response storage and skips automatic prompt caching. Rehearsal mark detection still uses overlapping crops for large pages. If a band produces no usable reply, the detector falls back to its local observation. The cost report prices the effective Standard or Flex tier using fresh, cached and output tokens.
 
 ## Operations
 

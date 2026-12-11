@@ -18,7 +18,7 @@ const output = [{
     { type: "output_text", text: "Test score" },
   ],
 }]
-const usage = { input_tokens: 500, input_tokens_details: { cached_tokens: 200 }, output_tokens: 40 }
+const usage = { input_tokens: 500, input_tokens_details: { cached_tokens: 200, cache_write_tokens: 50 }, output_tokens: 40 }
 
 beforeEach(() => {
   vi.stubEnv("OPENAI_API_KEY", "fake-key")
@@ -42,7 +42,7 @@ describe("OpenAI vision provider", () => {
       text: "Trumpet\nTest score",
       model: "gpt-6-luna-snapshot",
       serviceTier: "default",
-      usage: { inputTokens: 300, outputTokens: 40, cacheReadTokens: 200 },
+      usage: { inputTokens: 250, outputTokens: 40, cacheReadTokens: 200, cacheWriteTokens: 50 },
     })
     expect(imageOps.resize).toHaveBeenCalledWith(request.image, {
       width: 2048, height: 2048, fit: "inside", withoutEnlargement: true,
@@ -60,6 +60,7 @@ describe("OpenAI vision provider", () => {
       model: "gpt-6-luna",
       service_tier: "default",
       store: false,
+      prompt_cache_options: { mode: "explicit" },
       reasoning: { effort: "none" },
       max_output_tokens: 256,
       instructions: "Read the title",
@@ -109,7 +110,7 @@ describe("OpenAI vision provider", () => {
 
     expect(await provider.transcribe(request)).toMatchObject({
       text: null,
-      usage: { inputTokens: 300, outputTokens: 40, cacheReadTokens: 200 },
+      usage: { inputTokens: 250, outputTokens: 40, cacheReadTokens: 200, cacheWriteTokens: 50 },
     })
   })
 })
