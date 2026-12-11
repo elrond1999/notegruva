@@ -44,10 +44,8 @@ the real code on the same pages before anything is merged.
 
 ## Out of scope
 
-- Support for flex parts as their own kind of voice, and a check that parts 1 to 7 are all
-  covered. All three Flex-7 songs do cover 1 to 7, so the check would say nothing there.
-- "Super Part" and "Soloist" sheets that share a voice row with the ordinary part of the
-  same instrument. A real problem, but another rule.
+- Keeping the part number of a flex sheet, and a check that every part is there. That is the
+  next change, `flex-parts`. It also handles "Super Part" and "Soloist" sheets.
 - The help text beside the voice list. A set whose only overview page is such a sheet says
   "Ingen stemmer i oversikten", as it does today for an overview page we cannot read.
 - Sets already sorted. They are fixed by hand, or by a new analysis.
