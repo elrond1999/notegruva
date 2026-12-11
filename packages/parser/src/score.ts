@@ -22,6 +22,9 @@ export interface ScoreLayout {
   /** The staves are numbered parts of a flex arrangement: "1 in C" to "5 in
    *  C" (then "1." to "5."), or "PART 1" to "PART 5", down the left margin. */
   partStaves: boolean
+  /** The page is the info sheet of a flex series: it describes the series and
+   *  charts which instruments may play each numbered part. */
+  seriesSheet: boolean
 }
 
 export const NO_SCORE_LAYOUT: ScoreLayout = {
@@ -29,6 +32,7 @@ export const NO_SCORE_LAYOUT: ScoreLayout = {
   staffLabels: false,
   scoreHeading: false,
   partStaves: false,
+  seriesSheet: false,
 }
 
 /** Headings publishers print over an instrument list. In prod on 2026-11-17
@@ -92,6 +96,18 @@ const PART_STAFF_LABELS = [
  *  movements. */
 const MIN_PART_STAVES = 4
 
+/** A part number in the chart of a flex series' info sheet ("Part 3"), also
+ *  with OCR text in front of it. "Part 3 in F" is a part page's own label. */
+const CHART_PART = /(?:^|\s)part\s*([1-9])[a-c]?\b(?!\s*in\b)/giu
+
+/** A line that names a flex series: "Flex 7 - Septet Series", "der Flex 4
+ *  Serie", "Flex7-Serie". */
+export const FLEX_SERIES_LINE = /\bflex.*\bserien?s?\b/iu
+
+/** A copy count in a list that groups its lines by part ("8 - Flute" under
+ *  "Part 1"): those lines are sheets the set holds. */
+const CHART_COPY_COUNT = /^\d{1,2}\s*[-–]\s*\p{L}/u
+
 /** Part numbers of one score start within this many line heights. */
 const PART_STAFF_COLUMN_HEIGHTS = 3
 
@@ -125,7 +141,22 @@ export function readScoreLayout(
     staffLabels: hasStaffLabels(trimmed, matched, geometry),
     scoreHeading,
     partStaves: hasPartStaves(trimmed, geometry),
+    seriesSheet: isSeriesSheet(trimmed),
   }
+}
+
+/**
+ * Whether the page is the info sheet of a flex series. Told by its text alone:
+ * the chart's part numbers and names can stand down the left margin like a
+ * score's staff labels, so the other flags say nothing here. A flex score has
+ * no "Instrumentation" heading, and a real list grouped by part (Hal Leonard
+ * Flex-Band) counts copies.
+ */
+function isSeriesSheet(lines: readonly string[]): boolean {
+  if (!lines.some((l) => LIST_HEADING.test(l)) || !lines.some((l) => FLEX_SERIES_LINE.test(l))) return false
+  if (lines.filter((l) => CHART_COPY_COUNT.test(l)).length >= MIN_LIST_COUNT_LINES) return false
+  const parts = new Set(lines.flatMap((l) => [...l.matchAll(CHART_PART)].map((m) => Number(m[1]))))
+  return Array.from({ length: MIN_PART_STAVES }, (_, i) => i + 1).every((n) => parts.has(n))
 }
 
 interface LabelBox {

@@ -2,7 +2,7 @@ import type { ParseResult, ConfidenceDetail, Clef, InstrumentEntry } from "./typ
 import { extractCredits } from "./credits.js"
 import { matchInstruments, findPartTranspositionKey, hasVariableClef, type LineGeometry } from "./instruments.js"
 import { classifyPage } from "./classify.js"
-import { readScoreLayout } from "./score.js"
+import { FLEX_SERIES_LINE, readScoreLayout } from "./score.js"
 import { getInstrumentGroup } from "./groups.js"
 import { isMovementTitle } from "./movement.js"
 
@@ -12,6 +12,9 @@ import { isMovementTitle } from "./movement.js"
 // title candidates so the height-based selector can't latch onto them.
 const ENSEMBLE_DESIGNATION_PATTERN =
   /^\s*(?:for\s+)?(?:concert|symphonic|wind|brass|marching|fanfare|school|military|jazz|big|stage|string|youth)[\s-]*(?:band|ensemble|orchestra|choir|korps)\s*$|^\s*(?:janitsjar(?:orkester)?|brassband|musikkorps|skolekorps|korps|partitur|orchestra|orkester|full\s*score|conductor(?:'?s)?\s*score|grade\s*\d+(?:[.,]\d+)?)\s*$/i
+
+/** The bare name of a flex series ("FLEX-7", "Flex 4"), as the whole line. */
+const FLEX_SERIES_NAME = /^\W*flex(?:ible|ibel)?[\s-]*(?:\d|band)?\W*$/iu
 
 const TITLE_SIZE_RATIO = 1.5
 
@@ -297,7 +300,9 @@ export function parse(
   // C", "PART 3"). What it names beside them ("Fl./Ob.", "J.B.", a misread
   // sign) is not the list of the set's voices: read as one, it made voices
   // that no part page fills.
-  if (layout.partStaves && !layout.instrumentList) instruments = []
+  // The info sheet of a flex series names who may play each part, which is no
+  // list of the set's voices either.
+  if (layout.seriesSheet || (layout.partStaves && !layout.instrumentList)) instruments = []
 
   // Apply the page-clef hint (from template matching against the actual staff
   // system) as a fallback for entries with no clef from OCR. Only fires when
@@ -358,7 +363,12 @@ export function parse(
     }
   }
   if (titleIndex !== undefined) titleIndex = bookTitle(lines, bookCandidates, titleIndex, heightOf) ?? titleIndex
-  const title = titleIndex === undefined ? "" : lines[titleIndex]
+  const picked = titleIndex === undefined ? "" : lines[titleIndex]
+  // The sheet's largest line is often the name of the series, or a paragraph
+  // about it that OCR read as one tall line. Taking the next largest would
+  // name a song after a line of prose.
+  const namesSeries = FLEX_SERIES_NAME.test(picked) || FLEX_SERIES_LINE.test(picked)
+  const title = layout.seriesSheet && namesSeries ? "" : picked
 
   // Phase 4: Confidence
   const titleScore = title ? 1 : 0

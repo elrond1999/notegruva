@@ -1088,12 +1088,13 @@ async function runHeuristicClassification(
   // part page fills, so score pages count only in a set with no list
   // (decided 2026-11-17). They are read like a list then.
   // Only a page the parser itself read as a list: the visual-outlier rule
-  // also makes "overview" of an ambiguous part page, which is no list.
-  const hasInstrumentList = pages.some(
-    (p) =>
-      p.pageType === "overview" &&
-      parseOutput.results.find((r) => r.fileId === p.fileId)?.parseResult.pageType === "overview",
-  )
+  // also makes "overview" of an ambiguous part page, which is no list. And
+  // only one that names instruments: the info sheet of a flex series does not.
+  const hasInstrumentList = pages.some((p) => {
+    if (p.pageType !== "overview") return false
+    const parsed = parseOutput.results.find((r) => r.fileId === p.fileId)?.parseResult
+    return parsed?.pageType === "overview" && parsed.instruments.length > 0
+  })
   const overviewSourceByIdx: Array<"overview" | "cover"> = []
   const overviewFileByIdx: string[] = []
   const overviewInstruments: OverviewInstrument[] = []

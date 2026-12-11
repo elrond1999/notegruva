@@ -363,6 +363,36 @@ describe("executeAnalyzeStage", () => {
       const slots = result.overviewInstruments.map((i) => `${i.name} ${i.voice}`)
       expect(slots).toEqual(expect.arrayContaining(["flute 1", "trumpet 1", "trombone 1", "tuba 1", "clarinet 3"]))
     })
+
+    describe("the info sheet of a flex series", () => {
+      const sheet = [
+        "FLEX-4",
+        "Flex 4 - Quartet Series",
+        "Instrumentation",
+        "Part 1",
+        "1. Flute, 2. Oboe",
+        "Part 2",
+        "Clarinet",
+        "Part 3",
+        "Alto Saxophone",
+        "Part 4",
+        "Bassoon",
+      ].join("\n")
+
+      it("expects no voices", async () => {
+        const result = await executeAnalyzeStage({ files: [makeFile("sheet", sheet, { imageType: "sheet" })] })
+        expect(result.pages[0].pageType).toBe("overview")
+        expect(result.overviewInstruments).toEqual([])
+      })
+
+      it("does not keep a score from giving the expected voices", async () => {
+        const result = await executeAnalyzeStage({
+          files: [makeFile("sheet", sheet, { imageType: "sheet" }), makeFile("score", score, { imageType: "sheet" })],
+        })
+        expect(result.overviewInstruments.map((i) => i.name)).toEqual(expect.arrayContaining(["trumpet", "tuba"]))
+        expect(result.overviewInstruments.map((i) => i.name)).not.toContain("bassoon")
+      })
+    })
   })
 
   it("strips the page-clef fallback from cover-page instrument contributions without OCR clef markers", async () => {

@@ -225,6 +225,18 @@ describe("splitSegments", () => {
     expect(splitSegments(d).map((s) => s.length)).toEqual([2, 2])
   })
 
+  it("keeps the info sheet of a flex series, an overview with no title, with the song around it", () => {
+    const d = doc(
+      "a",
+      page("Loch Lomond", "cover"),
+      page("Loch Lomond"),
+      page("Amazing Grace", "cover"),
+      page("", "overview"),
+      page("Amazing Grace"),
+    )
+    expect(splitSegments(d).map((s) => s.length)).toEqual([2, 3])
+  })
+
   it("cuts when two part pages in a row agree on a new title", () => {
     const d = doc("a", page("Loch Lomond"), page("Loch Lomond"), page("Amazing Grace"), page("AMAZING GRACE"))
     expect(splitSegments(d).map((s) => s.length)).toEqual([2, 2])

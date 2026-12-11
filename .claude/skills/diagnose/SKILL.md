@@ -651,6 +651,8 @@ With `--labels` after the two paths it lists only what a person sees: the pages 
 
 **How often does a line shape occur?** `line-census.mts <export.csv> '<regex>' [--reads]` counts the OCR lines of every page that match, with how far down the page they stand and in which sets; `--reads` keeps the ones the matcher reads as an instrument and says which. Run it before teaching the parser a name or a rule: on 2026-12-10 it showed that "Percussion by ..." stands on pages of three pieces only, and that a bare "Toms" or "Tenor Drum" is an equipment note inside the music on dozens of pages, so only the whole labels ("Quad Toms", "Quint Toms") were safe to teach.
 
+**Which pages would a rule about a whole page hit?** `page-census.mts <pages.csv> '<regex>' '3:<regex>' '!<regex>'` lists the stored pages that meet every condition (some line, at least 3 lines, no line), with the page type, the score-layout flags and the title today's parser gives. Run the exact wording of a rule through it before writing the proposal: on 2026-12-11 the first wording of the flex info sheet rule would have missed 2 of its 4 pages.
+
 ### A part did not show up as a voice (pages under "Ukategorisert")
 
 List the pages with no category that are not duplicates, with the top of what OCR read. `ocrText` is often empty on these, so read `rawLines`:
