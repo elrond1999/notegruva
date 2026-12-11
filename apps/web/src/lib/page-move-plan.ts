@@ -21,11 +21,18 @@ export interface PageMovePlan {
  * the primary. A child picked without its primary moves alone and becomes a
  * primary of its own in the target; a link to a page left behind would point
  * across sets, which nothing expects.
+ *
+ * `follow: false` moves exactly the named pages: an undo must not take along a
+ * page that has since been found to be a duplicate of one of them.
  */
-export function planPageMove(pages: MovablePage[], selectedIds: ReadonlySet<string>): PageMovePlan {
+export function planPageMove(
+  pages: MovablePage[],
+  selectedIds: ReadonlySet<string>,
+  { follow = true }: { follow?: boolean } = {},
+): PageMovePlan {
   const moved = new Set(pages.filter((p) => selectedIds.has(p.id)).map((p) => p.id))
   for (const p of pages) {
-    if (p.duplicateOfId != null && moved.has(p.duplicateOfId)) moved.add(p.id)
+    if (follow && p.duplicateOfId != null && moved.has(p.duplicateOfId)) moved.add(p.id)
   }
   const unlinkIds = pages
     .filter((p) => p.duplicateOfId != null && moved.has(p.id) !== moved.has(p.duplicateOfId))

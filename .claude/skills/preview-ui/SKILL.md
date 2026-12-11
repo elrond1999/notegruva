@@ -354,7 +354,10 @@ lsof -ti :61178 | xargs -r kill
 **Check scripts** for the harness, run from `apps/web` while it is up; each prints
 `ok` / `FAIL` lines and exits 1 on a failure: `lightbox/keys-check.mjs` (the keys:
 W A S D like the arrows, N for a new scan, no move after a verdict, the "Alle sider er
-vurdert" pill), `lightbox/voice-list-check.mjs` (the voice list beside the page) and
+vurdert" pill), `lightbox/voice-list-check.mjs` (the voice list beside the page),
+`lightbox/text-gather-check.mjs` (tapping a line of text to gather pages, stories
+`text-gather--on-set` and `text-gather--in-staging`; a fake scan whose id is
+"Title--Part--Edge" prints those three texts) and
 `lightbox/gesture-check.mjs` (touch). Two things to know before writing a check against
 the set stories (both cost a failed run on 2026-11-13): the strip is in `orderSetPages`
 order, not the order `setScans` lists the scans in, so it goes cover, overview, horn,

@@ -14,12 +14,14 @@ const ACTION_FILES = [
   "app/notesett/[id]/actions.ts",
   "app/filer/actions.ts",
   "app/ny-skann/actions.ts",
+  "app/gather/actions.ts",
 ]
 
 const NOT_LOGGED: Record<string, string> = {
   getFileStatuses: "a read",
   getNoteSetStatus: "a read",
   unsortedPageCount: "a read",
+  gatherCount: "a read",
   rescanPageCount: "a read",
   kickCleanQueue: "a no-op",
   markNoteSetOpened: "opening the page is not an edit",

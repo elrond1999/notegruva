@@ -32,7 +32,7 @@ export const MIN_LIVE_SCALE = 0.7
 export const DOUBLE_TAP_SCALE = 2.5
 /** Below this a finger is still resting, not moving. */
 export const SWIPE_SLOP_PX = 10
-const DOUBLE_TAP_MS = 300
+export const DOUBLE_TAP_MS = 300
 const DOUBLE_TAP_PX = 30
 /** A swipe past this share of the page turns it. */
 const SWIPE_DISTANCE_SHARE = 0.25

@@ -13,7 +13,10 @@ const resolvePackage = (name: string): string =>
  *  in it gives a sheet on its side, for layouts that follow the page's shape,
  *  and one with "nameright" prints the id in the top right corner, not the
  *  top left. The id's middle is 29 of 240 units down (`FAKE_NAME_Y` in the
- *  lightbox harness's stories relies on it). */
+ *  lightbox harness's stories relies on it). An id with "--" in it prints three
+ *  texts: "Mambo--Trumpet 1--Ordrenummer 000049457" has the title centred at the
+ *  top, the part top left and the order number up the left edge, for stories
+ *  about tapping a line of text. */
 function sheetSvg(id: string): string {
   const seed = [...id].reduce((n, c) => n + c.charCodeAt(0), 0)
   const [w, h] = id.includes("landscape") ? [240, 180] : [180, 240]
@@ -21,9 +24,15 @@ function sheetSvg(id: string): string {
     const y = 70 + i * 22 + (seed % 5)
     return `<line x1="14" y1="${y}" x2="${w - 14}" y2="${y}" stroke="#3a3a3a" stroke-width="1"/>`
   }).join("")
+  const [title, part, edge] = id.split("--")
+  const text = part
+    ? `<text x="${w / 2}" y="22" text-anchor="middle" font-family="Georgia, serif" font-size="14" font-weight="700" fill="#1c1c1c">${title}</text>
+  <text x="14" y="40" font-family="Georgia, serif" font-size="7" fill="#1c1c1c">${part}</text>
+  <text transform="translate(7 ${h / 2}) rotate(-90)" text-anchor="middle" font-family="Arial, sans-serif" font-size="4" fill="#777">${edge ?? ""}</text>`
+    : `<text x="${id.includes("nameright") ? w - 14 : 14}" y="34" text-anchor="${id.includes("nameright") ? "end" : "start"}" font-family="Georgia, serif" font-size="14" font-weight="700" fill="#1c1c1c">${id}</text>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w * 10}" height="${h * 10}" viewBox="0 0 ${w} ${h}">
   <rect width="${w}" height="${h}" fill="#fbfaf7"/>
-  <text x="${id.includes("nameright") ? w - 14 : 14}" y="34" text-anchor="${id.includes("nameright") ? "end" : "start"}" font-family="Georgia, serif" font-size="14" font-weight="700" fill="#1c1c1c">${id}</text>
+  ${text}
   ${lines}
 </svg>`
 }

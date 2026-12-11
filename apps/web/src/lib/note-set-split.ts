@@ -67,13 +67,13 @@ async function loadRows(sourceId: string): Promise<SourceRow[]> {
 }
 
 /** The pages that move for a pick, checked against the set's rows. */
-function checkedPlan(rows: SourceRow[], fileIds: string[]): PageMovePlan {
+function checkedPlan(rows: SourceRow[], fileIds: string[], opts: { follow?: boolean } = {}): PageMovePlan {
   const selected = new Set(fileIds)
   const known = new Set(rows.map((r) => r.id))
   if (selected.size === 0 || ![...selected].every((id) => known.has(id))) {
     throw new Error("Fant ikke alle sidene i notesettet")
   }
-  const plan = planPageMove(rows, selected)
+  const plan = planPageMove(rows, selected, opts)
   const movedSet = new Set(plan.movedIds)
   if (rows.some((r) => movedSet.has(r.id) && (r.status === "pending" || r.status === "processing"))) {
     throw new Error("Vent til sidene er ferdig behandlet")
@@ -147,6 +147,70 @@ export async function movePages(
 }
 
 /**
+ * Move pages of several sets into one that exists, for gathering by a line of
+ * text (lib/text-gather.ts). Every check is done before the first page moves,
+ * and each set is analyzed again once, which `movePages` per source could not
+ * do: the target is in analysis after the first. `first` runs between the
+ * checks and the move. Returns the rows that moved, duplicates included.
+ */
+export async function movePagesFromSets(
+  orgId: string,
+  picks: Array<{ sourceId: string; fileIds: string[] }>,
+  targetId: string,
+  first: () => Promise<void> = async () => {},
+): Promise<Array<{ sourceId: string; movedIds: string[] }>> {
+  const moves: Array<{ source: SourceSet; plan: PageMovePlan }> = []
+  for (const pick of picks) {
+    const source = await loadSource(orgId, pick.sourceId)
+    const rows = await loadRows(source.id)
+    const plan = checkedPlan(rows, pick.fileIds)
+    if (plan.movedIds.length === rows.length) throw new Error("Hele notesettet flyttes med «Slå sammen».")
+    await resolveTarget(orgId, source, { kind: "existing", noteSetId: targetId })
+    moves.push({ source, plan })
+  }
+  await first()
+  for (const { source, plan } of moves) await applyMove(source, targetId, plan)
+  for (const { source } of moves) await rerunNoteSetPipeline(source.id, orgId)
+  if (moves.length > 0) kickReadyCheck(targetId, orgId)
+  return moves.map(({ source, plan }) => ({ sourceId: source.id, movedIds: plan.movedIds }))
+}
+
+/**
+ * Put pages of `sourceId` back where they came from, for "Angre" on a gather:
+ * each group to its own set, or to the staging area (`toId` null). Exactly the
+ * named pages move. A source left empty is deleted.
+ */
+export async function returnPages(
+  orgId: string,
+  sourceId: string,
+  groups: Array<{ toId: string | null; fileIds: string[] }>,
+): Promise<{ sourceDeleted: boolean }> {
+  const source = await loadSource(orgId, sourceId)
+  const rows = await loadRows(sourceId)
+  const plans: Array<{ toId: string | null; plan: PageMovePlan }> = []
+  let remaining = rows
+  for (const group of groups) {
+    const plan = checkedPlan(remaining, group.fileIds, { follow: false })
+    if (group.toId) await resolveTarget(orgId, source, { kind: "existing", noteSetId: group.toId })
+    const moved = new Set(plan.movedIds)
+    plans.push({ toId: group.toId, plan })
+    remaining = remaining.filter((r) => !moved.has(r.id))
+  }
+  for (const { toId, plan } of plans) {
+    if (toId) {
+      await applyMove(source, toId, plan)
+      kickReadyCheck(toId, orgId)
+    } else {
+      await moveToHolder(orgId, source, plan)
+    }
+  }
+  const sourceDeleted = remaining.length === 0
+  if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
+  else await rerunNoteSetPipeline(sourceId, orgId)
+  return { sourceDeleted }
+}
+
+/**
  * "Flytt til usorterte": move `fileIds` (pages of `sourceId`) to the staging
  * area. They go to a new holder: the staging set of a `moved` batch that is
  * `grouped` from the start and counts them as unsorted, so everything that
@@ -165,8 +229,16 @@ export async function movePagesToStaging(
   const rows = await loadRows(sourceId)
   const plan = checkedPlan(rows, fileIds)
   const sourceDeleted = plan.movedIds.length === rows.length
+  const batchId = await moveToHolder(orgId, source, plan)
+  if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
+  else await rerunNoteSetPipeline(sourceId, orgId)
+  return { batchId, moved: plan.movedIds.length, sourceDeleted }
+}
+
+/** Move the planned pages of `source` to a new holder in the staging area. */
+async function moveToHolder(orgId: string, source: SourceSet, plan: PageMovePlan): Promise<string> {
   const named = await db.query.noteSets.findFirst({
-    where: eq(noteSets.id, sourceId),
+    where: eq(noteSets.id, source.id),
     columns: { title: true, ingestTitle: true },
   })
 
@@ -187,7 +259,7 @@ export async function movePagesToStaging(
     notifiedAt: now,
     stagingNoteSetId: holderId,
     unsortedPages: plan.movedIds.length,
-    movedFromNoteSetId: sourceId,
+    movedFromNoteSetId: source.id,
     outcome: [],
   })
   await db.insert(noteSets).values({
@@ -198,9 +270,7 @@ export async function movePagesToStaging(
     ingestBatchId: batchId,
   })
   await applyMove(source, holderId, plan, { stampTarget: false })
-  if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
-  else await rerunNoteSetPipeline(sourceId, orgId)
-  return { batchId, moved: plan.movedIds.length, sourceDeleted }
+  return batchId
 }
 
 /**

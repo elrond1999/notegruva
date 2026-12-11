@@ -604,6 +604,23 @@ body {
   color: var(--accent-12);
   opacity: 1;
 }
+/* Lines of text on a page in the lightbox (text-gather-marks.tsx). */
+.gather-line {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.gather-line[data-picked] {
+  background: rgba(255, 196, 0, 0.35);
+  box-shadow: 0 0 0 2px rgba(190, 120, 0, 0.9);
+}
+@media (hover: hover) {
+  .gather-line:not([data-picked]):hover {
+    background: rgba(255, 196, 0, 0.18);
+    box-shadow: 0 0 0 1px rgba(190, 120, 0, 0.7);
+  }
+}
 /* The voice list comes in from the side it stands on. */
 @keyframes voice-panel-side {
   from {

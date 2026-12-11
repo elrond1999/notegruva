@@ -41,7 +41,7 @@ How text is read from a page, how a page with several voices is split, and how P
 
 How many files uploaded together are queued, processed by the worker fleet and sorted into note sets.
 
-- **Batch ingestion**: *Batches*, *The sweep*, *Grouping*, *`groupPages`: segments and songs*, *`matchExistingSet`*, *Placing a group*, *Unsorted pages*, *After analysis*, *Review ("Trenger tilsyn")*, *Selecting several things*, *Moving some pages between sets ("Flytt til…")*, *"Ny": what nobody has looked at*, *Scan check*, *Notification*, *Evaluating grouping*, *The files view*
+- **Batch ingestion**: *Batches*, *The sweep*, *Grouping*, *`groupPages`: segments and songs*, *`matchExistingSet`*, *Placing a group*, *Unsorted pages*, *After analysis*, *Review ("Trenger tilsyn")*, *Selecting several things*, *Moving some pages between sets ("Flytt til…")*, *Gathering pages by a line of text*, *"Ny": what nobody has looked at*, *Scan check*, *Notification*, *Evaluating grouping*, *The files view*
 
 ### `docs/spec/email.md`
 

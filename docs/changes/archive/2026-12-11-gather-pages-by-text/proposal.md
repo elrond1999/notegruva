@@ -1,6 +1,6 @@
 # Tap a text on a page to gather the song's pages, behind a flag
 
-Status: approved <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-11
 
 ## Why

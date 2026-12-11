@@ -42,6 +42,8 @@ Only the org's own answer counts. The app asks WorkOS for the flags enabled for 
 
 A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The org's enabled flags come from `getOrgFeatureFlags(orgId)` in `lib/auth.ts`, one cached WorkOS lookup for all of them (60 seconds, per machine; the plan has its own), so a change in the dashboard reaches every machine within a minute. If WorkOS cannot be reached, the machine's last answer for the org is used for another minute, so a short outage changes nothing. With no earlier answer the flag counts as disabled and a warning is logged.
 
+`gather` enables gathering pages by a line of text (*Batch ingestion* → *Gathering pages by a line of text*). It has no `scope` and no setting for directors: nothing happens until a person presses a button. A flag that is removed hides it within a minute, and pages already gathered stay where they are.
+
 ### AI is opt-in per organization
 
 Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then serves the org the `ai` feature flag (see *Organization feature flags*) with a rule for that org. *Everyone else* must stay False for this flag: True would send every org's pages to the vendor without their consent, and nothing in the code stops it. A demo org starts without it.

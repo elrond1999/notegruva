@@ -8,7 +8,7 @@ import { detectWithVision } from "../../vlm-tasks/index.js"
 import { detectMusicalSymbols } from "@notegruva/ocr"
 import { projectionProfile } from "@notegruva/image"
 import { computeDHash } from "@notegruva/image"
-import { detectPhotoRegions, maskPhotoRegions, measureStaffWidth } from "@notegruva/image"
+import { detectPhotoRegions, getImageOps, maskPhotoRegions, measureStaffWidth } from "@notegruva/image"
 import { timed, type TimingContext } from "@notegruva/telemetry"
 import type { ImageType } from "../../clean/types.js"
 import { readMarginLines } from "./margin-lines.js"
@@ -28,6 +28,16 @@ function lineCenterY(box: number[][]): number {
 function lineCenterX(box: number[][]): number {
   // Average of top-left X and top-right X
   return (box[0][0] + box[1][0]) / 2
+}
+
+/** Where a line stands across the page, from its box. Nothing without one. */
+function acrossPage(box: number[][] | undefined, scale = 1): Pick<OcrLine, "centerX" | "left" | "right"> {
+  if (!box) return {}
+  return {
+    centerX: lineCenterX(box) * scale,
+    left: Math.min(box[0][0], box[3][0]) * scale,
+    right: Math.max(box[1][0], box[2][0]) * scale,
+  }
 }
 
 /**
@@ -62,6 +72,10 @@ export interface OcrLine {
    *  tell a left-margin part label from a centered title — the distinction
    *  multi-song suite pages need. */
   centerX?: number
+  /** Where the line starts and ends (page pixels), on the same lines as
+   *  `centerX`. Absent on results stored before 2026-12-11. */
+  left?: number
+  right?: number
 }
 
 export interface MusicRegion {
@@ -110,6 +124,10 @@ export interface ExtractStageOutput {
   /** Rightmost OCR box extent (page pixels). 0 when OCR found nothing.
    *  Denominator for normalizing per-line `centerX`. */
   pageWidth?: number
+  /** The size of the image that was read. `pageWidth` and `pageHeight` are only
+   *  how far text reaches. Absent on results stored before 2026-12-11. */
+  imageWidth?: number
+  imageHeight?: number
   /** How clef/key symbols were detected: template matching, Vision AI, or not at all */
   symbolSource: SymbolDetectionSource
   /** Clef identified from the first staff system via template matching. Used as
@@ -138,8 +156,8 @@ export interface ExtractStageOutput {
    *  (`readMarginLines`): what runs up the edge, such as the order line a
    *  sheet-music store prints on every page it sells ("Ordrenummer
    *  000049457 <buyer> <email> ..."). Kept as read; `marginFingerprints` in
-   *  @notegruva/parser reads the order number from it. Absent on results
-   *  stored before 2026-11-20. */
+   *  @notegruva/parser reads the order number from it. Empty when the margins
+   *  hold no text, absent when they were not read. */
   marginLines?: MarginLine[]
 }
 
@@ -185,7 +203,11 @@ function mergeVisionWithPaddle(
         height: paddleLines[bestIdx].height,
         centerY: paddleLines[bestIdx].centerY,
         ...(paddleLines[bestIdx].centerX !== undefined
-          ? { centerX: paddleLines[bestIdx].centerX }
+          ? {
+              centerX: paddleLines[bestIdx].centerX,
+              left: paddleLines[bestIdx].left,
+              right: paddleLines[bestIdx].right,
+            }
           : {}),
       }
     }
@@ -658,6 +680,19 @@ const PHOTO_MASK_COVERAGE_THRESHOLD = 0.08
 const PHOTO_MASK_COVERAGE_CEILING = 0.5
 
 /**
+ * The parts of extract's result that older pages lack, read from the cleaned
+ * page: the margin text with its places, and the image's size. Throws when the
+ * page cannot be read. For `pnpm ops read-margins`.
+ */
+export async function readPageMargins(
+  page: Buffer,
+  runOcr: (input: Buffer) => Promise<PaddleLine[]> = detectWithPaddle,
+): Promise<Required<Pick<ExtractStageOutput, "marginLines" | "imageWidth" | "imageHeight">>> {
+  const { width, height } = await getImageOps().metadata(page)
+  return { marginLines: await readMarginLines(page, runOcr), imageWidth: width, imageHeight: height }
+}
+
+/**
  * Extract stage: OCR the cleaned image and return raw line data.
  * Parsing is deferred to the note-set-level parse stage.
  */
@@ -705,7 +740,7 @@ export async function executeExtractStage(
   // override) replaces it without changing any other behavior.
   const runOcr: (b: Buffer) => Promise<PaddleLine[]> =
     input.ocr ? (b) => input.ocr!.detect(b) : detectWithPaddle
-  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, staffWidth] = await Promise.all([
+  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, staffWidth, imageSize] = await Promise.all([
     timed(tctx("ocr.paddle-base", { masked: usePhotoMask }), () => resolvePaddleLines(ocrBuffer, runOcr)),
     timed(tctx("ocr.secondary"), () => resolveSecondaryPaddlePasses(ocrBuffer, runOcr)),
     timed(tctx("symbol.template"), () => detectMusicalSymbols(input.cleanedBuffer).catch(() => null)),
@@ -715,18 +750,24 @@ export async function executeExtractStage(
     timed(tctx("dhash"), () => computeDHash(input.cleanedBuffer).then((h) => h.toString(16))),
     // Missed margin text costs nothing but a tie between pages, so a
     // failure here never fails the page.
-    timed(tctx("ocr.margin"), () => readMarginLines(input.cleanedBuffer, runOcr).catch((): MarginLine[] => [])),
+    timed(tctx("ocr.margin"), () => readMarginLines(input.cleanedBuffer, runOcr).catch((): null => null)),
     // A missing staff width only keeps the page out of music matching, so a
     // failure here never fails the page either.
     timed(tctx("staff-width"), () => measureStaffWidth(input.cleanedBuffer).catch(() => null)),
+    getImageOps().metadata(input.cleanedBuffer).catch(() => null),
   ])
-  const marginMeta = marginLines.length > 0 ? { marginLines } : {}
+  const marginMeta = {
+    // An empty list says the margins were read. A result without it is from
+    // before they were stored, or the read failed (`pnpm ops read-margins`).
+    ...(marginLines ? { marginLines } : {}),
+    ...(imageSize ? { imageWidth: imageSize.width, imageHeight: imageSize.height } : {}),
+  }
 
   const basePaddleOcrLines: OcrLine[] = paddleLines.map((l) => ({
     text: l.text,
     height: l.box ? lineHeight(l.box) : 0,
     centerY: l.box ? lineCenterY(l.box) : 0,
-    ...(l.box ? { centerX: lineCenterX(l.box) } : {}),
+    ...acrossPage(l.box),
   }))
   const pageHeight = paddleLines.reduce(
     (max, l) => (l.box ? Math.max(max, l.box[2][1], l.box[3][1]) : max),
@@ -757,7 +798,7 @@ export async function executeExtractStage(
         text: l.text,
         height: l.box ? lineHeight(l.box) * scale : 0,
         centerY: l.box ? lineCenterY(l.box) * scale : 0,
-        ...(l.box ? { centerX: lineCenterX(l.box) * scaleX } : {}),
+        ...acrossPage(l.box, scaleX),
       })),
     )
     mergedSecondaryRawLines = mergedSecondaryRawLines

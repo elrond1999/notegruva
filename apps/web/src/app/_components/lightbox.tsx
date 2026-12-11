@@ -92,6 +92,13 @@ import {
   type SwipeTargets,
 } from "@/app/_components/page-gesture-stage";
 import { keyDirection } from "@/app/_components/direction-keys";
+import { TextGatherMarks } from "@/app/_components/text-gather-marks";
+import { tappedLine } from "@/app/_components/text-gather-model";
+import { TextGatherPanel } from "@/app/_components/text-gather-panel";
+import { useTextGather, type TextGather } from "@/app/_components/use-text-gather";
+
+/** How far from a line of text a finger may land, in pixels. */
+const FINGER_REACH_PX = 14;
 
 /** How many other pages to load ahead on a touch screen. */
 const TOUCH_PRELOAD_PAGES = 8;
@@ -934,6 +941,7 @@ function PageImage({
   imgRef,
   onLoaded,
   nameMark,
+  overlay,
 }: {
   sources: ReturnType<typeof pageImageSources>;
   alt: string;
@@ -945,6 +953,8 @@ function PageImage({
   /** Where the page prints its part's name: an arrowhead points at it from
    *  the margin. It is drawn in here, so it follows the page when zoomed. */
   nameMark?: PrintedNameMark | null;
+  /** Drawn over the page itself and zoomed with it. */
+  overlay?: React.ReactNode;
 }) {
   const { src, srcSet, sizes, placeholder } = sources;
   // Drop the placeholder once the full image is in, so it can never peek out
@@ -978,7 +988,7 @@ function PageImage({
       boxWidth: root.offsetWidth,
     });
   }, []);
-  const marked = nameMark != null;
+  const marked = nameMark != null || overlay != null;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!marked || !root) return;
@@ -1053,6 +1063,9 @@ function PageImage({
           <PrintedNameMarker side={markSide} />
         </div>
       )}
+      {overlay && drawn && loadedSrc === src && (
+        <div style={{ position: "absolute", ...drawn.sheet }}>{overlay}</div>
+      )}
     </div>
   );
 }
@@ -1099,6 +1112,8 @@ interface PageCardProps {
   /** Pages whose image was edited in this lightbox: what OCR read on them
    *  was read off the old image, so its places no longer hold. */
   editedHere: ReadonlySet<string>;
+  /** The lines of text that can be tapped, when they can be. */
+  gather: TextGather | null;
 }
 
 /** The one page the lightbox shows: the voice's name above its top left
@@ -1132,6 +1147,7 @@ function PageCard({
   titleInset,
   onTitleInset,
   editedHere,
+  gather,
 }: PageCardProps) {
   const { touch, short } = useLightboxLayout();
   // Where the page's left edge is, for the title above it. The image is drawn
@@ -1386,6 +1402,21 @@ function PageCard({
             targets={swipeTargets}
             resetKey={activeVariant.id}
             onZoomed={() => setZoomed(true)}
+            onTap={({ clientX, clientY, touch: finger }) => {
+              // The drawn page's box on screen, so a zoomed page fits too.
+              const sheet = imgRef.current?.getBoundingClientRect();
+              if (!gather || !sheet?.width || !sheet.height) return;
+              const line = tappedLine(
+                gather.lines.map((l) => l.box),
+                {
+                  x: (clientX - sheet.left) / sheet.width,
+                  y: (clientY - sheet.top) / sheet.height,
+                },
+                sheet.width / sheet.height,
+                finger ? FINGER_REACH_PX / sheet.height : 0,
+              );
+              if (line !== null) gather.toggleLine(line);
+            }}
           >
             <PageImage
               sources={imageSources}
@@ -1394,6 +1425,11 @@ function PageCard({
               imgRef={imgRef}
               onLoaded={readPageEdge}
               nameMark={nameMark}
+              overlay={
+                gather && gather.lines.length > 0 ? (
+                  <TextGatherMarks lines={gather.lines} picks={gather.picks} />
+                ) : null
+              }
             />
           </PageGestureStage>
         </div>
@@ -1460,6 +1496,7 @@ function isShortcutBlocked(e: KeyboardEvent): boolean {
     el.tagName === "SELECT" ||
     el.closest('[role="menu"]') !== null ||
     el.closest('[role="dialog"]') !== null ||
+    el.closest('[role="alertdialog"]') !== null ||
     el.closest("[data-voice-picker]") !== null ||
     // Its buttons take Enter themselves.
     el.closest("[data-voice-name-editor]") !== null
@@ -1531,6 +1568,70 @@ function SelectControls({
         {!touch && <Kbd>{SELECT_KEY_LABEL}</Kbd>}
       </Text>
     </>
+  );
+}
+
+/** What stands beside the page: on the right, or a sheet on a phone held
+ *  upright. Light, like the app's dialogs: this lightbox's own Theme is dark. */
+function SidePanel({
+  atSide,
+  short,
+  height,
+  maxHeight,
+  children,
+}: {
+  atSide: boolean;
+  short: boolean;
+  /** Of the sheet. */
+  height?: string;
+  maxHeight?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Theme
+      asChild
+      accentColor="bronze"
+      grayColor="sand"
+      radius="small"
+      panelBackground="translucent"
+      appearance="light"
+      hasBackground={false}
+    >
+      <aside
+        className="voice-panel"
+        style={{
+          background: "var(--color-panel-solid)",
+          color: "var(--gray-12)",
+          boxSizing: "border-box",
+          ...(atSide
+            ? {
+                flexShrink: 0,
+                width: short ? 300 : 370,
+                maxWidth: "50%",
+                height: "100%",
+                padding: short ? "var(--space-3)" : "var(--space-5)",
+                boxShadow: "-12px 0 40px rgba(0, 0, 0, 0.35)",
+                animation: "voice-panel-side 180ms ease-out",
+              }
+            : {
+                position: "absolute" as const,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height,
+                maxHeight,
+                overflowY: maxHeight ? ("auto" as const) : undefined,
+                padding:
+                  "var(--space-4) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom))",
+                borderRadius: "22px 22px 0 0",
+                boxShadow: "0 -12px 40px rgba(0, 0, 0, 0.4)",
+                animation: "voice-panel-sheet 200ms ease-out",
+              }),
+        }}
+      >
+        {children}
+      </aside>
+    </Theme>
   );
 }
 
@@ -2137,6 +2238,24 @@ export function Lightbox({
   const closeVoiceList = useRef(() => {});
   closeVoiceList.current = () => voicePicker?.onOpenChange(false);
 
+  // Tapping a line of text to gather pages. Only on the image OCR read, as for
+  // the arrowhead in PageCard, and not while a voice is being chosen.
+  const gatherable =
+    focusedActiveVariant?.cleanStatus === "done" &&
+    !showRaw &&
+    !voiceListOpen &&
+    !editingVariant &&
+    !editedImages.has(focusedActiveVariant.id) &&
+    !editedHere.has(focusedActiveVariant.id);
+  const gather = useTextGather(
+    gatherable ? focusedActiveVariant.id : null,
+    handleClose,
+  );
+  const gatherOpen = gather.picks.length > 0;
+  const closeGather = gather.close;
+  /** A panel beside the page: it takes the letters and the first Escape. */
+  const panelOpen = voiceListOpen || gatherOpen;
+
   // The back gesture and button step out of the editor, then close the lightbox.
   useBackCloses(() => {
     if (editingVariant) {
@@ -2146,6 +2265,10 @@ export function Lightbox({
     // The voice list is a step inside the view too.
     if (voiceListOpen) {
       closeVoiceList.current();
+      return false;
+    }
+    if (gatherOpen) {
+      closeGather();
       return false;
     }
     handleClose();
@@ -2173,6 +2296,8 @@ export function Lightbox({
           setEditingVariant(null);
         } else if (voiceListOpen) {
           closeVoiceList.current();
+        } else if (gatherOpen) {
+          closeGather();
         } else {
           handleClose();
         }
@@ -2181,7 +2306,7 @@ export function Lightbox({
       if (editingVariant || isShortcutBlocked(e)) return;
 
       if (selection && isSelectKey(e)) {
-        if (voiceListOpen) return;
+        if (panelOpen) return;
         // Space would also press the focused button, or scroll.
         e.preventDefault();
         if (e.repeat) return;
@@ -2200,8 +2325,9 @@ export function Lightbox({
       if (verdictKey) {
         // No verdicts while the voice list is open, wherever the focus is: the
         // person is choosing a voice, and a letter meant for the list's search
-        // must never mark the page ("n" for a new scan, "i" to ignore).
-        if (voiceListOpen) return;
+        // must never mark the page ("n" for a new scan, "i" to ignore). The same
+        // holds while a line of text is picked.
+        if (panelOpen) return;
         // Also keeps Enter from pressing whichever button has focus.
         e.preventDefault();
         // A key held down repeats. The page stays after a verdict, so a
@@ -2215,7 +2341,7 @@ export function Lightbox({
 
       // The arrows, and W A S D like them. For the same reason as above the
       // letters are off while the voice list is open; the arrows still move.
-      const move = keyDirection(e, { letters: !voiceListOpen });
+      const move = keyDirection(e, { letters: !panelOpen });
       if (move === "left" && prevPageIdx !== null) {
         navigate(prevPageIdx);
       } else if (move === "right" && nextPageIdx !== null) {
@@ -2249,6 +2375,9 @@ export function Lightbox({
       setFocusedVariantIdx,
       handleVerdictKey,
       voiceListOpen,
+      gatherOpen,
+      closeGather,
+      panelOpen,
       selection,
       focusedPage,
     ],
@@ -2409,53 +2538,20 @@ export function Lightbox({
   const voicePickerOpen = voiceListOpen && focusedItem != null && !editingVariant;
   const voicePanelAtSide = !touch || short;
   const voicePanel = voicePickerOpen && voicePicker && focusedItem && (
-    // Light, like the app's dialogs: this lightbox's own Theme is dark.
-    <Theme
-      asChild
-      accentColor="bronze"
-      grayColor="sand"
-      radius="small"
-      panelBackground="translucent"
-      appearance="light"
-      hasBackground={false}
-    >
-      <aside
-        className="voice-panel"
-        style={{
-          background: "var(--color-panel-solid)",
-          color: "var(--gray-12)",
-          boxSizing: "border-box",
-          ...(voicePanelAtSide
-            ? {
-                flexShrink: 0,
-                width: short ? 300 : 370,
-                maxWidth: "50%",
-                height: "100%",
-                padding: short ? "var(--space-3)" : "var(--space-5)",
-                boxShadow: "-12px 0 40px rgba(0, 0, 0, 0.35)",
-                animation: "voice-panel-side 180ms ease-out",
-              }
-            : {
-                position: "absolute" as const,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: "min(70%, 600px)",
-                padding:
-                  "var(--space-4) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom))",
-                borderRadius: "22px 22px 0 0",
-                boxShadow: "0 -12px 40px rgba(0, 0, 0, 0.4)",
-                animation: "voice-panel-sheet 200ms ease-out",
-              }),
-        }}
-      >
-        {voicePicker.render(
-          focusedActiveVariant
-            ? voicePickTarget(focusedItem, focusedActiveVariant, focusedActiveIsLogicalPrimary)
-            : focusedItem.page,
-        )}
-      </aside>
-    </Theme>
+    <SidePanel atSide={voicePanelAtSide} short={short} height="min(70%, 600px)">
+      {voicePicker.render(
+        focusedActiveVariant
+          ? voicePickTarget(focusedItem, focusedActiveVariant, focusedActiveIsLogicalPrimary)
+          : focusedItem.page,
+      )}
+    </SidePanel>
+  );
+  // "Hent sider med samme tekst", in the same place. Its sheet is only as high
+  // as it needs, so more lines can be tapped on the page above it.
+  const gatherPanel = gatherOpen && gatherable && (
+    <SidePanel atSide={voicePanelAtSide} short={short} maxHeight="60%">
+      <TextGatherPanel gather={gather} touch={touch} />
+    </SidePanel>
   );
 
   const title = (
@@ -2670,6 +2766,7 @@ export function Lightbox({
                   titleInset={titleInset}
                   onTitleInset={handleTitleInset}
                   editedHere={editedHere}
+                  gather={gatherable ? gather : null}
                   selectable={selection !== undefined}
                 />
               )}
@@ -2690,6 +2787,7 @@ export function Lightbox({
             )}
           </Flex>
           {voicePanel}
+          {gatherPanel}
           </Flex>
         )}
       </div>

@@ -65,6 +65,8 @@ export const MANUAL_ACTIONS = [
   "pages.move",
   "pages.move-to-staging",
   "pages.place",
+  "pages.gather",
+  "pages.gather.undo",
   "pages.suggestion.dismiss",
   "pages.retry",
   "pages.ocr.rerun",
