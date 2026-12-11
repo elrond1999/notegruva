@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import sharp from "sharp"
-import { PDFDocument, StandardFonts } from "pdf-lib"
+import { degrees, PDFDocument, StandardFonts } from "pdf-lib"
 import { extractPageImage, openPdfDocument, type PDFDocumentProxy } from "./pdf-split.js"
 
 /** Page 1 is a "scan" (one embedded JPEG); page 2 has only text, so it renders. */
@@ -32,9 +32,10 @@ describe("extractPageImage", () => {
     // pdfjs hands out the same page object for every getPage call on a document.
     const cleanup = vi.spyOn(await pdf.getPage(1), "cleanup")
 
-    const png = await extractPageImage(pdf, 1)
+    const { image: png, longSideMm } = await extractPageImage(pdf, 1)
 
     expect((await sharp(png).metadata()).width).toBe(200)
+    expect(longSideMm).toBeCloseTo((280 * 25.4) / 72)
     expect(cleanup).toHaveBeenCalledTimes(1)
   })
 
@@ -42,7 +43,7 @@ describe("extractPageImage", () => {
     pdf = await openPdfDocument(await buildPdf())
     const cleanup = vi.spyOn(await pdf.getPage(2), "cleanup")
 
-    const png = await extractPageImage(pdf, 2)
+    const { image: png } = await extractPageImage(pdf, 2)
 
     // 100 pt at 400 DPI.
     expect((await sharp(png).metadata()).width).toBe(Math.floor((100 * 400) / 72))
@@ -55,6 +56,14 @@ describe("extractPageImage", () => {
     const first = await extractPageImage(pdf, 1)
     const second = await extractPageImage(pdf, 1)
 
-    expect(second.equals(first)).toBe(true)
+    expect(second.image.equals(first.image)).toBe(true)
+  })
+
+  it("gives the same long side for a page that is turned", async () => {
+    const doc = await PDFDocument.load(await buildPdf())
+    doc.getPage(0).setRotation(degrees(90))
+    pdf = await openPdfDocument(Buffer.from(await doc.save()))
+
+    expect((await extractPageImage(pdf, 1)).longSideMm).toBeCloseTo((280 * 25.4) / 72)
   })
 })

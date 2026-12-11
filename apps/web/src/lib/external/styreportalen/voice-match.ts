@@ -149,7 +149,7 @@ function canonicalize(s: string): string {
     .replace(/\s+in\s+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^solo (.+)$/, "$1 solo")
+    .replace(/^(solo|junior) (.+)$/, "$2 $1")
 }
 
 const CLEF_MARK = /\(?\b(?:([tb])\.?c\.?|(treble|bass) clef)\)?(?=\s|$)/
@@ -251,7 +251,7 @@ export function matchVoice(wanted: string, panel: ReadonlyArray<string>): string
   // "tenor", the most common voice-numbered variant. Bb, Eb or C goes ("Bb
   // Trombone 1" is the brass-band tenor), a lone voice 1 also finds an
   // unnumbered "Tenor trombone", and the solo voice finds "Solo tenor trombone".
-  const tromb = stripKey(dropUsualKey(wc)).match(/^trombone (\d+|solo)$/)
+  const tromb = stripKey(dropUsualKey(wc)).match(/^trombone (\d+|solo|junior)$/)
   if (tromb) {
     const targets = [`tenor trombone ${tromb[1]}`]
     if (tromb[1] === "1") targets.push("tenor trombone")
@@ -262,12 +262,12 @@ export function matchVoice(wanted: string, panel: ReadonlyArray<string>): string
   // An Eb horn is the tenor horn (althorn): American editions print "2nd Eb
   // Horn", the band's list says "Tenor horn in eb 2". Only when the band has
   // no "Horn in Eb" voice of that number (matched above).
-  const ebHorn = wc.match(/^horn eb (\d+|solo)$/)?.[1]
+  const ebHorn = wc.match(/^horn eb (\d+|solo|junior)$/)?.[1]
   if (ebHorn) return matchVoice(`tenor horn Eb ${ebHorn}${w.clef ? ` ${w.clef}` : ""}`, panel)
 
   // A keyless horn is in its default key: "horn 1" finds "Horn in F 1".
   for (const [name, key] of Object.entries(DEFAULT_KEY)) {
-    const rest = wc.match(new RegExp(`^${name} (\\d+|solo)$`))?.[1]
+    const rest = wc.match(new RegExp(`^${name} (\\d+|solo|junior)$`))?.[1]
     if (rest) return matchVoice(`${name} ${key} ${rest}${w.clef ? ` ${w.clef}` : ""}`, panel)
   }
 

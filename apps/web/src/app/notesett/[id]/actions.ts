@@ -29,6 +29,7 @@ import {
 import { deleteNoteSet } from "@/app/actions"
 import { keepPageInSet, promoteVersion, setPageVerdict as writePageVerdict } from "@/lib/page-review"
 import type { PageVerdict } from "@/lib/page-verdict"
+import { barFactsUrls } from "@/lib/bar-facts-store"
 import { hasLiveOriginal } from "@/lib/original-scan"
 import { STAGING_HREF } from "@/lib/staging-href"
 import { mergeNoteSetInto } from "@/lib/note-set-merge"
@@ -1240,9 +1241,12 @@ export async function deleteFile(fileId: string) {
   // A page that failed early can have an original and nothing else.
   if (urls.length > 0 || file.originalExpiresAt) {
     const storage = getStorage(urls[0] ? detectModeFromUrl(urls[0]) : file.noteSet.storageMode)
-    await storage.deleteByUrls(
-      file.originalExpiresAt ? [...urls, storage.getUrl(fileId, "original")] : urls,
-    )
+    await storage.deleteByUrls([
+      ...urls,
+      ...(file.originalExpiresAt ? [storage.getUrl(fileId, "original")] : []),
+      // What the OMR service read from the page goes with it.
+      ...(await barFactsUrls([fileId], storage)),
+    ])
   }
 
   await db.delete(stageRuns).where(eq(stageRuns.fileId, fileId))

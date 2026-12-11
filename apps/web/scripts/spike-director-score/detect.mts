@@ -4,8 +4,9 @@
  * at ANALYSIS_WIDTH; callers scale coordinates back to the source image.
  */
 import sharp from "sharp"
+import { STAFF_ANALYSIS_WIDTH, detectStaves as detectStaffGeometry, staffLineRow } from "@notegruva/core/music"
 
-export const ANALYSIS_WIDTH = 2000
+export const ANALYSIS_WIDTH = STAFF_ANALYSIS_WIDTH
 const INK = 170
 
 export interface Bar {
@@ -58,88 +59,6 @@ function ink(g: Gray, x: number, y: number): boolean {
   return g.data[y * g.w + x] < INK
 }
 
-/** Rows that are staff lines: peaks of the row ink profile. */
-export function findStaffLines(g: Gray): number[] {
-  // only a middle strip: over the full width, a few tenths of a degree of
-  // skew smear each line across many rows
-  const x0 = Math.round(g.w * 0.3)
-  const x1 = Math.round(g.w * 0.7)
-  const prof = new Float64Array(g.h)
-  for (let y = 0; y < g.h; y++) {
-    let n = 0
-    for (let x = x0; x < x1; x++) if (ink(g, x, y)) n++
-    prof[y] = n
-  }
-  // a slightly skewed line spreads over 2-3 rows: smooth over 3 rows
-  const sm = new Float64Array(g.h)
-  for (let y = 1; y < g.h - 1; y++) sm[y] = prof[y - 1] + prof[y] + prof[y + 1]
-  const centers: number[] = []
-  for (let y = 4; y < g.h - 4; y++) {
-    const v = sm[y]
-    if (v < (x1 - x0) * 0.5) continue
-    if (v < sm[y - 1] || v < sm[y + 1] || v < sm[y - 2] || v < sm[y + 2]) continue
-    if (v === sm[y - 1]) continue
-    // a line is a sharp peak; a dense band of notes is not
-    if (sm[y - 4] > v * 0.6 && sm[y + 4] > v * 0.6) continue
-    centers.push(y)
-  }
-  return centers
-}
-
-function groupStaves(lines: number[], strength: (y: number) => number): Array<{ lines: number[] }> {
-  // dominant staff-line pitch: the most common gap between neighbouring lines
-  const hist = new Map<number, number>()
-  for (let i = 1; i < lines.length; i++) {
-    const gp = Math.round(lines[i] - lines[i - 1])
-    if (gp >= 8 && gp <= 40) hist.set(gp, (hist.get(gp) ?? 0) + 1)
-  }
-  let pitch = 0
-  let best = 0
-  for (const [gp, n] of hist) {
-    const score = n + (hist.get(gp - 1) ?? 0) + (hist.get(gp + 1) ?? 0)
-    if (score > best) {
-      best = score
-      pitch = gp
-    }
-  }
-  if (pitch === 0) return []
-  const near = (y: number): number | undefined => lines.find((l) => Math.abs(l - y) <= 2.5)
-  // every chain of evenly spaced lines is a candidate; keep the strongest
-  // non-overlapping ones (a text row just above a staff can start a chain too)
-  const cands: Array<{ lines: number[]; score: number }> = []
-  for (const y of lines) {
-    const found = [y]
-    for (let k = 1; k < 5; k++) {
-      const n = near(found[k - 1] + pitch)
-      if (n === undefined) break
-      found.push(n)
-    }
-    if (found.length === 5) {
-      cands.push({ lines: found, score: found.reduce((acc, l) => acc + strength(l), 0) })
-    } else if (found.length === 4) {
-      // a faded or short staff: infer the missing outer line
-      const up = [found[0] - pitch, ...found]
-      const down = [...found, found[3] + pitch]
-      const pick = strength(up[0]) >= strength(down[4]) ? up : down
-      cands.push({ lines: pick, score: found.reduce((acc, l) => acc + strength(l), 0) * 0.9 })
-    }
-  }
-  cands.sort((x, y) => y.score - x.score)
-  const out: Array<{ lines: number[] }> = []
-  for (const c of cands) {
-    const overlaps = out.some((o) => c.lines[0] <= o.lines[4] + pitch && c.lines[4] >= o.lines[0] - pitch)
-    if (!overlaps) out.push({ lines: c.lines })
-  }
-  return out.sort((x, y) => x.lines[0] - y.lines[0])
-}
-
-function rowInk(g: Gray, y: number): number {
-  if (y < 1 || y >= g.h - 1) return 0
-  let n = 0
-  for (let x = 0; x < g.w; x++) if (ink(g, x, y - 1) || ink(g, x, y) || ink(g, x, y + 1)) n++
-  return n
-}
-
 /**
  * A staff found on the page. `lines` are the reference rows; scans are never
  * perfectly straight, so `shift[x]` says how far the staff sits from them at
@@ -152,68 +71,7 @@ interface Geo {
 }
 
 function ly(geo: Geo, k: number, x: number): number {
-  return Math.round(geo.lines[k] + geo.shift[Math.max(0, Math.min(geo.shift.length - 1, x))])
-}
-
-function trackShift(g: Gray, lines: number[], pitch: number): Float32Array {
-  const step = 32
-  const half = 48
-  const maxDy = Math.max(4, Math.round(pitch * 0.45))
-  const blocks: Array<number | null> = []
-  for (let xc = 0; xc < g.w; xc += step) {
-    let best = -1
-    let bestDy = 0
-    for (let dy = -maxDy; dy <= maxDy; dy++) {
-      let n = 0
-      for (let x = Math.max(0, xc - half); x < Math.min(g.w, xc + half); x++) {
-        for (const l of lines) {
-          const y = Math.round(l + dy)
-          if (y >= 0 && y < g.h && ink(g, x, y)) n++
-        }
-      }
-      if (n > best) {
-        best = n
-        bestDy = dy
-      }
-    }
-    const window = Math.min(g.w, xc + half) - Math.max(0, xc - half)
-    blocks.push(best >= window * 5 * 0.6 ? bestDy : null)
-  }
-  // fill blocks without staff from the nearest known block, walking outwards
-  // from the middle so the staff body sets the trend
-  const filled = blocks.map((v, i) => {
-    if (v !== null) return v
-    for (let d = 1; d < blocks.length; d++) {
-      const l = blocks[i - d]
-      const r = blocks[i + d]
-      if (l !== undefined && l !== null) return l
-      if (r !== undefined && r !== null) return r
-    }
-    return 0
-  })
-  // median of 5 to drop a block pulled off by a beam
-  const med = filled.map((_, i) => {
-    const win = filled.slice(Math.max(0, i - 2), i + 3).sort((x, y) => x - y)
-    return win[Math.floor(win.length / 2)]
-  })
-  const shift = new Float32Array(g.w)
-  for (let x = 0; x < g.w; x++) {
-    const f = x / step
-    const i = Math.min(med.length - 1, Math.floor(f))
-    const j = Math.min(med.length - 1, i + 1)
-    shift[x] = med[i] + (med[j] - med[i]) * (f - i)
-  }
-  return shift
-}
-
-/** How many of the 5 staff lines have ink at column x. */
-function linesAt(g: Gray, x: number, geo: Geo): number {
-  let n = 0
-  for (let k = 0; k < 5; k++) {
-    const yy = ly(geo, k, x)
-    if (ink(g, x, yy) || ink(g, x, yy - 1) || ink(g, x, yy + 1)) n++
-  }
-  return n
+  return staffLineRow(geo, k, x)
 }
 
 /** Longest vertical ink run through column x inside [y0, y1]. */
@@ -251,48 +109,18 @@ function boxInk(g: Gray, geo: Geo, x0: number, x1: number, dy0: number, dy1: num
   return total === 0 ? 0 : n / total
 }
 
+/** Staves from `@notegruva/image` (the detector moved there on 2026-12-10), plus the bars on each. */
 export function detectStaves(g: Gray): Staff[] {
-  const staves: Staff[] = []
-  for (const { lines } of groupStaves(findStaffLines(g), (y) => rowInk(g, Math.round(y)))) {
-    const pitch = (lines[4] - lines[0]) / 4
-    const geo: Geo = { lines, pitch, shift: trackShift(g, lines, pitch) }
-
-    // horizontal extent: columns where >=4 staff lines have ink, allow small gaps
-    const on = new Uint8Array(g.w)
-    for (let x = 0; x < g.w; x++) on[x] = linesAt(g, x, geo) >= 4 ? 1 : 0
-    // segments of the staff (a Coda printed on the same row is its own segment)
-    const segs: Array<[number, number]> = []
-    let s = -1
-    let gap = 0
-    for (let x = 0; x <= g.w; x++) {
-      if (x < g.w && on[x]) {
-        if (s < 0) s = x
-        gap = 0
-      } else if (s >= 0) {
-        gap++
-        if (gap > pitch * 2.5 || x === g.w) {
-          const e = x - gap
-          if (e - s > pitch * 12) segs.push([s, e])
-          s = -1
-          gap = 0
-        }
-      }
-    }
-    for (const [left, right] of segs) {
-      const mid = Math.round((left + right) / 2)
-      staves.push({
-        top: ly(geo, 0, mid),
-        bottom: ly(geo, 4, mid),
-        pitch,
-        left,
-        right,
-        shift: geo.shift,
-        refTop: lines[0],
-        bars: findBars(g, geo, left, right),
-      })
-    }
-  }
-  return staves
+  return detectStaffGeometry({ data: g.data, width: g.w, height: g.h }).map((staff) => ({
+    top: staff.top,
+    bottom: staff.bottom,
+    pitch: staff.pitch,
+    left: staff.left,
+    right: staff.right,
+    shift: staff.shift,
+    refTop: staff.lines[0],
+    bars: findBars(g, staff, staff.left, staff.right),
+  }))
 }
 
 function findBars(g: Gray, geo: Geo, left: number, right: number): Bar[] {

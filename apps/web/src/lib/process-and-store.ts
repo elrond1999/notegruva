@@ -365,7 +365,7 @@ export async function preparePageAndStore(
   noteSetId: string,
   pageBuffer: Buffer,
   storage: BlobStorage,
-  context: { pageNumber?: number } = {},
+  context: { pageNumber?: number; longSideMm?: number } = {},
 ): Promise<void> {
   // Must land before `raw` is overwritten below. Runs beside the slow orient and
   // clean, so it adds no time to the page, and it never rejects.
@@ -373,8 +373,12 @@ export async function preparePageAndStore(
   // The scan check needs the page as it came in, which `originalKept` only
   // yields the first time: a page claimed again may be reading its cleaned self,
   // whose crop margin looks like a cut. Runs beside orient and clean, so its
-  // email leaves long before this page is done, and it never rejects.
-  const scanChecked = originalKept.then((kept) => (kept ? checkScanCut(file.id, kept) : null))
+  // email leaves long before this page is done, and it never rejects. An image
+  // file has no known size on paper, so there is nothing to judge it by.
+  const { longSideMm } = context
+  const scanChecked = originalKept.then((kept) =>
+    kept && longSideMm !== undefined ? checkScanCut(file.id, kept, longSideMm) : null,
+  )
   const { slices, orientAnalysis, cleanAnalysis } = await preparePageSlices(
     pageBuffer,
     file.originalName,

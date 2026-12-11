@@ -38,13 +38,17 @@ import { categoryRulesOutVoice } from "@/lib/voice-unassigned"
 
 const log = logger("pipeline")
 
+/** How `preparePageAndStore` names the parts cut from one page. */
+const SPLIT_PAGE_NAME = / \(del \d+\)$/
+
 /** `files.assigned_instrument` as stored. */
 interface StoredInstrument {
   name?: string
   key?: string
   voice?: number
   clef?: Clef
-  group?: string
+  group?: InstrumentGroupKey
+  label?: string
   pageIndex?: number
 }
 
@@ -445,13 +449,16 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
     )
 
   const ocrById = new Map<string, string>()
+  const rawLinesById = new Map<string, string[]>()
   const fullTextById = new Map<string, string>()
   const hashById = new Map<string, string>()
   for (const r of extractRows) {
     if (!r.fileId || !r.result) continue
     const result = r.result as { ocrText?: string; rawLines?: Array<{ text?: string }>; imageHash?: string }
     if (result.ocrText) ocrById.set(r.fileId, result.ocrText)
-    const fullText = (result.rawLines ?? []).map((l) => l.text ?? "").join("\n")
+    const rawLines = (result.rawLines ?? []).map((l) => l.text ?? "")
+    if (rawLines.length > 0) rawLinesById.set(r.fileId, rawLines)
+    const fullText = rawLines.join("\n")
     if (fullText) fullTextById.set(r.fileId, fullText)
     if (result.imageHash) hashById.set(r.fileId, result.imageHash)
   }
@@ -459,6 +466,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
   const stageInputs: VoiceDedupeFileInput[] = candidates.map((c) => {
     const imageHash = hashById.get(c.id)
     const fullText = fullTextById.get(c.id)
+    const rawLines = rawLinesById.get(c.id)
     return {
       fileId: c.id,
       slot: c.slot,
@@ -469,6 +477,9 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       createdAtMs: c.createdAtMs,
       ...(imageHash ? { imageHash } : {}),
       ...(fullText ? { fullText } : {}),
+      // The numbered titles and part lines are read from these: another song
+      // of a song book or another part is never a second scan.
+      ...(rawLines ? { rawLines } : {}),
       ...(c.pageIndex !== undefined ? { pageIndex: c.pageIndex } : {}),
       ...(c.firstPage ? { firstPage: true } : {}),
       ...(c.clef !== undefined ? { clef: c.clef } : {}),
@@ -714,6 +725,11 @@ async function runAnalyzeScoped(
         duplicateOfId: files.duplicateOfId,
         ignoredAt: files.ignoredAt,
         cleanAnalysis: files.cleanAnalysis,
+        originalName: files.originalName,
+        sourceId: files.sourceId,
+        sourcePageNumber: files.sourcePageNumber,
+        assignedInstrument: files.assignedInstrument,
+        assignedInstrumentSource: files.assignedInstrumentSource,
       })
       .from(files)
       .where(and(eq(files.noteSetId, noteSetId), eq(files.status, "done")))
@@ -812,6 +828,8 @@ async function runAnalyzeScoped(
       const extract = extractMap.get(f.id)
       if (!extract) continue
       const cleanAnalysis = f.cleanAnalysis as { imageType?: ImageType } | null
+      const placedOn =
+        f.assignedInstrumentSource === "manual" ? (f.assignedInstrument as StoredInstrument | null) : null
       analyzeInputs.push({
         fileId: f.id,
         ocrText: extract.ocrText,
@@ -822,6 +840,12 @@ async function runAnalyzeScoped(
         imageHash: extract.imageHash,
         imageType: cleanAnalysis?.imageType,
         detectedClef: extract.detectedClef,
+        ...(f.sourceId && f.sourcePageNumber !== null && !SPLIT_PAGE_NAME.test(f.originalName)
+          ? { sheet: { sourceId: f.sourceId, pageNumber: f.sourcePageNumber } }
+          : {}),
+        ...(placedOn?.name
+          ? { placedOn: { ...placedOn, name: placedOn.name, key: placedOn.key ?? "", voice: placedOn.voice ?? 1 } }
+          : {}),
       })
     }
 

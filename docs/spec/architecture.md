@@ -116,6 +116,16 @@ See `docs/plans/static-marketing-site.md` and `apps/marketing/README.md`.
 
 `apps/sftp-gateway` is a small long-running Node process, deployed as its own Fly app (`notegruva-sftp`), that printers upload scans to over SFTP. It is the transport half of the SFTP ingestion channel and, like the email Worker, holds no policy: it checks logins against the web app, buffers each uploaded file to a temp file, and POSTs it to `/api/ingest/sftp/upload` when the printer closes it. When the app says a batch will be quiet at a given time, the gateway sets a timer and calls `/api/ingest/sftp/close` then. Built on `ssh2` (MIT). It runs one always-on `shared-cpu-1x` machine (`min_machines_running = 1`), because its timers must outlive the printer's connection, and needs a dedicated IPv4 address, since Fly's shared IPv4 only carries HTTP. Setup lives in `apps/sftp-gateway/README.md`. Locally, `pnpm dev:sftp` runs it against the dev web app with a generated host key and a fixed dev token; the production host key and token are never pulled to a developer machine. See *SFTP ingestion*.
 
+### OMR service (Fly app)
+
+`apps/omr` is a small Python service, deployed as its own Fly app (`notegruva-omr`), that reads the music on a page with homr and answers with the page's **bar facts**: for each bar its rhythm, attack positions, dynamic marks and pitch classes, plus the key and where each system starts. Like the SFTP gateway it holds no policy and never sees an org, a set or a title. It asks the web app for work (`POST /api/omr/claim`, shared secret `OMR_SECRET`), downloads the cleaned page from the path in the answer (`GET /api/omr/page?file=<id>`, which serves a page only while the service has it claimed), reads it, and posts the bar facts or the failure to `/api/omr/result`. A failure is named by its kind only (`NoStaffs`, `PageTimeout`, an error's class name), never by its message. A page that takes more than four minutes is given up. Without `OMR_SECRET` in the web app the four routes answer 404.
+
+homr's own output (MusicXML, its log, a teaser image) holds the notes of the page. It stays in a temp folder that is deleted after each page, everything homr prints is thrown away, and the service logs page ids, timings and the kind of a failure only.
+
+It has no always-on machine and nothing connects to it (no Fly service). The web app starts one machine (`performance-2x`, 4 GB) through the Machines API when it queues reading work (`lib/omr-machine.ts`, with `OMR_MACHINES_TOKEN`, a deploy token of the OMR app: the web app's own token does not reach another app). The service stops itself after two minutes with nothing to claim, like a worker, and after four hours whatever happens. It has no database, so when it stops it tells the web app how long it lived (`POST /api/omr/stopped`), and the web app writes its `machine.life` row. homr's ONNX sessions are held to two threads each: with its defaults every session uses every core.
+
+The periodic sweep (`/api/ingest/sftp/sweep`) is the safety net (`sweepMusicPass`): it starts the machine again while pages wait, makes the verdicts for a batch whose last answer was lost, and gives up a page that has waited two hours, so nothing waits for ever when the machine cannot start.
+
 ### CLI (local Node.js)
 
 A thin command-line wrapper (`@notegruva/cli`) for batch processing outside the web app. Runs on the developer's machine with full filesystem access.
@@ -123,6 +133,10 @@ A thin command-line wrapper (`@notegruva/cli`) for batch processing outside the 
 - Delegates to `@notegruva/core` for all processing.
 - Uses the local filesystem as storage — reads from `data/inbox/`, writes to `data/library/`.
 - No database — filesystem-as-database with deterministic naming: `<song-slug>--arr-<arranger-slug>/<instrument-slug>-<voice>.ext`.
+
+### Operator commands (local Node.js)
+
+`pnpm ops <command>` runs a command from `apps/web/src/ops/` on the owner's machine, against the environment in `apps/web/.env.local` (production after `pnpm env:pull`). They live in the web app because they use its database and storage code. A command that writes is a dry run until `--execute`, and every write goes through `ctx.apply`, which only reports in a dry run. Flags are typed (`@commander-js/extra-typings`, a dev dependency like the rest of this tooling). How to write one: `defineOpsCommand` in `src/ops/define.ts` and the `ops-cli` skill.
 - Has access to system binaries (poppler for PDF splitting, native tesseract). The Fly container installs the same binaries, so the CLI and web app no longer diverge on this axis.
 - Run during development: `npx tsx packages/cli/src/index.ts <command>`.
 
@@ -137,13 +151,13 @@ A polling process (`apps/web/worker.ts`) that drives the file-processing queue d
 
 ## Dependency policy
 
-The Fly+Docker runtime removes most technical limits on which packages we can ship — native binaries, system services, long-lived processes, and on-disk work are all available. The remaining constraint is **legal**: Notegruva is the origin codebase, but the productized offering ([[project_brand_pagium]]) ships as a commercial product, so every dependency must be compatible with proprietary distribution and SaaS hosting.
+The Fly+Docker runtime removes most technical limits on which packages we can ship: native binaries, system services, long-lived processes, and on-disk work are all available. The remaining constraint is **legal**. Notegruva is open source under AGPL-3.0-only (`LICENSE`, public repository) and runs as a hosted service that organizations pay for. So every dependency must have a license that lets its code be part of an AGPL-3.0 program and be run for others for money.
 
-Before adding a new runtime dependency, check the license against this list. The same rules apply transitively — if a permissively-licensed package pulls in a copyleft dependency at runtime, treat it as that copyleft license.
+Before adding a new runtime dependency, check the license against this list. The same rules apply transitively: if a package pulls in a dependency with a stricter license at runtime, treat the package as having that stricter license.
 
 ### Allowed by default
 
-Permissive licenses with no copyleft or use restrictions. Add freely.
+Permissive licenses, and the copyleft licenses that fit AGPL-3.0. Add freely.
 
 - MIT
 - Apache-2.0
@@ -151,34 +165,37 @@ Permissive licenses with no copyleft or use restrictions. Add freely.
 - ISC
 - Unlicense, CC0-1.0
 - Zlib
+- AGPL-3.0 (our own license)
+- GPL-3.0, and GPL-2.0 "or later" (used as GPL-3.0)
+- LGPL-2.1, LGPL-3.0
+- MPL-2.0
+- EUPL-1.2
 
 ### Allowed with care
 
-Weak copyleft. Allowed only as an unmodified dependency consumed at the package boundary; if we need to patch the upstream source, escalate.
-
-- LGPL-2.1, LGPL-3.0 — dynamic linking / npm-style consumption only
-- MPL-2.0 — file-level copyleft; fine as a dependency, do not paste MPL source into our files
-- EUPL-1.2 — treated as weak copyleft
+- **A copyleft dependency we change** (AGPL, GPL, LGPL, MPL, EUPL). The changed source must be public under that dependency's own license. Keep the change in this repository, and keep the license text and copyright notices of the files.
+- **Source copied into our files** from any dependency keeps its license header and copyright notice.
+- **Model weights and data under CC BY 4.0 or CC BY-SA 4.0.** Credit the source (name, author, license, link) in the README of the app or package that uses it. If we share a changed copy of CC BY-SA material, it carries the same license.
+- **GPL-2.0-only.** It cannot be combined with AGPL-3.0 in one program. Allowed only as a separate program we call over IPC (see *Process*), never as a package imported into our code.
 
 ### Disallowed
 
-Strong copyleft and source-available licenses that conflict with shipping a closed-source commercial product or with SaaS hosting:
+Licenses that do not fit AGPL-3.0, or that forbid running the code as a paid service:
 
-- GPL-2.0, GPL-3.0 (any variant without a linking exception)
-- AGPL-3.0 — explicitly forbidden; the "network use" clause triggers source disclosure for our hosted product
-- SSPL, Elastic License v2, BSL — source-available, not OSS
-- Any "non-commercial use only" / "research use only" / "free for personal use" license
+- GPL-2.0-only code imported into our code (see *Allowed with care*)
+- SSPL, Elastic License v2, BSL: source-available, not open source
+- Any "non-commercial use only" / "research use only" / "free for personal use" license, also for model weights and data (CC BY-NC and the like)
 - Custom or unspecified license fields in `package.json`
 
 ### Build-time / dev-only exceptions
 
-Tools that run only in CI or on a developer machine (linters, formatters, code generators, type checkers, test runners) are not distributed and do not contaminate the runtime. GPL-licensed dev tools are acceptable in that role. Anything that ships in the Docker image or in `dependencies` (not just `devDependencies`) is **runtime** for this policy.
+Tools that run only in CI or on a developer machine (linters, formatters, code generators, type checkers, test runners) are not part of what we ship or run for others. GPL-licensed dev tools, GPL-2.0-only included, are acceptable in that role. Anything that ships in a Docker image or in `dependencies` (not just `devDependencies`) is **runtime** for this policy.
 
 ### Process
 
 - New runtime dep → confirm the license in `node_modules/<pkg>/package.json` and `LICENSE`, not just on the registry page; many packages have outdated license fields.
 - Note the license in the PR description for anything outside the "Allowed by default" list.
-- System packages added to the Dockerfile go through the same check. The current additions (`poppler-utils` GPL-2.0, `tesseract-ocr` Apache-2.0) are both OK because they run as separate processes invoked by IPC, not linked into our binary — system packages installed via `apt` and called over IPC are equivalent to "Allowed with care" use of LGPL, not copyleft contamination of our source.
+- System packages added to the Dockerfile go through the same check. The current additions are `poppler-utils` (GPL-2.0) and `tesseract-ocr` (Apache-2.0). poppler is fine because it runs as a separate program called over IPC, not linked into our code.
 
 ## Package architecture
 
@@ -220,6 +237,8 @@ The graph is acyclic. Domain orchestrations that *consume* the generic primitive
 | Sheet-music vision prompts + reply parsing | `packages/core/src/vlm-tasks/` | The caller owns *what we ask*; stays domain-specific |
 | Text parsing (OCR → metadata) | `packages/parser/src/` | Pure functions, zero dependencies, fast to test |
 | Pipeline stage definitions | `packages/core/src/pipeline/` | DAG shape is universal; execution is runtime-specific |
+| Comparing pages by their music (bar facts, the bar score, the plan and the verdict) | `packages/core/src/music/` | Pure functions over bar facts; the web app does the I/O (`lib/music-pass.ts`) |
+| Reading the music on a page (homr) | `apps/omr/` | Python, its own Fly app; holds no policy |
 | Pipeline orchestration (DB updates, blob I/O) | `apps/web/src/lib/run-*.ts` | Depends on Drizzle, storage providers, SSE |
 | Storage abstraction | `apps/web/src/lib/storage/` | S3 and local providers behind `BlobStorage` interface |
 | Database schema & migrations | `apps/web/src/db/` | Web-only concern |

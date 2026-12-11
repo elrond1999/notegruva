@@ -146,6 +146,7 @@ async function loadStagingEvidence(
         arrangers: page?.arrangers ?? [],
         credited: page?.credited ?? false,
         fingerprints: page?.fingerprints ?? [],
+        runningTitles: page?.runningTitles ?? [],
       }
     }),
   }))

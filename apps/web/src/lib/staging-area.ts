@@ -5,7 +5,8 @@
  * holder, the staging set of its batch (lib/staging-sets.ts); one section
  * per holder, oldest first, the order later batches sort them in. Pages that
  * may belong to a note set are shown apart, first, as suggestions
- * (lib/staging-suggestions.ts). Read-only; see docs/spec.md, *Batch
+ * (lib/staging-suggestions.ts by what a page prints, lib/music-suggestions.ts
+ * by its music). Read-only; see docs/spec.md, *Batch
  * ingestion* → *Unsorted pages*.
  */
 import { db } from "@/db/index"
@@ -13,6 +14,7 @@ import { files, ingestBatches, noteSets, stageRuns } from "@/db/schema"
 import { hasLiveOriginal } from "@/lib/original-scan"
 import { confirmedScanCutPages, isScanCut } from "@/lib/scan-cut-rules"
 import { readPageEvidence, type ParsedPage } from "@/lib/staged-page-evidence"
+import { suggestByMusic } from "@/lib/music-suggestions"
 import { suggestPlaces } from "@/lib/staging-suggestions"
 import {
   clusterStagedPages,
@@ -203,7 +205,7 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
   })
   const pages = holders.flatMap((h) => h.pages)
   const evidence = await readPageEvidence(pages.map((p) => p.id))
-  const suggestions = await suggestPlaces(
+  const bySuggestionText = await suggestPlaces(
     orgId,
     holders.flatMap((h) =>
       h.pages.flatMap((page) => {
@@ -215,6 +217,7 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
                 title: read.title,
                 arrangers: read.arrangers,
                 fingerprints: read.fingerprints,
+                runningTitles: read.runningTitles,
                 movedFrom: h.movedFromId,
               },
             ]
@@ -222,6 +225,13 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
       }),
     ),
   )
+  // A page with no suggestion from its text may have one from its music.
+  const withText = new Set(bySuggestionText.map((s) => s.pageId))
+  const byMusic = await suggestByMusic(
+    orgId,
+    holders.flatMap((h) => h.pages.filter((page) => !withText.has(page.id)).map((page) => ({ id: page.id, movedFrom: h.movedFromId }))),
+  )
+  const suggestions = [...bySuggestionText, ...byMusic]
   return { ignored, holders, pageById: new Map(pages.map((p) => [p.id, p])), evidence, suggestions }
 }
 

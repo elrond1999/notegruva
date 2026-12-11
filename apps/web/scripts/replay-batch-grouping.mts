@@ -1,7 +1,7 @@
 // Replay the grouping of one real ingest batch: print the title, page type
 // (a `*` marks a page with a credit, which is what makes a cover a title
-// page), arrangers and footer fingerprints the parse stage reads on every page, file by file,
-// and the groups `groupPages` makes of them. Read-only. Use it when a batch
+// page), arrangers, footer fingerprints and running titles (after `~`) the parse stage reads
+// on every page, file by file, and the groups `groupPages` makes of them. Read-only. Use it when a batch
 // was sorted wrong (a song split in two, two songs merged).
 //
 // Run: cd apps/web && npx tsx --env-file=.env.local scripts/replay-batch-grouping.mts <batchId> [<batchId> ...]
@@ -18,7 +18,7 @@
 // order). Every page of an earlier batch is fed, also the ones production
 // has placed since. The title hint is the last batch's.
 
-import { groupPages, hasAnyCredit, type DocumentEvidence } from "@notegruva/core/pipeline"
+import { groupPages, hasAnyCredit, runningTitles, type DocumentEvidence } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import { executeParseStage } from "@notegruva/core/pipeline/stages/parse-stage"
 import { footerFingerprints, marginFingerprints, type Clef, type MarginLine } from "@notegruva/parser"
@@ -121,6 +121,12 @@ for (const doc of documents) {
       ]
     }),
   )
+  const running = new Map(
+    runs.map((run) => {
+      const r = run.result as { rawLines?: OcrLine[]; pageHeight?: number } | null
+      return [run.fileId, runningTitles(r?.rawLines ?? [], r?.pageHeight ?? 0)]
+    }),
+  )
   evidence.push({
     id: doc.id,
     earlier: doc.earlier,
@@ -133,6 +139,7 @@ for (const doc of documents) {
         arrangers: p?.credits.arrangers ?? [],
         credited: p ? hasAnyCredit(p.credits) : false,
         fingerprints: footers.get(row.id) ?? [],
+        runningTitles: running.get(row.id) ?? [],
       }
     }),
   })
@@ -160,7 +167,8 @@ function report(
     for (const page of doc.pages) {
       console.log(
         `  g${groupOf.get(page.id)}  ${((page.pageType ?? "-") + (page.credited ? "*" : "")).padEnd(10)} ${JSON.stringify(page.title).padEnd(40)} ` +
-          `${page.arrangers.join(", ").padEnd(20)} ${(page.fingerprints ?? []).join(" ").padEnd(32)} set=${setOf.get(page.id)}`,
+          `${page.arrangers.join(", ").padEnd(20)} ${(page.fingerprints ?? []).join(" ").padEnd(32)} set=${setOf.get(page.id)}` +
+          ((page.runningTitles?.length ?? 0) > 0 ? `  ~ ${page.runningTitles?.join(" | ")}` : ""),
       )
     }
   }

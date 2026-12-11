@@ -29,6 +29,11 @@ export interface PageEvidence {
    *  and a store's order number printed in the margin of every page of one
    *  purchase (`order:<number>`, `orderFingerprint`). */
   fingerprints?: string[]
+  /** The song's name as a part prints it small on every page, in the line
+   *  at the top or bottom beside the page number ("Mambo - 2"), the page
+   *  number removed (`runningTitles`). It only points at a song the batch
+   *  has found by other means: it never starts or names one. */
+  runningTitles?: string[]
 }
 
 export interface DocumentEvidence {
@@ -357,6 +362,15 @@ export function titlesMatch(a: string, b: string): boolean {
   return substringDistance(needle, haystack) <= allowed
 }
 
+/** Whether two normalized titles print the same numbers. `titlesMatch`
+ *  forgives one letter in five, and in "Flexibility 1" and "Flexibility 3",
+ *  or two symphonies, that letter is the number: another piece. Asked of a
+ *  running title, which is trusted less than the title the parser picks. */
+export function sameNumbers(a: string, b: string): boolean {
+  const numbers = (title: string) => (title.match(/\d+/g) ?? []).sort().join(" ")
+  return numbers(a) === numbers(b)
+}
+
 /** Whether two normalized titles may name the same piece, a misread
  *  included: a strict match, most letters in common, or a shared long word. */
 export function titlesSimilar(a: string, b: string): boolean {
@@ -567,6 +581,16 @@ class TitleWeights {
   addPage(page: PageEvidence, confirmed?: Set<string>): void {
     const title = usableTitle(page.title)
     if (title) this.add(title, pageWeight(page, confirmed))
+  }
+
+  /** Take back what a page that leaves the group added. */
+  removePage(page: PageEvidence, confirmed?: Set<string>): void {
+    const title = usableTitle(page.title)
+    const key = title === null ? undefined : [...this.weights.keys()].find((k) => titlesMatch(k, title))
+    if (key === undefined) return
+    const left = (this.weights.get(key) ?? 0) - pageWeight(page, confirmed)
+    if (left > 0) this.weights.set(key, left)
+    else this.weights.delete(key)
   }
 
   /** Titles by weight, heaviest first. */
@@ -1656,19 +1680,6 @@ export function groupPages(
     join(parent, pages, { follow: false, speaks: silent(parent) })
   }
 
-  // Then each page from an earlier batch is tried against the groups, alone:
-  // the pages around it are not what was scanned around it. It has no scan
-  // order, so no current group, and it joins by title or catalog number or
-  // stays a group of its own. Pages with a title go before the ones a
-  // catalog number alone can place, so a catalog number a titled page brings
-  // into a group is there when its untitled pages ask.
-  const earlierPages = docs.filter((d) => d.earlier).flatMap((d) => d.pages)
-  const titled = (page: PageEvidence) => usableTitle(page.title) !== null
-  for (const page of [...earlierPages.filter(titled), ...earlierPages.filter((p) => !titled(p))]) {
-    const linked = linkedGroup(describe([page], true), undefined, true)
-    join(linked ?? newGroup(), [page], { earlier: true })
-  }
-
   /**
    * The title a group is shown by: its heaviest strong title that is no
    * movement title. A movement names one part of the piece: on 2026-11-19
@@ -1691,6 +1702,99 @@ export function groupPages(
       .ranked()
       .find((t) => !isMovement(t.title))
     return book?.title ?? strong[0]
+  }
+
+  /**
+   * The one song a page's running titles name, or undefined when they name
+   * none or two. A song is a group with a name: a strong title, or the
+   * batch's title hint. The line is small print, the text OCR is least sure
+   * of, so it only points at a song found by other means, and by that song's
+   * name alone: the other titles a group is known by can be a mistake an
+   * earlier rule made (two pages of another piece sitting inside it), and a
+   * running title must not spread it. The numbers in the two must agree. It
+   * says nothing when the page's own title names another song, when the page
+   * credits another arranger, or when its footer says another piece.
+   */
+  const runningTitleSong = (page: PageEvidence): WorkingGroup | undefined => {
+    const read = (page.runningTitles ?? []).flatMap((t) => usableTitle(t) ?? [])
+    if (read.length === 0) return undefined
+    const songs = groups.flatMap((g) => {
+      const name = g.loose || g.pageIds.length === 0 ? null : (nameOf(g) ?? g.hint)
+      return name === null ? [] : [{ group: g, name }]
+    })
+    const names = (title: string) =>
+      songs.filter((song) => titlesMatch(song.name, title) && sameNumbers(song.name, title))
+    const named = [...new Set(read.flatMap(names))]
+    if (named.length !== 1) return undefined
+    const [{ group }] = named
+    const own = usableTitle(page.title)
+    if (own !== null && names(own).some((song) => song.group !== group)) return undefined
+    if (arrangersConflict(group.arrangers, normalizeNames(page.arrangers ?? []))) return undefined
+    const prints = earlierIds.has(page.id) ? trusted([page]).filter(isPrintId) : trusted([page])
+    if (fingerprintsConflict([...group.fingerprints, ...group.earlierCatalogs], prints)) return undefined
+    return group
+  }
+  /** Whether something printed on `page` itself says it belongs to `group`:
+   *  a title the group is known by, or a footer another page of it carries. */
+  const placedByEvidence = (page: PageEvidence, group: WorkingGroup) => {
+    const title = usableTitle(page.title)
+    if (title !== null && titlesInside(group).some((t) => titlesMatch(t, title))) return true
+    const prints = trusted([page])
+    return (
+      prints.length > 0 &&
+      group.pageIds.some((id) => {
+        const other = id === page.id ? undefined : pageById.get(id)
+        return other !== undefined && shareFingerprint(prints, trusted([other]))
+      })
+    )
+  }
+  /** Take one page out of a group it is in by scan order: what it added to
+   *  the group's titles, footers and arrangers leaves with it. */
+  const leave = (group: WorkingGroup, page: PageEvidence) => {
+    group.pageIds = group.pageIds.filter((id) => id !== page.id)
+    const kept = group.pageIds.flatMap((id) => pageById.get(id) ?? [])
+    group.weights.removePage(page, confirmed)
+    const still = trusted(kept)
+    group.fingerprints = group.fingerprints.filter((fp) => still.includes(fp))
+    if ((page.arrangers?.length ?? 0) > 0) group.arrangers = normalizeNames(kept.flatMap((p) => p.arrangers ?? []))
+    if (isTitlePage(page)) {
+      group.unconfirmed = kept.some((p) => isTitlePage(p) && usableTitle(p.title) !== null && !confirmed.has(p.id))
+    }
+  }
+  // Running titles (2026-12-10). A page that nothing printed on it placed
+  // goes to the one song its running titles name: a loose page, a page of a
+  // group that is no song, and a page that is in a song by scan order alone.
+  // A page its own title or footer placed stays where it is. The page is
+  // only added to the song's pages: its title, credit and footer teach the
+  // song nothing, so a running title never names a group or ties another
+  // page to it.
+  const holderOf = new Map(groups.flatMap((g) => g.pageIds.map((id) => [id, g] as const)))
+  for (const page of batchPages) {
+    if ((page.runningTitles?.length ?? 0) === 0) continue
+    const from = holderOf.get(page.id)
+    const song = runningTitleSong(page)
+    if (song === undefined || from === undefined || song === from) continue
+    const isSong = !from.loose && (from.weights.strong().length > 0 || from.hint !== null)
+    if (isSong && placedByEvidence(page, from)) continue
+    leave(from, page)
+    song.pageIds.push(page.id)
+    holderOf.set(page.id, song)
+  }
+
+  // Then each page from an earlier batch is tried against the groups, alone:
+  // the pages around it are not what was scanned around it. It has no scan
+  // order, so no current group, and it joins by title or catalog number or
+  // stays a group of its own. Pages with a title go before the ones a
+  // catalog number alone can place, so a catalog number a titled page brings
+  // into a group is there when its untitled pages ask.
+  const earlierPages = docs.filter((d) => d.earlier).flatMap((d) => d.pages)
+  const titled = (page: PageEvidence) => usableTitle(page.title) !== null
+  for (const page of [...earlierPages.filter(titled), ...earlierPages.filter((p) => !titled(p))]) {
+    const linked = linkedGroup(describe([page], true), undefined, true)
+    // Last, by running title: the page then joins without speaking.
+    const named = linked ? undefined : runningTitleSong(page)
+    if (named) named.pageIds.push(page.id)
+    else join(linked ?? newGroup(), [page], { earlier: true })
   }
 
   // Pages in scan order within each group: a run that waited was placed

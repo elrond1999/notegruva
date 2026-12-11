@@ -1,4 +1,4 @@
-import { SOLO_VOICE } from "@notegruva/parser"
+import { voiceWord } from "@notegruva/parser"
 import type { PageFiling } from "../types.js"
 import path from "node:path"
 
@@ -24,7 +24,7 @@ export function buildTargetPath(
     ? `${songSlug}--arr-${arrangerSlug}`
     : songSlug
 
-  const voiceSlug = voice === SOLO_VOICE ? "solo" : String(voice)
+  const voiceSlug = voiceWord(voice) ?? String(voice)
   const fileParts = [instrumentSlug, keySlug, voiceSlug].filter(Boolean)
   const fileName = `${fileParts.join("-")}${ext}`
 

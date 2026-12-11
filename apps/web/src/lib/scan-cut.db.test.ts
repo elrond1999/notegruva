@@ -16,6 +16,9 @@ const { createId } = await import("./ids.js")
 
 const deps = { listMembers: async () => ["a@korps.no"], orgName: async () => "Korpset" }
 
+/** The longer side of a Letter frame. */
+const LETTER_MM = 279.4
+
 /** A page cut like the Letter scans: black up to 47 rows from the frame's bottom. */
 const cutPage = () =>
   sharp({ create: { width: 3400, height: 4400, channels: 3, background: "#ffffff" } })
@@ -92,14 +95,14 @@ describe.skipIf(!hasTestDb)("the scan check (DB integration)", () => {
 
   it("remembers the cut on the page", async () => {
     const { fileIds } = await seedBatch(1)
-    await checkScanCut(fileIds[0], await cutPage())
+    await checkScanCut(fileIds[0], await cutPage(), LETTER_MM)
     const row = await connectTestDb().query.files.findFirst({ where: eq(files.id, fileIds[0]) })
     expect(row?.scanCut).toMatchObject({ edge: "bottom" })
   })
 
   it("leaves a whole page alone", async () => {
     const { fileIds } = await seedBatch(1)
-    expect(await checkScanCut(fileIds[0], await wholePage())).toBeNull()
+    expect(await checkScanCut(fileIds[0], await wholePage(), LETTER_MM)).toBeNull()
     const row = await connectTestDb().query.files.findFirst({ where: eq(files.id, fileIds[0]) })
     expect(row?.scanCut).toBeNull()
     expect(sendMail).not.toHaveBeenCalled()
@@ -108,16 +111,16 @@ describe.skipIf(!hasTestDb)("the scan check (DB integration)", () => {
   it("mails on the third cut page, and only once", async () => {
     const { batchId, fileIds } = await seedBatch(5)
     const image = await cutPage()
-    await checkScanCut(fileIds[0], image, deps)
-    await checkScanCut(fileIds[1], image, deps)
+    await checkScanCut(fileIds[0], image, LETTER_MM, deps)
+    await checkScanCut(fileIds[1], image, LETTER_MM, deps)
     expect(sendMail).not.toHaveBeenCalled()
 
-    await checkScanCut(fileIds[2], image, deps)
+    await checkScanCut(fileIds[2], image, LETTER_MM, deps)
     expect(sendMail).toHaveBeenCalledTimes(2) // the member and hei@notegruva.no
     const recipients = sendMail.mock.calls.map((call) => (call as unknown as [{ to: string }])[0].to)
     expect(recipients).toEqual(["a@korps.no", "hei@notegruva.no"])
 
-    await checkScanCut(fileIds[3], image, deps)
+    await checkScanCut(fileIds[3], image, LETTER_MM, deps)
     expect(sendMail).toHaveBeenCalledTimes(2)
     expect(await countBatchScanCut(batchId)).toBe(4)
   })
@@ -132,6 +135,6 @@ describe.skipIf(!hasTestDb)("the scan check (DB integration)", () => {
 
   it("never lets a broken image fail the page", async () => {
     const { fileIds } = await seedBatch(1)
-    await expect(checkScanCut(fileIds[0], Buffer.from("not an image"))).resolves.toBeNull()
+    await expect(checkScanCut(fileIds[0], Buffer.from("not an image"), LETTER_MM)).resolves.toBeNull()
   })
 })

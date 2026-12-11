@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SOLO_VOICE } from "@notegruva/parser";
+import { JUNIOR_VOICE, SOLO_VOICE } from "@notegruva/parser";
 import { formatVoiceHeading, splitVoiceHeading } from "./voice-heading";
 
 describe("formatVoiceHeading", () => {
@@ -11,6 +11,10 @@ describe("formatVoiceHeading", () => {
   it("names the solo voice", () => {
     expect(formatVoiceHeading("clarinet", "Bb", SOLO_VOICE)).toBe("clarinet solo (Bb)");
     expect(formatVoiceHeading("vocal", "", SOLO_VOICE)).toBe("vocal solo");
+  });
+
+  it("names a junior part", () => {
+    expect(formatVoiceHeading("clarinet", "Bb", JUNIOR_VOICE)).toBe("clarinet junior (Bb)");
   });
 
   it("adds the clef after the key when asked", () => {

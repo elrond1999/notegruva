@@ -261,15 +261,16 @@ async function processClaimedFile(
     // Time the source-PDF page render (fetch-cached proxy + rasterize). On the
     // source-page path this is otherwise invisible — no `pdf-split` row is
     // emitted — so `pdf-render` closes that gap in stage_timings.
-    const pageBuffer = await timed(
+    const page = await timed(
       { stage: "pdf-render", noteSetId, pageNumber: file.sourcePageNumber },
       () =>
         extractSourcePage(file.sourceId as string, file.sourcePageNumber as number, storage, {
           noteSetId,
         }),
     )
-    await preparePageAndStore(target, noteSetId, pageBuffer, storage, {
+    await preparePageAndStore(target, noteSetId, page.image, storage, {
       pageNumber: file.sourcePageNumber,
+      longSideMm: page.longSideMm,
     })
     return
   }

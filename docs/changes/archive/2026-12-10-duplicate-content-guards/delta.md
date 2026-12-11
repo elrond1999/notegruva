@@ -1,0 +1,28 @@
+# Delta: Pages with different songs or parts are never duplicates
+
+`docs/use-cases.md` is not touched: it says a second scan of a page is kept as
+an older version, and that stays true. The change is in how the pipeline tells
+a second scan from another page.
+
+Changed during the build (2026-12-10), same rules, a closer reading of the
+part line: the label line is taken from `rawLines` and not from the parser's
+`raw`, a cut label and a bare "PART 4" line count, one word may stand in front
+of a flex part line, and the numbers are those of the built rules (see
+*Decisions* in the proposal).
+
+## docs/spec/processing-pipeline.md
+
+### Added: two bullets in *Dedupe*, after **Distinct-instrument guard (flex arrangements)**
+
+> - **Different numbered titles are different pages** (`packages/core/src/pipeline/page-identity.ts`, asked by the dedupe stage and by voice dedupe before any match): a song book or a suite prints a number and a name over each song or movement ("11. O Holy Night", "IV Another Kind of Harmony"). The numbered titles of a page are its `rawLines` that the parser's `movementNumber` reads as a numbered title (an arabic number with a full stop, or a roman numeral) and whose name holds a word of three letters or more; a page can hold two or three. When both pages have at least one and they share no number, the pages are never duplicates, whatever the image and the text say. A page with no numbered title read is compared as before. Every part of a song book has the same layout on every page, so the dHash cannot tell its pages apart: in the song book *18 Christmas Songs* (2026-12-10) voice dedupe hid 46 pages behind another song of the same part, at 6 to 15 bits. On every stored duplicate link in production that day the rule separates 69, all of them different songs or movements, and keeps the 88 whose pages share a numbered title. The rule is asked before the score-page box match too: that match had paired three pairs of different songs of one book, whose score pages are laid out alike (the set titled *Org.*, match 0.25 to 0.27). A title in quotes with no number does not count: OCR drops the quotes on one of two scans, and the rule then separated 20 real rescans.
+> - **Different part lines are different parts** (same file, both steps): a page has two part lines. One is the line its own label was read from (`pickPageInstrument`), taken from `rawLines` as OCR read the whole line, or a label the scanner cut ("RITONE T.C.", `readCutLabel`) when the parser reads no instrument. The parser's `raw` is not that line: it drops a count in front ("1 Trombone Bb" reads as "Trombone Bb", and the 1 is what tells it from "2 Trombone Bb") and joins the label with lines under it (a bar count "(4)" under "Percussion II - 2"). The other is the flex part line in the page's first 12 lines: "Part 3 in C", "Soloist 1 in Bb", "Super Part in F", "Aspirant Solo 2 in Eb", or a bare "PART 4" over the instrument's name; a page that prints two different ones (a flex score, a list of parts) has none. Two pages are never duplicates when both have a flex part line and the name, the number or the key differs ("Super Part in C" and "Part 3 in C"), or when their label lines are the same but for a number ("1 Trombone Bb" and "2 Trombone Bb", "3º Trombone C" and "2° Trombone C"), a clef word ("T.C." and "B.C."), or a word in brackets ("Mallets (high)" and "(low)"). A label line the other page prints too is no difference, since a score page and an instrument list print many labels and which one is read as the page's own is chance. This holds where the distinct-instrument guard cannot: the parser gives "PART 3" and "PART 4" of one instrument the same voice, "1 Trombone" and "2 Trombone" voice 1 both, and a "Super Part" the instruments of the part beside it. On every stored duplicate link in production (2026-12-10) the rule separates 31, all of them different parts (*Pie Jesu* 10, *New kids on the block!* 5, *Kleine Speelmuziek* 5, *Goddess of fire* 3, and 5 more sets), and keeps the 108 with the same flex part line. Not covered: parts whose label is read from another line (a credit "Percussion by ..." read as the label hid 7 percussion parts in *Uprising*), and parts that print the same words and differ only in the notes. Replayed on all of production that day (`replay-dedupe.mts`, both rules): the stage's pairs change in four sets only. Six pages are no longer hidden, each of which printed another song or part than the page it sat behind, and two second scans (of a "T.C." page and of an "in Eb" part) now sit behind their own twin.
+
+### Changed: *Expected instruments*, build order step 2 (`runVoiceDedupe`)
+
+Was:
+
+> Pages with different page markers or different clefs are never merged, whatever the text says.
+
+Becomes:
+
+> Pages with different page markers, different clefs, different numbered titles or different part lines are never merged, whatever the text or the image says. The last two are the rules of the dedupe stage (*Dedupe*: **Different numbered titles are different pages**, **Different part lines are different parts**), read from each page's `rawLines`, which `runVoiceDedupe` passes to the stage. They also hold in the pass that caps a voice at two pages. Without them one voice of a song book, with 15 pages of the same layout, kept one page and hid the rest: a replay of every set in production with both rules (2026-12-10, `replay-voice-dedupe.mts`) hid 71 pages fewer: 70 that printed another song or part than the page they sat behind, and one page 2 of a suite that production already showed. It newly hid one page, a second scan of a "T.C." part, behind its twin, and brought no real second scan back as a second copy.

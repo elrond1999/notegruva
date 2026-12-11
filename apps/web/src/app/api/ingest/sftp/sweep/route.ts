@@ -4,7 +4,8 @@
  * stopped machine left (lib/ingest-recovery.ts, `sweepUnfinished`), and delete
  * expired original scans (lib/original-scan.ts), and check the worker hours
  * of the last 24 hours against the cost alert (lib/cost-alerts.ts), and count
- * the storage once a day (lib/metrics/storage-usage.ts). Behind the gateway's shared secret like the other `/api/ingest/sftp/*` routes.
+ * the storage once a day (lib/metrics/storage-usage.ts), and pick up reading
+ * music that got stuck (lib/music-pass.ts, `sweepMusicPass`). Behind the gateway's shared secret like the other `/api/ingest/sftp/*` routes.
  * Answers the counts so the gateway can log a sweep that did something, and
  * `busy` so it knows whether to keep ticking every minute or back off.
  */
@@ -14,6 +15,7 @@ import { hasRecentIngestWork, sweepUnfinished } from "@/lib/ingest-recovery"
 import { sweepExpiredOriginals } from "@/lib/original-scan"
 import { checkWorkerHours } from "@/lib/cost-alerts"
 import { snapshotStorage } from "@/lib/metrics/storage-usage"
+import { sweepMusicPass } from "@/lib/music-pass"
 import { logger } from "@/lib/log"
 
 const log = logger("cost")
@@ -30,6 +32,12 @@ export async function POST(request: Request) {
   await checkWorkerHours().catch((err: unknown) => {
     log.warn("worker hours check failed", { error: err instanceof Error ? err.message : String(err) })
   })
-  const busy = await hasRecentIngestWork()
+  // Pages waiting to have their music read keep the tick at a minute, so a
+  // machine that stopped too early is started again soon.
+  const music = await sweepMusicPass().catch((err: unknown) => {
+    log.warn("music pass sweep failed", { error: err instanceof Error ? err.message : String(err) })
+    return { waiting: false }
+  })
+  const busy = (await hasRecentIngestWork()) || music.waiting
   return Response.json({ ...batches, ...unfinished, busy })
 }

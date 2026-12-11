@@ -20,6 +20,10 @@
  * screenshot, page tree; lib/external/debug-bundle.ts), keyed by a random id.
  * Never served to a browser; read back by `scripts/sync-debug.mts`, swept after
  * a month.
+ *
+ * `bars` holds the bar facts the OMR service read from a page (lib/bar-facts-store.ts),
+ * keyed by file id. A reduced copy of the notes on a licensed page: never
+ * served to a browser, and tooling prints scores and counts, never the facts.
  */
 export type BlobCategory =
   | "raw"
@@ -30,6 +34,7 @@ export type BlobCategory =
   | "source"
   | "email-hold"
   | "external-debug"
+  | "bars"
 
 /** Extension and MIME type for each category. */
 export const BLOB_CATEGORY_META: Record<BlobCategory, { ext: string; contentType: string }> = {
@@ -41,6 +46,7 @@ export const BLOB_CATEGORY_META: Record<BlobCategory, { ext: string; contentType
   source: { ext: "pdf", contentType: "application/pdf" },
   "email-hold": { ext: "bin", contentType: "application/octet-stream" },
   "external-debug": { ext: "zip", contentType: "application/zip" },
+  bars: { ext: "json", contentType: "application/json" },
 }
 
 export type StorageMode = "local" | "remote"

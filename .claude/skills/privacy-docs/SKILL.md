@@ -30,7 +30,7 @@ or a decision changes.
 | Vendor | Receives | Location |
 |--------|----------|----------|
 | WorkOS | names, emails, memberships, Styreportalen password (Vault) | US |
-| Fly.io | runs web, workers, SFTP gateway; Fly's logs hold the SFTP clients' IP addresses (the gateway logs them for the login lockout) | `arn` (Stockholm), see `fly.toml` |
+| Fly.io | runs web, workers, SFTP gateway and the OMR service (page images and bar facts only, no personal data); Fly's logs hold the SFTP clients' IP addresses (the gateway logs them for the login lockout) | `arn` (Stockholm), see `fly.toml` |
 | PlanetScale | the whole database (shared cluster `shared`, database `notegruva`; billed through Cloudflare, which does not see the data). Neon until 2026-11-16 | `eu-central-1` (Frankfurt), from the host in `DATABASE_URL` |
 | AWS S3 | all scans and page images | `eu-west-1`, see `fly.toml` |
 | Cloudflare | inbound mail (Email Worker), outbound mail (`lib/mail.ts`), marketing site | global |
@@ -50,7 +50,7 @@ public sub-processor list, and give org admins 30 days notice.
 - Existing orgs: banner for admins, read-only after about 30 days until accepted.
 - Improvement logs (`voice_name_corrections`, `manual_actions`) store no member identity: no email, no user id, no hash. Org id, before/after values and OCR text are fine. Do not add member identity to a new analysis log.
 - US vendors are allowed and listed with country and transfer basis.
-- Retention: all org data deleted within 30 days after the agreement ends. `email_deliveries` rows deleted after 12 months. The 12 months is built: `lib/email-retention.ts`.
+- Retention: all org data deleted 3 months after the band stops (owner, 2026-12-09, stated on the marketing page and in the agreement, section 13). For those 3 months the band pays for its storage only, and can come back. Done with `pnpm ops delete-org` (`apps/web/src/ops/commands/delete-org.ts`) (spec, *Deleting an organization*); what counts as the org's data is `ORG_ROW_SETS` in `lib/org-data.ts`, so a new org-scoped table goes there. `email_deliveries` rows deleted after 12 months: `lib/email-retention.ts`.
 - Sub-processor changes: general approval, 30 days notice by mail to admins, public list page.
 - Text: Norwegian, from the Datatilsynet template (https://www.datatilsynet.no, search "databehandleravtale mal"). Version 0 for pilot bands, lawyer review before wider sale.
 - The processor side is the owner as a private person until a company exists.
@@ -60,10 +60,10 @@ public sub-processor list, and give org admins 30 days notice.
 Why: sheet music is licensed, and the owner does not want it sent to an AI
 vendor on a general basis (risk of use for model training).
 
-- The flag is WorkOS org metadata `ai: enabled` (built 2026-11-13, see spec, *AI is opt-in per organization*). No key means no AI. The owner sets it in the WorkOS dashboard.
+- The flag is `ai` on WorkOS's *Feature Flags* page (org metadata until 2026-12-10; see spec, *AI is opt-in per organization*). An org no rule serves has no AI. The owner sets it in the WorkOS dashboard, one org at a time: *Everyone else* stays False, or every org's pages go to the vendor.
 - Without it, all three model calls are skipped: `ocr-vision` and `rehearsal-marks` (page image) and `analyze-metadata` (OCR text). Nothing from the org reaches Anthropic or Gemini.
 - Enforced by an ambient policy (`@notegruva/core/ai-policy`): the web app's default is "no AI", and `withOrgFeature(orgId, "ai", fn)` / `withNoteSetFeature` (`apps/web/src/lib/org-features.ts`) open a scope per org. Unwrapped work sends nothing.
-- New orgs, demo orgs included, start without the key. The owner sets it by hand for the orgs that existed on 2026-11-12.
+- New orgs, demo orgs included, start without the flag.
 - The base agreement does not list any AI vendor and does not cover AI processing. No in-app terms for AI: the owner agrees with each org directly before enabling the flag.
 - A new feature that sends org data to a model must call `aiAllowed()` before the call and run inside a `withOrgFeature(orgId, "ai", fn)` scope.
 
@@ -87,6 +87,5 @@ Quick check: `git grep -il -e databehandler -e agreement_accept origin/main -- a
 - No privacy policy or terms anywhere (app, marketing, docs).
 - No public sub-processor list page.
 - No acceptance table or gate.
-- No "delete the whole org" job.
 - `voice_name_corrections.changed_by`: no longer written, and cleared at boot (2026-11-13). The column is still there; drop it in a later change, from `syncSchema` and the `CREATE TABLE` in `src/instrumentation.ts`.
 - S3 objects are public by URL (unguessable id, no access check on the object). See spec, *S3 provider*.
