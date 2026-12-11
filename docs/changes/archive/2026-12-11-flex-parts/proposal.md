@@ -1,6 +1,6 @@
 # Flex parts know their part number
 
-Status: building
+Status: done
 Date: 2026-12-11
 
 Builds on `2026-12-11-flex-series-sheets` (archived), the rule for the series' info sheet.

@@ -645,6 +645,8 @@ query into the command as text: the wrapper must be the whole command for its
 allow rule to match. To look at the pages a list points at, `contact-sheet.mts`
 (below) with a query on their ids.
 
+**Before/after on the voice table and the archive files of every set:** `replay-voices-files.mts <pages.csv> [--flex]` (run from `apps/web`, over the same export) re-analyzes each set offline and prints its voice rows, what is missing and the planned Styreportalen file names; `!!` marks a set where two voices land in one file. Run it before a change to voice identity or file names is called done: unit tests passed on 2026-12-11 while a set with 21 voices planned 13 files.
+
 **Before/after of a parser change over every page:** `parse-diff.mts` (this folder) runs an old parser build and the current one over the same export and prints every page whose full parse result differs (entries, raw texts, title, scores), which two census outputs do not show. Its header has the three commands (keep the old `dist`, rebuild, diff). On 2026-11-12 (PR 184): 1024 pages, 1 changed, in seconds.
 
 With `--labels` after the two paths it lists only what a person sees: the pages whose page type, own label (`pickPageInstrument`) or title differ, one "was" and one "now" line each. Use both: the plain run counts every changed reading, `--labels` says which pages move to another voice or type. It reads the export of `replay-dedupe.mts sql` too, so one export serves the two dedupe replays and this. On 2026-12-10 (a credit-line rule): 7,024 pages, 26 changed, 22 with another label.

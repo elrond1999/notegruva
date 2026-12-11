@@ -163,7 +163,9 @@ export function voiceLabeler(
   // the label of its first page, so the voice stays one file.
   // A hand-made voice is named by its label too, so the same holds for it.
   const byLabel = (a: AssignedInstrument) => isSharedPart(a.name) || isHandMade(a)
-  const sharedId = (a: AssignedInstrument) => `${a.name}|${a.voice}`
+  // "Part 2 in Eb" and "Part 2 in C" have the same name ("part 2"), so for a
+  // voice with no instrument the key tells them apart.
+  const sharedId = (a: AssignedInstrument) => `${a.name}|${a.voice}|${isHandMade(a) ? a.key : ""}`
   const printed = new Map<string, string>()
   for (const a of instruments) {
     if (byLabel(a) && a.label && !printed.has(sharedId(a))) printed.set(sharedId(a), a.label)

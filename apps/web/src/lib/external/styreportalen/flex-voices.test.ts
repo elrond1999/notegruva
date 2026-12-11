@@ -64,6 +64,13 @@ describe("the sheets of a flex set in Styreportalen", () => {
     ])
   })
 
+  it("stay apart when they name no instrument and differ by key only", () => {
+    const part2 = (key: string) => ({ name: "part 2", key, voice: 1, label: `Part 2 in ${key}`, part: "2", group: "ikke-instrument" })
+    const keys = ["Eb", "Bb", "C"].map(part2)
+    expect(planNotefils(keys.map(page)).map((p) => p.filename)).toEqual(["Part 2 in Eb", "Part 2 in Bb", "Part 2 in C"])
+    expect(proposeMissingVoices(keys, []).map((v) => v.name)).toEqual(["Part 2 in Eb", "Part 2 in Bb", "Part 2 in C"])
+  })
+
   it("get one new voice for each part and key the band lacks", () => {
     const missing = proposeMissingVoices([HORN, TUBA, BASS_CLARINET, SHARED], list("4 in F", "Horn in F 1", "Tuba 1"))
     expect(missing.map((v) => v.name)).toEqual(["Part 7 in Bb", "Part 3 in C"])
