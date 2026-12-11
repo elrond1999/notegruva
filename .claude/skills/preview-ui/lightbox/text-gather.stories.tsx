@@ -32,9 +32,11 @@ const ok = (over: Partial<GatherAnswer>): GatherAnswer => ({
   sets: [],
   ...over,
 });
+const pagesOf = (title: string, count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: `${title}--Trumpet ${i + 1}--`, version: 1 }));
 const sets: GatherAnswer["sets"] = [
-  { id: "polar", title: "West Side Story", count: 14, key: "p", blocked: null },
-  { id: "jul", title: "Latin Favourites", count: 2, key: "j", blocked: "approved" },
+  { id: "polar", title: "West Side Story", count: 14, key: "p", blocked: null, pages: pagesOf("America", 14) },
+  { id: "jul", title: "Latin Favourites", count: 2, key: "j", blocked: "approved", pages: [] },
 ];
 const none: Partial<GatherAnswer> = { unsorted: { count: 0, key: "0" }, sets: [] };
 
@@ -45,7 +47,7 @@ const linesOf = (id: string, staging: boolean): GatherLine[] => {
     {
       text: title,
       box: { left: 0.365, top: 0.045, width: 0.27, height: 0.055 },
-      answer: staging ? ok({ own: 0, sets: [{ ...sets[0], title: "Mambo", count: 8 }] }) : ok({ sets }),
+      answer: staging ? ok({ own: 0, sets: [{ ...sets[0], title: "Mambo", count: 8, pages: [] }] }) : ok({ sets }),
     },
     {
       text: part,

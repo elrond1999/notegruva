@@ -15,6 +15,9 @@ export interface GatherSet {
    *  the person never saw counted do not move. */
   key: string
   blocked: GatherBlock | null
+  /** On a set's page: the counted pages in the set's order, to show before they
+   *  leave it. Empty for a set that gives none, and in the staging area. */
+  pages: Array<{ id: string; version: number | null }>
 }
 
 export interface GatherAnswer {

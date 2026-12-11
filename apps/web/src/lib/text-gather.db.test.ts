@@ -78,7 +78,7 @@ describe.skipIf(!hasTestDb)("gathering pages by a line of text", () => {
     const mambo = await seedSet("Mambo")
     const open = await seedPage(mambo, "Mambo")
     const medley = await seedSet("West Side Story")
-    await seedPage(medley, "Mambo - 2", 0.95)
+    const second = await seedPage(medley, "Mambo - 2", 0.95)
     await seedPage(medley, "Mambo", 0.5)
     const holder = await seedHolder()
     await seedPage(holder, "MAMBO")
@@ -88,7 +88,9 @@ describe.skipIf(!hasTestDb)("gathering pages by a line of text", () => {
     const answer = await countGather(ORG, mambo, open, ["Mambo"])
 
     expect(answer).toMatchObject({ verdict: "ok", songs: 1, own: 1, unsorted: { count: 1 } })
-    expect(answer.sets).toMatchObject([{ title: "West Side Story", count: 1, blocked: null }])
+    expect(answer.sets).toMatchObject([
+      { title: "West Side Story", count: 1, blocked: null, pages: [{ id: second, version: expect.any(Number) }] },
+    ])
   })
 
   it("finds catalog numbers in the middle of a page and order numbers up the edge", async () => {
@@ -146,7 +148,9 @@ describe.skipIf(!hasTestDb)("gathering pages by a line of text", () => {
     const set = await seedSet("Mambo")
     const open = await seedPage(set, "Mambo")
     await seedPage(await seedSet("Whole"), "Mambo")
-    expect((await countGather(ORG, set, open, ["Mambo"])).sets).toMatchObject([{ title: "Whole", blocked: "whole-set" }])
+    expect((await countGather(ORG, set, open, ["Mambo"])).sets).toMatchObject([
+      { title: "Whole", blocked: "whole-set", pages: [] },
+    ])
   })
 
   it("leaves out pages a person moved out of the set or said do not belong", async () => {

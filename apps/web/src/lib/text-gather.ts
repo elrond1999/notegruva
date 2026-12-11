@@ -6,7 +6,7 @@
  * them back. Callers check the org's `gather` flag and the set's access.
  */
 import { createHash } from "node:crypto"
-import { and, desc, eq, inArray, isNotNull, isNull, or, gt, ne, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, gt, ne, sql } from "drizzle-orm"
 import {
   countGatherSongs,
   GATHER_TOP_BAND,
@@ -54,6 +54,8 @@ import { isSyncLocked } from "@/lib/sync-lock"
 interface IndexedPage {
   id: string
   noteSetId: string
+  /** Changes with the image, see `fileImageUrl`. */
+  version: number | null
   text: GatherIndex
 }
 
@@ -64,7 +66,7 @@ interface SetFacts {
   pages: number
 }
 
-/** Every page in use in the org, ready to be matched. */
+/** Every page in use in the org, ready to be matched, each set's in its order. */
 interface OrgPages {
   pages: IndexedPage[]
   sets: Map<string, SetFacts>
@@ -85,6 +87,7 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
         id: files.id,
         noteSetId: files.noteSetId,
         createdAt: files.createdAt,
+        updatedAt: files.updatedAt,
         status: files.status,
         margin: sql<MarginLine[] | null>`${stageRuns.result}->'marginLines'`,
         zone: sql<string[] | null>`jsonb_path_query_array(${stageRuns.result}->'rawLines', ${ZONE_LINES}::jsonpath,
@@ -98,7 +101,8 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
         stageRuns,
         and(eq(stageRuns.fileId, files.id), eq(stageRuns.stage, "extract"), eq(stageRuns.status, "done")),
       )
-      .where(and(eq(noteSets.orgId, orgId), isNull(files.ignoredAt), isNull(files.duplicateOfId))),
+      .where(and(eq(noteSets.orgId, orgId), isNull(files.ignoredAt), isNull(files.duplicateOfId)))
+      .orderBy(asc(files.sortOrder), asc(files.createdAt)),
     db
       .select({
         id: noteSets.id,
@@ -145,6 +149,7 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
       .map((r) => ({
         id: r.id,
         noteSetId: r.noteSetId,
+        version: r.updatedAt?.getTime() ?? null,
         text: indexGatherPage({ zone: r.zone ?? [], numbered: r.numbered ?? [], margin: r.margin ?? [] }),
       })),
     sets: new Map(
@@ -273,10 +278,11 @@ function answerOf(
       const going = unsortedFor(ctx, found, id, fileId)
       // Approved or published takes pages, and is then looked at again.
       const blocked = facts.blocked === "uploading" || facts.blocked === "processing" ? facts.blocked : null
-      return [{ id, title, count: going.length, key: keyOf(going.map((p) => p.id)), blocked }]
+      return [{ id, title, count: going.length, key: keyOf(going.map((p) => p.id)), blocked, pages: [] }]
     }
     const blocked = facts.blocked ?? (pages.length >= facts.pages ? "whole-set" : null)
-    return [{ id, title, count: pages.length, key: keyOf(pages.map((p) => p.id)), blocked }]
+    const shown = blocked ? [] : pages.map((p) => ({ id: p.id, version: p.version }))
+    return [{ id, title, count: pages.length, key: keyOf(pages.map((p) => p.id)), blocked, pages: shown }]
   })
   const verdict = gatherVerdict(
     found.texts.flatMap((t) => readGatherPick(t) ?? []),

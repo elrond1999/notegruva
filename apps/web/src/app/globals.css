@@ -621,6 +621,42 @@ body {
     box-shadow: 0 0 0 1px rgba(190, 120, 0, 0.7);
   }
 }
+/* Pages that would leave a set (gather-set-pages.tsx). */
+.gather-set-link {
+  color: var(--accent-11);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.gather-pages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.gather-pages[data-strip] {
+  display: flex;
+  overflow-x: auto;
+  margin-block: 4px 8px;
+  padding-bottom: 8px;
+}
+.gather-pages[data-strip] > li {
+  flex: 0 0 120px;
+}
+.gather-pages > li {
+  aspect-ratio: 3 / 4;
+  background: var(--gray-a2);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+.gather-pages img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 /* The voice list comes in from the side it stands on. */
 @keyframes voice-panel-side {
   from {

@@ -1,8 +1,10 @@
 "use client"
 
+import { Fragment } from "react"
 import { AlertDialog, Button, Callout, Checkbox, Flex, Heading, IconButton, Spinner, Text, TextField } from "@radix-ui/themes"
 import { pagesText } from "@/lib/staging-suggestion-text"
 import type { GatherAnswer } from "@/lib/text-gather-types"
+import { GatherSetLink, GatherSetPages, GatherSetSection } from "./gather-set-pages"
 import { blockedText, chosenCount, outsideText, ownText, refusalText } from "./text-gather-model"
 import type { TextGather } from "./use-text-gather"
 
@@ -105,9 +107,17 @@ export function TextGatherPanel({ gather, touch = false }: { gather: TextGather;
       </Flex>
 
       <AlertDialog.Root open={question !== null} onOpenChange={(open) => !open && gather.answerQuestion(false)}>
-        <AlertDialog.Content maxWidth="440px">
+        <AlertDialog.Content maxWidth={question?.sets.length ? "680px" : "440px"}>
           <AlertDialog.Title>Flytt {pagesText(question?.pages ?? 0)}?</AlertDialog.Title>
           <AlertDialog.Description size="3">{question?.from}.</AlertDialog.Description>
+          {question && question.sets.length > 0 && (
+            // Scrolls by itself, so the buttons stay in view.
+            <Flex direction="column" gap="4" mt="4" style={{ maxHeight: "50dvh", overflowY: "auto" }}>
+              {question.sets.map((set) => (
+                <GatherSetSection key={set.id} set={set} />
+              ))}
+            </Flex>
+          )}
           {/* Radix puts the focus on Cancel, so Enter pressed twice moves nothing. */}
           <Flex gap="3" mt="5" justify="end">
             <AlertDialog.Cancel>
@@ -153,23 +163,29 @@ function FromElsewhere({ gather, answer, touch }: PartProps) {
               {answer.unsorted.count} {answer.unsorted.count === 1 ? "usortert" : "usorterte"}
             </Text>
           )}
-          {answer.sets.map((set) => (
-            <Text key={set.id} as="label" size="3" color={set.blocked ? "gray" : undefined} style={rowStyle}>
-              <Checkbox
-                checked={set.blocked === null && choice.sets.has(set.id)}
-                disabled={busy !== null || set.blocked !== null}
-                onCheckedChange={(on) => gather.setTicked(set.id, on === true)}
-              />
-              <span>
-                {set.count} i «{set.title}»
-                {set.blocked && (
-                  <Text as="span" size="2" style={{ display: "block" }}>
-                    Kan ikke hentes: {blockedText(set.blocked)}
-                  </Text>
-                )}
-              </span>
-            </Text>
-          ))}
+          {answer.sets.map((set) => {
+            const ticked = set.blocked === null && choice.sets.has(set.id)
+            return (
+              <Fragment key={set.id}>
+                <Text as="label" size="3" color={set.blocked ? "gray" : undefined} style={rowStyle}>
+                  <Checkbox
+                    checked={ticked}
+                    disabled={busy !== null || set.blocked !== null}
+                    onCheckedChange={(on) => gather.setTicked(set.id, on === true)}
+                  />
+                  <span>
+                    {set.count} i <GatherSetLink set={set} />
+                    {set.blocked && (
+                      <Text as="span" size="2" style={{ display: "block" }}>
+                        Kan ikke hentes: {blockedText(set.blocked)}
+                      </Text>
+                    )}
+                  </span>
+                </Text>
+                {ticked && <GatherSetPages set={set} strip />}
+              </Fragment>
+            )
+          })}
         </Flex>
       )}
       {own && (

@@ -20,8 +20,8 @@ const answer = (over: Partial<GatherAnswer> = {}): GatherAnswer => ({
   own: 3,
   unsorted: { count: 22, key: "u" },
   sets: [
-    { id: "polar", title: "Polar Express", count: 8, key: "p", blocked: null },
-    { id: "mambo", title: "Mambo", count: 4, key: "m", blocked: "approved" },
+    { id: "polar", title: "Polar Express", count: 8, key: "p", blocked: null, pages: [{ id: "a", version: 1 }] },
+    { id: "mambo", title: "Mambo", count: 4, key: "m", blocked: "approved", pages: [] },
   ],
   ...over,
 })
@@ -97,9 +97,10 @@ describe("texts", () => {
     expect(gatherQuestion(answer(), setRequest("here", "page", ["x"], answer(), choice), true)).toEqual({
       pages: 30,
       from: "22 usorterte og 8 fra «Polar Express»",
+      sets: [answer().sets[0]],
     })
     const into = stagingRequest("page", ["x"], answer(), answer().sets[0])
-    expect(gatherQuestion(answer(), into, false)).toEqual({ pages: 8, from: "8 usorterte" })
+    expect(gatherQuestion(answer(), into, false)).toEqual({ pages: 8, from: "8 usorterte", sets: [] })
   })
 
   it("says why a text gathers nothing", () => {

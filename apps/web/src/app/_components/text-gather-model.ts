@@ -108,6 +108,8 @@ export function stagingRequest(
 export interface GatherQuestion {
   pages: number
   from: string
+  /** The sets that lose pages, to show them. */
+  sets: GatherSet[]
 }
 
 const list = new Intl.ListFormat("nb", { type: "conjunction" })
@@ -128,6 +130,7 @@ export function gatherQuestion(answer: GatherAnswer, request: GatherRequest, onS
   return {
     pages: unsorted + taken.reduce((n, s) => n + s.count, 0),
     from: fromText(unsorted, taken),
+    sets: taken,
   }
 }
 

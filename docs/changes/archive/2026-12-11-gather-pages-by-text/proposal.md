@@ -58,7 +58,9 @@ counted when the page opens.
 - **A real WorkOS feature flag** (owner, 2026-12-11), slug `gather`. The flag alone
   enables it. There is no setting for directors, since nothing happens until a
   person presses a button.
-- **Counts, no page previews** (owner, 2026-12-11).
+- **Counts for unsorted pages, pictures for pages in other note sets** (owner,
+  2026-12-11, after seeing the first version). The first decision was counts only.
+  Each set's name is also a link.
 - **Pages in other note sets can be taken** (owner, 2026-12-11), but never without
   a tick per set. In the largest organization 51 of 118 set titles are also read in
   another set. A medley, for one, prints the names of its songs.
