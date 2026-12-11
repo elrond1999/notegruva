@@ -47,8 +47,10 @@ as before.
 | Pages in those sets that print no number | 101 of 248. 80 are later pages of a part and can take its number. 21 stay without one |
 | Parts reported missing | 3 sets: *Carol Of The Bells* (5), *12 Easy Christmas Songs* (2), and a set titled *Org.* that holds one part of five |
 
-This was a trial script, not finished code. It missed nothing known, but a report can only
-be as right as the pages in the set: *12 Easy* also has pages of another piece in it.
+This was a trial script, not finished code. It left out two sets that hold flexible music but
+only one part number (*13 Music from the TV-series Stardust* and *Rockin' around the christmas
+tree*); they work as before. A report can only be as right as the pages in the set: *12 Easy*
+also has pages of another piece in it.
 
 ## Out of scope
 
