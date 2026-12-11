@@ -852,6 +852,16 @@ cd apps/web && DATABASE_URL=<local> DEFAULT_STORAGE_MODE=local npx tsx src/ops/i
   `swpScanCenter_<ms>` is the scan time. Move it there and list it in the plan's `ignore`: left visible, the chart
   gives the song false missing parts (6 on Pie Jesu).
 - Taking a wrong cover out of a set does not clear the credits it gave: an analysis writes credits only when it finds some.
+- A page wrongly hidden as a copy goes in the plan's `voices` (`{ page, like, voice? }`): the second run shows it again on
+  the voice of `like`, set by hand. Always give `voice` when `like` is itself renumbered in the same plan.
+
+To find wrongly hidden pages, run `music-check.mts copies` on the whole library and read the low ones against their
+printed text (2026-12-11: 2,962 pairs, 151 under 70% of the rhythm, 11 pages really missing). What the rest were:
+
+- Drum parts, and pairs where one scan read only a few bars (`bars` like `[5, 52]`): the same page, a bad reading.
+- A page behind the wrong part whose true twin is visible: nothing is missing. Compare the hidden page with every shown
+  page of its set (`copies --pairs`) before calling it lost.
+- High rhythm with low pitch (under 0.5) finds trombone 1 behind trombone 2, which the rhythm alone passes.
 
 A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
 credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
