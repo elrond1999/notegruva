@@ -44,6 +44,15 @@ jobs:
           if config['http_service']['processes'] != ['app'] or 'app' not in config['processes']:
               raise SystemExit('fly.staging.toml must route HTTP to the staging web process')
           PY
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+        with:
+          version: '0.5.31'
+      - name: Run strict Fly configuration validation
+        # The CLI asks for a token at startup even when validation uses a local
+        # file. This placeholder is public and cannot authenticate to Fly.
+        env:
+          FLY_API_TOKEN: local-config-validation
+        run: flyctl config validate --strict --config fly.staging.toml
 
   deploy:
     name: Deploy staging
@@ -59,6 +68,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+        with:
+          version: '0.5.31'
       - name: Deploy staging web app
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_STAGING_API_TOKEN }}
