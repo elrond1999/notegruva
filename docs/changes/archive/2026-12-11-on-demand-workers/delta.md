@@ -2,10 +2,23 @@
 
 ## Processing pipeline → Ingestion: pull queue & autoscale
 
-Deployments with `FLY_EPHEMERAL_WORKER_REGION` use app-scoped Fly Machines API access to create workers running the same image as the app. One worker starts when a browser upload begins. While pages are queued, the app targets one worker per `PAGES_PER_MACHINE` outstanding pages across the app, up to `MAX_FLEET` and at most four. Workers poll the shared queue, exit after their idle grace period, and Fly removes them. A ready-check for an existing set wakes a worker when necessary and sends the request over Fly's private network. Staging uses Frankfurt, a dedicated vCPU, 2 GB RAM, one page per worker, 20 pages per worker in the scaling calculation, and a cap of four workers.
+Deployments with `FLY_EPHEMERAL_WORKER_REGION` use app-scoped Fly Machines API access to create workers running the same image as the app. One worker starts when a browser upload begins. While pages are queued, the app targets one worker per `PAGES_PER_MACHINE` outstanding pages across the app, up to `MAX_FLEET`. Workers inherit the app's shutdown settings, poll the shared queue, and exit after `WORKER_IDLE_EXIT_MS` of idle time so Fly can remove them. A ready-check for an existing set wakes a worker when necessary and sends the request over Fly's private network.
 
 ## Operations → Environment variables
 
 `FLY_EPHEMERAL_WORKER_REGION` enables creation and automatic removal of ingest Machines in the specified Fly region. It requires an app-scoped `MACHINES_API_TOKEN` and `INGEST_CLAIM_TOKEN`.
 
-On-demand staging sets `MAX_FLEET` to four. For a fixed fleet, set it to the provisioned machine count.
+Staging sets the worker profile in the deployment's `[env]` section.
+
+```toml
+FLY_EPHEMERAL_WORKER_REGION = 'fra'
+FLY_EPHEMERAL_WORKER_CPU_KIND = 'performance'
+FLY_EPHEMERAL_WORKER_CPUS = '1'
+FLY_EPHEMERAL_WORKER_MEMORY_MB = '2048'
+MAX_FLEET = '4'
+PAGES_PER_MACHINE = '20'
+OCR_CONCURRENCY = '1'
+WORKER_IDLE_EXIT_MS = '120000'
+```
+
+For a fixed fleet, set `MAX_FLEET` to the provisioned machine count.

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const { execute } = vi.hoisted(() => ({ execute: vi.fn() }))
+const { execute, maxFleet } = vi.hoisted(() => ({ execute: vi.fn(), maxFleet: vi.fn() }))
 vi.mock("@/db/index", () => ({ db: { transaction: (run: (tx: unknown) => unknown) => run({ execute }) } }))
-vi.mock("@/lib/ingest-fanout", () => ({ maxFleet: () => 4 }))
+vi.mock("@/lib/ingest-fanout", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/ingest-fanout")>(), maxFleet,
+}))
 
 import { ephemeralMachineConfig, getEphemeralFleet } from "./ephemeral-workers.js"
 
@@ -12,7 +14,7 @@ const caller = {
   name: "web",
   state: "started",
   image_ref: { registry: "registry.fly.io", repository: "staging", digest },
-  config: { env: { BLOB_PATH_PREFIX: "library", FLY_PROCESS_GROUP: "app" }, init: { cmd: ["serve"] } },
+  config: { env: { BLOB_PATH_PREFIX: "library", FLY_PROCESS_GROUP: "app", WORKER_IDLE_EXIT_MS: "90000" }, init: { cmd: ["serve"] } },
 }
 
 function worker(slot: number, state: string) {
@@ -32,6 +34,10 @@ describe("temporary OCR workers", () => {
     vi.stubEnv("FLY_MACHINE_ID", "web-id")
     vi.stubEnv("MACHINES_API_TOKEN", "FlyV1 sample")
     vi.stubEnv("INGEST_CLAIM_TOKEN", "claim")
+    vi.stubEnv("FLY_EPHEMERAL_WORKER_CPU_KIND", undefined)
+    vi.stubEnv("FLY_EPHEMERAL_WORKER_CPUS", undefined)
+    vi.stubEnv("FLY_EPHEMERAL_WORKER_MEMORY_MB", undefined)
+    maxFleet.mockReturnValue(4)
     execute.mockClear()
   })
 
@@ -54,14 +60,43 @@ describe("temporary OCR workers", () => {
           FLY_PROCESS_GROUP: "worker",
           HOSTNAME: "::",
           OCR_CONCURRENCY: "1",
-          WORKER_IDLE_EXIT_MS: "120000",
+          WORKER_IDLE_EXIT_MS: "90000",
         },
         metadata: { fly_process_group: "worker", notegruva_ocr_ephemeral: "true" },
         guest: { cpu_kind: "performance", cpus: 1, memory_mb: 2048 },
+        stop_config: { timeout: "60s" },
         auto_destroy: true,
         restart: { policy: "no" },
       },
     })
+  })
+
+  it("uses the deployment's worker size and inherits the app's shutdown settings", () => {
+    vi.stubEnv("FLY_EPHEMERAL_WORKER_CPU_KIND", "shared")
+    vi.stubEnv("FLY_EPHEMERAL_WORKER_CPUS", "2")
+    vi.stubEnv("FLY_EPHEMERAL_WORKER_MEMORY_MB", "3072")
+    const stopConfig = { signal: "SIGTERM", timeout: "90s" }
+    const app = { ...caller, config: { ...caller.config, stop_config: stopConfig } }
+
+    expect(ephemeralMachineConfig(app, "fra", "notegruva-ocr-1").config).toMatchObject({
+      guest: { cpu_kind: "shared", cpus: 2, memory_mb: 3072 },
+      stop_config: stopConfig,
+    })
+  })
+
+  it("uses the configured fleet limit above four workers", async () => {
+    maxFleet.mockReturnValue(6)
+    const created: string[] = []
+    vi.stubGlobal("fetch", vi.fn(async (address: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        created.push(JSON.parse(String(init.body)).name)
+        return Response.json({})
+      }
+      return Response.json(address.endsWith("web-id") ? caller : [])
+    }))
+
+    expect(await getEphemeralFleet()!.ensure(9)).toMatchObject({ started: 6, failed: 0 })
+    expect(created).toEqual([1, 2, 3, 4, 5, 6].map((i) => `notegruva-ocr-${i}`))
   })
 
   it("serializes provisioning and caps the named slots, accounting for stopped and starting Machines", async () => {

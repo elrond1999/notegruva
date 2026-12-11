@@ -2,7 +2,7 @@ import { isIPv6 } from "node:net"
 import { setTimeout as delay } from "node:timers/promises"
 import { db } from "@/db/index"
 import { authorizationHeader, createFleetScaler } from "@/lib/fleet-scale"
-import { maxFleet } from "@/lib/ingest-fanout"
+import { maxFleet, positiveIngestInt } from "@/lib/ingest-fanout"
 import { logger } from "@/lib/log"
 import { sql } from "drizzle-orm"
 
@@ -20,6 +20,7 @@ interface FlyMachine {
     env?: Record<string, string>
     init?: { cmd?: string[]; entrypoint?: string[] }
     metadata?: Record<string, string>
+    stop_config?: { signal?: string; timeout?: string | number }
   }
   image_ref: { registry: string; repository: string; digest: string }
 }
@@ -44,15 +45,19 @@ export function ephemeralMachineConfig(caller: FlyMachine, region: string, name:
     config: {
       image: `${registry}/${repository}@${digest}`,
       env: {
+        OCR_CONCURRENCY: "1",
         ...caller.config.env,
         FLY_PROCESS_GROUP: "worker",
         HOSTNAME: "::",
-        OCR_CONCURRENCY: "1",
-        WORKER_IDLE_EXIT_MS: "120000",
       },
       init: caller.config.init,
       metadata: { fly_process_group: "worker", [MARKER]: "true" },
-      guest: { cpu_kind: "performance", cpus: 1, memory_mb: 2048 },
+      guest: {
+        cpu_kind: process.env.FLY_EPHEMERAL_WORKER_CPU_KIND === "shared" ? "shared" : "performance",
+        cpus: positiveIngestInt(process.env.FLY_EPHEMERAL_WORKER_CPUS, 1),
+        memory_mb: positiveIngestInt(process.env.FLY_EPHEMERAL_WORKER_MEMORY_MB, 2048),
+      },
+      stop_config: { timeout: "60s", ...caller.config.stop_config },
       auto_destroy: true,
       restart: { policy: "no" },
     },
@@ -66,7 +71,7 @@ function makeFleet() {
   const token = process.env.MACHINES_API_TOKEN?.trim()
   const claimToken = process.env.INGEST_CLAIM_TOKEN?.trim()
   if (!region || !app || !machineId || !token || !claimToken) return null
-  const capacity = Math.max(1, Math.min(4, Math.floor(maxFleet())))
+  const capacity = maxFleet()
 
   const url = `https://api.machines.dev/v1/apps/${encodeURIComponent(app)}/machines`
   async function api(path = "", body?: unknown) {
@@ -92,8 +97,11 @@ function makeFleet() {
       const running = workers.filter((m) => ACTIVE.has(m.state)).length
       const missing = Math.max(0, Math.min(target, capacity) - running)
       const occupied = new Set(workers.map((m) => m.name))
-      const slots = Array.from({ length: capacity }, (_, i) => `notegruva-ocr-${i + 1}`)
-        .filter((name) => !occupied.has(name)).slice(0, missing)
+      const slots: string[] = []
+      for (let i = 1; i <= capacity && slots.length < missing; i++) {
+        const name = `notegruva-ocr-${i}`
+        if (!occupied.has(name)) slots.push(name)
+      }
       if (!slots.length) return { running, started: 0, failed: missing }
 
       const caller = await (await api(`/${encodeURIComponent(machineId!)}`)).json() as FlyMachine
