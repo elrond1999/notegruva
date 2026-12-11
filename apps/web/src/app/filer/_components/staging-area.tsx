@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Lightbox } from "@/app/_components/lightbox"
+import { TextGatherProvider } from "@/app/_components/text-gather-host"
 import type { PickableSet } from "@/app/notesett/_components/note-set-picker"
 import type { StagingArea as StagingAreaData } from "@/lib/staging-area"
 import {
@@ -22,7 +23,16 @@ import { loadImage, rotatePages } from "@/lib/staging-rotate"
 import { StagingAreaView } from "./staging-area-view"
 
 /** The staging area wired to its server actions. */
-export function StagingArea({ area, pickable }: { area: StagingAreaData; pickable: PickableSet[] }) {
+export function StagingArea({
+  area,
+  pickable,
+  canGather,
+}: {
+  area: StagingAreaData
+  pickable: PickableSet[]
+  /** The org has the `gather` flag: lines of text on a page can be tapped. */
+  canGather: boolean
+}) {
   const router = useRouter()
   return (
     <StagingAreaView
@@ -72,7 +82,18 @@ export function StagingArea({ area, pickable }: { area: StagingAreaData; pickabl
         router.refresh()
         return result
       }}
-      lightbox={(props) => <Lightbox {...props} />}
+      lightbox={(props, onGathered) => (
+        <TextGatherProvider
+          enabled={canGather}
+          onSet={null}
+          onGathered={(result) => {
+            onGathered(result)
+            router.refresh()
+          }}
+        >
+          <Lightbox {...props} />
+        </TextGatherProvider>
+      )}
       LinkComponent={Link}
     />
   )

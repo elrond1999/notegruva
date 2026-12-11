@@ -23,6 +23,20 @@ export {
 } from "./group-pages.js"
 export { clusterStagedPages, groupSuggestions, suggestSetsForStagedPages } from "./staging-match.js"
 export { HEADER_BAND, runningTitles } from "./running-titles.js"
+export {
+  countGatherSongs,
+  GATHER_CONFIRM_PAGES,
+  GATHER_CONFIRM_SETS,
+  GATHER_MAX_SONGS,
+  GATHER_TOP_BAND,
+  gatherFits,
+  gatherTextOf,
+  gatherVerdict,
+  indexGatherPage,
+  needsGatherConfirmation,
+  readGatherPick,
+} from "./text-gather.js"
+export type { GatherIndex, GatherPick, GatherText, GatherVerdict } from "./text-gather.js"
 export type {
   PageSuggestion,
   StagedCluster,

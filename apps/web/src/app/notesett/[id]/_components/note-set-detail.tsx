@@ -6,6 +6,7 @@ import { Button, Callout, Flex, Separator, Text } from "@radix-ui/themes";
 import Link from "next/link";
 import { SCAN_GUIDE_HREF } from "@/app/_components/scan-guide";
 import { FileDropzone, UPLOAD_ACCEPT, UPLOAD_TYPES_TEXT } from "./file-dropzone";
+import { TextGatherProvider } from "@/app/_components/text-gather-host";
 import { ReviewBannerItem } from "@/app/notesett/_components/review-banner-item";
 import {
   NoteSetPicker,
@@ -151,6 +152,10 @@ interface NoteSetDetailProps {
   /** The banner of unsorted pages that may belong here, streamed from the
    *  server (unsorted-suggestion-slot.tsx); renders nothing when none do. */
   unsortedSuggestion?: ReactNode;
+  /** The org has the `gather` flag: lines of text on a page can be tapped. */
+  canGather?: boolean;
+  /** "Angre" for the last gathered pages, streamed (gathered-slot.tsx). */
+  gathered?: ReactNode;
   initialFiles: {
     id: string;
     originalName: string;
@@ -187,6 +192,8 @@ export function NoteSetDetail({
   newPagesAfterSync,
   splitSuggestion,
   unsortedSuggestion,
+  canGather = false,
+  gathered,
 }: NoteSetDetailProps) {
   const router = useRouter();
   const refreshPage = useCallback(() => router.refresh(), [router]);
@@ -1032,6 +1039,15 @@ export function NoteSetDetail({
   }
 
   return (
+    <TextGatherProvider
+      enabled={canGather && canMovePages}
+      onSet={noteSet.id}
+      onGathered={() => {
+        // As after "Flytt til…": the set is analyzed again with the new pages.
+        startPipelinePolling("deduping");
+        router.refresh();
+      }}
+    >
     <FileDropzone onFilesDropped={handleFilesDropped}>
       <input
         ref={fileInputRef}
@@ -1052,6 +1068,7 @@ export function NoteSetDetail({
             disabled={pipelineActive}
           />
         )}
+        {gathered}
         {unsortedSuggestion}
         {hasContent && (
           <>
@@ -1488,5 +1505,6 @@ export function NoteSetDetail({
         onPickNew={() => movePages(pickerFor ?? [], { kind: "new" })}
       />
     </FileDropzone>
+    </TextGatherProvider>
   );
 }

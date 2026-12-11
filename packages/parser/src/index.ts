@@ -29,6 +29,7 @@ export {
   hasCopyrightFooter,
   FOOTER_BAND,
   DASHED_CATALOG_SHAPE,
+  LETTER_CATALOG_SHAPE,
 } from "./footer.js"
 export type { PositionedLine } from "./footer.js"
 

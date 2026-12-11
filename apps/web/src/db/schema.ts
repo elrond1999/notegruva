@@ -508,6 +508,35 @@ export const stagingSuggestionDismissals = pgTable(
   }),
 )
 
+/** One page of a gather: the set it came from, or null for an unsorted page. */
+export interface GatheredPage {
+  fileId: string
+  fromNoteSetId: string | null
+}
+
+/**
+ * Pages gathered into a set by a line of text (lib/text-gather.ts): what
+ * "Angre" needs to put each one back. The row goes with the set.
+ */
+export const pageGathers = pgTable(
+  "page_gathers",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    noteSetId: text("note_set_id")
+      .notNull()
+      .references(() => noteSets.id, { onDelete: "cascade" }),
+    texts: jsonb("texts").$type<string[]>().notNull(),
+    pages: jsonb("pages").$type<GatheredPage[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (t) => ({
+    noteSetIdx: index("page_gathers_note_set_idx").on(t.noteSetId),
+    orgIdx: index("page_gathers_org_idx").on(t.orgId),
+  }),
+)
+
 export type OmrJobStatus = "pending" | "claimed" | "done" | "failed"
 
 /**

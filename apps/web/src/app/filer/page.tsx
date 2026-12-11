@@ -8,6 +8,7 @@ import { DemoNotice } from "@/app/_components/demo-notice"
 import { closeQuietBatches } from "@/lib/ingest-batch"
 import { loadBatchSummaries } from "@/lib/batch-summary"
 import { listPickableSets } from "@/lib/pickable-sets"
+import { orgHasFeature } from "@/lib/org-features"
 import { countUnsortedPages, loadStagingArea } from "@/lib/staging-area"
 import { HomeDropzone } from "@/app/_components/home-dropzone"
 import { UploadFilesButton } from "@/app/_components/upload-files-button"
@@ -93,10 +94,11 @@ async function FilesTab({ orgId }: { orgId: string }) {
 
 /** *Usorterte sider*: the staging area, every holder's pages to place. */
 async function StagingTab({ orgId }: { orgId: string }) {
-  const [area, pickable, unsorted] = await Promise.all([
+  const [area, pickable, unsorted, canGather] = await Promise.all([
     loadStagingArea(orgId),
     listPickableSets(orgId),
     countUnsortedPages(orgId),
+    orgHasFeature(orgId, "gather"),
   ])
   const total = [...area.suggestions, ...area.sections].reduce((n, s) => n + s.pages.length, 0)
   // Pages read again by hand ("Kjør OCR på nytt") show as working until done.
@@ -113,7 +115,7 @@ async function StagingTab({ orgId }: { orgId: string }) {
         lead={`${total > 0 ? `${total} ${total === 1 ? "side" : "sider"} venter på å bli plassert. ` : ""}${STAGING_LEAD}`}
         LinkComponent={Link}
       />
-      <StagingArea area={area} pickable={pickable} />
+      <StagingArea area={area} pickable={pickable} canGather={canGather} />
     </Flex>
   )
 }

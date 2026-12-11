@@ -26,10 +26,25 @@ async function pageWithMarginLine(side: "left" | "right" | "none"): Promise<Buff
 }
 
 describe("readMarginLines", () => {
+  it("places a line down the page on both sides", async () => {
+    const page = await pageWithMarginLine("none")
+    // 100 to 500 px into the upright strip.
+    const box = [[100, 10], [500, 10], [500, 40], [100, 40]]
+    const lines = await readMarginLines(page, async () => [{ text: "Mambo", mean: 1, box }])
+    expect(lines).toEqual([
+      { text: "Mambo", side: "left", centerY: HEIGHT - 300, height: 400 },
+      { text: "Mambo", side: "right", centerY: 300, height: 400 },
+    ])
+  })
+
   it("reads the store's line up the left margin, as printed", { timeout: 60_000 }, async () => {
     const lines = await readMarginLines(await pageWithMarginLine("left"), detectWithPaddle)
     const left = lines.filter((l) => l.side === "left").map((l) => l.text).join(" ")
     expect(left).toContain("Kari Nordmann")
+    // The line is printed around the middle of the page, and runs along it.
+    const box = lines.find((l) => l.text.includes("Ordrenummer"))
+    expect(Math.abs((box?.centerY ?? 0) - HEIGHT / 2)).toBeLessThan(HEIGHT * 0.2)
+    expect(box?.height ?? 0).toBeGreaterThan(200)
     expect(marginFingerprints(lines)).toEqual(["order:49457"])
   })
 

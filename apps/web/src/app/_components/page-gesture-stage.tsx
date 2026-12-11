@@ -6,13 +6,15 @@
  * pinch and double tap zoom, and one finger pans a zoomed page. The rules are in
  * `page-gesture-model.ts`.
  *
- * Only touch and pen are handled here. A mouse passes through untouched. Moves go
+ * Only touch and pen are handled here. A mouse passes through untouched, but for a
+ * click, which is a tap. Moves go
  * straight to the DOM, not through React, so the page keeps up with the finger.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import {
   clampView,
+  DOUBLE_TAP_MS,
   doubleTapView,
   fitContain,
   isDoubleTap,
@@ -78,6 +80,7 @@ export function PageGestureStage({
   targets,
   resetKey,
   onZoomed,
+  onTap,
 }: {
   /** The page on screen. */
   children: ReactNode
@@ -86,6 +89,8 @@ export function PageGestureStage({
   resetKey: string
   /** The page was zoomed for the first time, so the sharpest image is wanted. */
   onZoomed?: () => void
+  /** A click, or one tap with no second tap after it (that one zooms). */
+  onTap?: (at: { clientX: number; clientY: number; touch: boolean }) => void
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -101,6 +106,14 @@ export function PageGestureStage({
   targetsRef.current = targets
   const onZoomedRef = useRef(onZoomed)
   onZoomedRef.current = onZoomed
+  const onTapRef = useRef(onTap)
+  onTapRef.current = onTap
+  /** The tap that waits to see whether a second one makes it a double tap. */
+  const waitingTap = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null)
+  const dropWaitingTap = useCallback(() => {
+    if (waitingTap.current) clearTimeout(waitingTap.current.timer)
+    waitingTap.current = null
+  }, [])
 
   // Neighbours are only for touch; a mouse never swipes, so don't render them.
   const [touchSeen, setTouchSeen] = useState(
@@ -148,7 +161,8 @@ export function PageGestureStage({
   useLayoutEffect(() => {
     showView(NO_ZOOM, false)
     lastTap.current = null
-  }, [resetKey, showView])
+    dropWaitingTap()
+  }, [resetKey, showView, dropWaitingTap])
 
   useEffect(() => {
     const stage = stageRef.current
@@ -166,8 +180,9 @@ export function PageGestureStage({
   useEffect(
     () => () => {
       if (turnTimer.current) clearTimeout(turnTimer.current)
+      dropWaitingTap()
     },
-    [],
+    [dropWaitingTap],
   )
 
   const startPinch = useCallback(() => {
@@ -336,9 +351,20 @@ export function PageGestureStage({
     const tap: Tap = { x: at.x, y: at.y, at: Date.now() }
     if (isDoubleTap(lastTap.current, tap)) {
       lastTap.current = null
+      dropWaitingTap()
       showView(doubleTapView(view.current, tap, boxSize(), contentSize()), true)
     } else {
       lastTap.current = tap
+      // Two taps in a row on two places are two taps: the first has waited enough.
+      const earlier = waitingTap.current
+      dropWaitingTap()
+      earlier?.run()
+      const { clientX, clientY } = e
+      const run = () => {
+        waitingTap.current = null
+        onTapRef.current?.({ clientX, clientY, touch: true })
+      }
+      waitingTap.current = { run, timer: setTimeout(run, DOUBLE_TAP_MS) }
     }
   }
 
@@ -352,6 +378,11 @@ export function PageGestureStage({
       onPointerMove={onPointerMove}
       onPointerUp={(e) => finishPointer(e, false)}
       onPointerCancel={(e) => finishPointer(e, true)}
+      onClick={(e) => {
+        // A finger's tap also ends in a click, and is handled above.
+        if (Date.now() - lastTouchAt.current < 1500) return
+        onTapRef.current?.({ clientX: e.clientX, clientY: e.clientY, touch: false })
+      }}
       onContextMenu={(e) => {
         // A long press on a phone, not a right-click: no "save image" menu.
         if (Date.now() - lastTouchAt.current < 1500) e.preventDefault()

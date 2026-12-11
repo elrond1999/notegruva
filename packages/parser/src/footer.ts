@@ -72,6 +72,9 @@ const DASHED_CATALOG = /(?<![\w-])([0-9][0-9OIl]{2})[-–]([0-9OIl]{4})[-–]([0
  */
 export const DASHED_CATALOG_SHAPE = "[0-9][0-9OIl]{2}[-–][0-9OIl]{4}[-–][0-9OIl]{2}"
 
+/** The same for a catalog number of letters and digits ("BDM00030"). */
+export const LETTER_CATALOG_SHAPE = "[A-Z]{2,5}[ -]?[0-9][0-9OIl]{3,}"
+
 function dashedCatalogNumbers(text: string): string[] {
   return [...text.matchAll(DASHED_CATALOG)].flatMap((m) => {
     const groups = [m[1], m[2], m[3]].map(digits)

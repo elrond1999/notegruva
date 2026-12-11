@@ -22,6 +22,7 @@ async function seedOrg(orgId: string) {
   await db.insert(s.stagingSuggestionDismissals).values({ fileId, noteSetId, orgId })
   await db.insert(s.omrJobs).values({ fileId, batchId })
   await db.insert(s.musicMatches).values({ fileId, noteSetId, orgId, score: 31 })
+  await db.insert(s.pageGathers).values({ id: createId(), orgId, noteSetId, texts: ["Mambo"], pages: [{ fileId, fromNoteSetId: null }] })
   // A timing found only through its page, and one through its set.
   await db.insert(s.stageTimings).values({ id: createId(), stage: "ocr", fileId, durationMs: 1 })
   await db.insert(s.stageTimings).values({ id: createId(), stage: "analyze", noteSetId, durationMs: 1 })

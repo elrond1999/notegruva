@@ -6,11 +6,13 @@ import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { NoteSetDetail } from "./_components/note-set-detail"
 import { UnsortedSuggestionSlot } from "./_components/unsorted-suggestion-slot"
+import { GatheredSlot } from "./_components/gathered-slot"
 import type { IngestError, IngestWarning } from "./_components/use-external-ingest"
 import type { ExtractMetadata } from "@/app/_components/types"
 import type { SyncProgressState } from "@/app/_components/sync-steps"
 import { kickSyncQueue } from "@/lib/external/sync-queue"
 import { getOrgId } from "@/lib/auth"
+import { orgHasFeature } from "@/lib/org-features"
 import { listPickableSets } from "@/lib/pickable-sets"
 import { loadUsualVoices } from "@/lib/usual-voices-load"
 import { hasLiveOriginal } from "@/lib/original-scan"
@@ -154,6 +156,8 @@ export default async function NoteSetPage({
   const pickableSets = await listPickableSets(orgId)
   // The voices the band usually has, for "Andre stemmer" in the voice list.
   const usualVoices = await loadUsualVoices(orgId)
+  // A tap on a line of text gathers pages (docs/use-cases.md, UC-6c).
+  const canGather = await orgHasFeature(orgId, "gather")
 
   // A sync whose machine died is taken up again (lib/external/sync-queue.ts).
   if (noteSet.externalIngestStatus === "queued" || noteSet.externalIngestStatus === "running") {
@@ -213,6 +217,12 @@ export default async function NoteSetPage({
       review={review}
       pickableSets={pickableSets}
       usualVoices={usualVoices}
+      canGather={canGather}
+      gathered={
+        <Suspense fallback={null}>
+          <GatheredSlot orgId={orgId} noteSetId={noteSet.id} />
+        </Suspense>
+      }
       newPagesAfterSync={newPagesAfterSync}
       // Offered until the director splits the set or dismisses the idea
       // (docs/use-cases.md, UC-6b).

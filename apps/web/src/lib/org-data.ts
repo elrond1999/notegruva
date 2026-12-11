@@ -31,6 +31,7 @@ const byOrg = (table: string): OrgRowSet => ({ table, where: (orgId) => sql`org_
  */
 export const ORG_ROW_SETS: readonly OrgRowSet[] = [
   byOrg("staging_suggestion_dismissals"),
+  byOrg("page_gathers"),
   {
     table: "stage_runs",
     where: (orgId) => sql`note_set_id in ${orgSets(orgId)} or file_id in ${orgFiles(orgId)}`,
