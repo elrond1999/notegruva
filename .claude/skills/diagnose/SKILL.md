@@ -852,6 +852,9 @@ cd apps/web && DATABASE_URL=<local> DEFAULT_STORAGE_MODE=local npx tsx src/ops/i
   `swpScanCenter_<ms>` is the scan time. Move it there and list it in the plan's `ignore`: left visible, the chart
   gives the song false missing parts (6 on Pie Jesu).
 - Taking a wrong cover out of a set does not clear the credits it gave: an analysis writes credits only when it finds some.
+- In production (2026-12-11, 176 pages, 14 merges) the sweep analyzed the 46 changed sets in 50 minutes, the first after
+  11; unsorted holders stay `file_processing`, which is normal. Wait for those, ask the owner to press Analyse on the sets
+  the command names, then run the command again for titles and voices. The result matched the rehearsal page for page.
 - A page wrongly hidden as a copy goes in the plan's `voices` (`{ page, like, voice? }`): the second run shows it again on
   the voice of `like`, set by hand. Always give `voice` when `like` is itself renumbered in the same plan.
 
