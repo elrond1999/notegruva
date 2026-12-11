@@ -1,0 +1,81 @@
+# Delta: Tap a text on a page to gather the song's pages, behind a flag
+
+## docs/use-cases.md
+
+### Added: UC-6c: Gather a song's pages from a line of text (under "Use cases", after UC-6b)
+
+A song's pages are spread out: some in its note set, some unsorted, some in a set where they do not belong. The director sees the song's name on a page and wants the rest of them. This works in an organization where the team has enabled it (the WorkOS feature flag `gather`).
+
+With a page open in the large view, the director taps or clicks a line of text on it. The line is marked, and a panel shows the text as Notegruva read it. The text can be corrected or shortened, and more lines can be tapped; a page must then have all of them. Tapping a marked line again removes it. Double tap still zooms.
+
+On a note set's page the panel says how many pages outside the set have the text, and where they are: "14 sider utenfor dette notesettet: 9 usorterte, 5 i «Polar Express»". It does not show the pages. It also says how many of the set's own pages have it. **Hent sidene** brings the pages into this note set. The unsorted ones are included from the start. Pages in another note set may belong there, since a medley prints the names of its songs, so each such set is listed with its page count and nothing is taken from it until the director ticks it. A set that is approved, published, being uploaded or being processed is listed with the reason its pages cannot be taken, and so is a set where every page has the text: that is **Slå sammen**. A page someone moved out of this set, or answered **Ikke her** for, is not counted.
+
+In the staging area the tap gathers unsorted pages only. **Nytt notesett** makes a set of them and the page itself. When note sets that exist have pages with the text, the panel names them and offers **Legg i «…»** instead.
+
+**Where the text stands counts too.** A title fits a page that prints it at the top, or small at the top or bottom as later pages of a part do. A page with the same words in the middle of the music (a medley that names its songs) does not fit. A catalog number or an order number fits wherever it is printed, also when it runs up the side of the page. Text along the left and right edge can be tapped like any other.
+
+**Text that is found everywhere gets no button.** "Trumpet 1" or "Allegro" would gather half the library. An instrument, a tempo, a credit or a text found in more than three other songs is not enough by itself. The panel says why ("Finnes i 43 notesett") and asks for one more line.
+
+**A large move asks twice.** When more than 20 pages would move, or pages would leave more than one other note set, the button opens a question first. It says how many pages move and from where ("Flytt 34 sider? 22 usorterte, 8 fra «Polar Express», 4 fra «Mambo»"), and its button repeats the number: **Flytt 34 sider**. This holds in the staging area too.
+
+Afterwards the sets are analyzed again, as for any move, and the page says how many pages came and from where, with **Angre**. That puts pages from other sets back where they were and unsorted pages back in the staging area. It is offered until the set is approved or uploaded, or one of the pages has moved on.
+
+A page with no readable text is never found this way.
+
+## docs/spec/batch-ingestion.md
+
+### Added: Gathering pages by a line of text (under "Batch ingestion", after "Detecting a mixed set", before "\"Ny\": what nobody has looked at")
+
+For an org with the `gather` flag (*Organizations* → *Organization feature flags*), a tap on a line of text in the lightbox finds every page of the org with that text (docs/use-cases.md, *UC-6c*). Without the flag the lightbox gets no lines and every action here refuses.
+
+- **The match** is pure (`packages/core/src/pipeline/text-gather.ts`). A picked text is normalized as titles are (*`groupPages`* → *Titles*) and fits a page when one of the page's stored lines (`rawLines`) or margin lines holds it as whole words, in the right zone. A catalog or order number counts in any zone. Any other text counts in the top 20% of the page, below `FOOTER_BAND`, and in the margin lines. The exact place is not asked for: page 2 of a part prints the title at another place than page 1. A text picked from the middle of a page is looked for in the same zones. With several picked texts a page must have them all. Only the same letters and digits count: there is no allowance for misread text.
+- **Which pages.** Pages in use in the org: not ignored, and not a duplicate (it follows its primary). Left out: a page a person moved out of the set (`moved_from_note_set_id`) or answered "Ikke her" for (`staging_suggestion_dismissals`).
+- **Which sets give pages.** `setsThatTakePages`, less the approved ones, the ones whose pipeline is running, and the ones where every page fits. The others are named in the answer with the reason.
+- **When a text is too general.** At least one picked text must say something about the song: a usable title (`usableTitle`, which refuses instruments, tempo words, playing instructions and credits), a catalog number or an order number. And the match may reach at most `GATHER_MAX_SONGS` (3) other songs. A song is another note set with a fitting page or, among unsorted pages, a title that at least two of them read (`titlesMatch`). Sets are counted whether or not their pages can be taken. Pages are never the measure: one song can have 300.
+- **When a move asks twice.** `needsGatherConfirmation` (pure, beside the match) says yes above `GATHER_CONFIRM_PAGES` (20) pages, or when more than `GATHER_CONFIRM_SETS` (1) other sets lose pages. It counts what the person chose to move, with the unsorted pages. The panel asks before it calls the server, and `gatherPages` refuses such a move that does not say it was confirmed. In the question **Avbryt** has the focus, so Enter pressed twice moves nothing. **Angre** never asks.
+- **Speed.** When a page is opened, one query counts every line on it (`lib/text-gather.ts`), so a tap is answered from what is already loaded. A second line or a corrected text asks the server again. Measured on 2026-12-11 over 2,800 pages in use (112,681 lines), database time only: 0.30 to 0.35 s for one text, 0.45 to 0.55 s for all the lines of a page. The time grows with the number of pages. If it gets slow, the step to take is a table with one row per line.
+- **The move.** `gatherPages` works the match out again on the server and compares it with the page ids the panel counted. If they differ, nothing moves and the new answer is returned. Otherwise pages from other sets move as in `movePages`, one source at a time, and unsorted pages through `placeStagingPages`. Each source and the target are analyzed again once.
+- **Undo.** A gather is one row in `page_gathers`: the target, the picked texts and, per page, the set it came from. `undoGather` moves each page back to its set, and unsorted ones to the staging area with `movePagesToStaging`, so the set they leave is never suggested for them. It refuses when the target is approved, being uploaded or being processed, or when one of the pages is no longer in it.
+- **The log.** `pages.gather` and `pages.gather.undo` in `manual_actions`, one row per source.
+
+The lightbox (`app/_components/`) draws the marks over the page image, inside the part that zooms. A tap picks the nearest line when it lands on one or within half a line's height of it, and counts as a tap only when no second tap follows, since a double tap zooms.
+
+## docs/spec/processing-pipeline.md
+
+### Changed: Stage details (the item "Line geometry")
+
+Was:
+
+> every OCR line carries `height` and `centerY`, and — on Paddle-sourced lines — `centerX`; the output also carries `pageWidth` alongside `pageHeight`.
+
+Becomes:
+
+> every OCR line carries `height` and `centerY`, and, on Paddle-sourced lines, `centerX`, `left` and `right`; the output also carries `pageWidth` alongside `pageHeight`. Those two are the furthest edge of any text, not the size of the image, which is `imageWidth` and `imageHeight`. A line read before `left` and `right` were stored gets an estimated width from its text and height when it is marked on the page (*Batch ingestion* → *Gathering pages by a line of text*), and the image's size is read from the image.
+
+### Added: Stage details, the item "Margin text", last sentence
+
+A margin line also stores `centerY` and `height` along the edge it was read from, so it can be marked on the page.
+
+## docs/spec/organizations.md
+
+### Added: last paragraph of "Organization feature flags"
+
+`gather` enables gathering pages by a line of text (*Batch ingestion* → *Gathering pages by a line of text*). It has no `scope` and no setting for directors: nothing happens until a person presses a button. A flag that is removed hides it within a minute, and pages already gathered stay where they are.
+
+## docs/spec/storage-and-database.md
+
+### Added: "Schema", after the tables for matching by music
+
+Gathering pages by a line of text adds **`page_gathers`** (`id`, `org_id`, `note_set_id` with `ON DELETE CASCADE`, `texts`, `pages` as a list of `{ fileId, fromNoteSetId }` where null means unsorted, `created_at`, `undone_at`): what **Angre** needs to put the pages back. It does not say who did it. Its rows are deleted with the org's other data.
+
+## docs/spec.md
+
+### Changed: the sections of `docs/spec/batch-ingestion.md`
+
+Was:
+
+> *Moving some pages between sets ("Flytt til…")*, *"Ny": what nobody has looked at*
+
+Becomes:
+
+> *Moving some pages between sets ("Flytt til…")*, *Gathering pages by a line of text*, *"Ny": what nobody has looked at*
