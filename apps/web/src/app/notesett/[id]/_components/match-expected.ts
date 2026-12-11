@@ -1,7 +1,7 @@
 /**
  * Multi-pass matching of instrument pages to expected voice slots.
  *
- * Pass 1 — exact match (name + key + voice + clef)
+ * Pass 1 — exact match (name + key + voice + clef + flex part)
  * Pass 2 — name + voice + clef (ignore key differences like Bb vs B.C.)
  * Pass 3 — name-only (pick the closest unfilled slot by voice number)
  *
@@ -14,12 +14,15 @@
  */
 
 import { isSharedPart, JUNIOR_VOICE, sharedPartNames } from "@notegruva/parser";
+import { voiceNameId } from "@/lib/voice-names";
 
 export interface ExpectedVoice {
   name: string;
   key: string;
   voice: number;
   clef?: string;
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string;
 }
 
 export interface PageInstrument {
@@ -28,17 +31,15 @@ export interface PageInstrument {
   key: string;
   voice: number;
   clef?: string;
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string;
 }
 
 export interface MatchResult {
-  /** Map from slot key (name|key|voice|clef) to matched page IDs. */
+  /** Map from slot key (`voiceNameId`) to matched page IDs. */
   slotMatches: Map<string, string[]>;
   /** Page IDs that didn't match any expected slot. */
   unmatchedPageIds: string[];
-}
-
-function slotKey(name: string, key: string, voice: number, clef: string): string {
-  return `${name}|${key}|${voice}|${clef}`;
 }
 
 /**
@@ -58,6 +59,11 @@ function clefCompatible(a: string | undefined, b: string | undefined): boolean {
   return a === b;
 }
 
+/** A line of an instrument list names no flex part, so it fits any. */
+function partCompatible(a: string | undefined, b: string | undefined): boolean {
+  return !a || !b || a === b;
+}
+
 export function matchPagesToExpectedSlots(
   expected: ExpectedVoice[],
   pages: PageInstrument[],
@@ -65,7 +71,7 @@ export function matchPagesToExpectedSlots(
   // Deduplicate expected slots
   const slots = new Map<string, string[]>();
   for (const inst of expected) {
-    const key = slotKey(inst.name, inst.key, inst.voice, inst.clef ?? "");
+    const key = voiceNameId(inst);
     if (!slots.has(key)) slots.set(key, []);
   }
 
@@ -73,7 +79,7 @@ export function matchPagesToExpectedSlots(
 
   // Pass 1: exact match (name + key + voice + clef)
   for (const p of pages) {
-    const key = slotKey(p.name, p.key, p.voice, p.clef ?? "");
+    const key = voiceNameId(p);
     const slot = slots.get(key);
     if (slot) {
       slot.push(p.id);
@@ -86,9 +92,9 @@ export function matchPagesToExpectedSlots(
     if (matchedPageIds.has(p.id)) continue;
     for (const [key, ids] of slots) {
       if (ids.length > 0) continue; // already filled
-      const [slotName, , slotVoiceStr, slotClef] = key.split("|");
+      const [slotName, , slotVoiceStr, slotClef, slotPart] = key.split("|");
       if (p.name === slotName && p.voice === Number(slotVoiceStr)
-        && clefCompatible(p.clef, slotClef || undefined)) {
+        && clefCompatible(p.clef, slotClef || undefined) && partCompatible(p.part, slotPart)) {
         ids.push(p.id);
         matchedPageIds.add(p.id);
         break;
@@ -119,9 +125,9 @@ export function matchPagesToExpectedSlots(
     let bestDiff = Infinity;
     for (const [key, ids] of slots) {
       if (ids.length > 0) continue;
-      const [slotName, , slotVoiceStr, slotClef] = key.split("|");
+      const [slotName, , slotVoiceStr, slotClef, slotPart] = key.split("|");
       if (p.name !== slotName) continue;
-      if (!clefCompatible(p.clef, slotClef || undefined)) continue;
+      if (!clefCompatible(p.clef, slotClef || undefined) || !partCompatible(p.part, slotPart)) continue;
       // A junior part is an easier version, never a numbered part's page.
       if ((p.voice === JUNIOR_VOICE) !== (Number(slotVoiceStr) === JUNIOR_VOICE)) continue;
       const diff = Math.abs(p.voice - Number(slotVoiceStr));

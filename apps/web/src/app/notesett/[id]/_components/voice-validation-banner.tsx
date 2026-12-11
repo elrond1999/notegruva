@@ -92,7 +92,7 @@ export function VoiceValidationBanner({
         value={filter}
         onChange={onFilterChange}
         pageReview={pageReview}
-        hasOverview={summary.hasOverview}
+        hasOverview={summary.hasOverview || summary.hasFlexParts}
         overview={overview}
       />
       {lightbox.isOpen && (

@@ -1,4 +1,4 @@
-import { matchInstruments, sharedPartNames, voiceWord } from "@notegruva/parser";
+import { flexPartTitle, matchInstruments, sharedPartNames, voiceWord } from "@notegruva/parser";
 
 /** Short clef names as band parts print them ("Euphonium (TC)"). */
 const CLEF_LABELS: Record<string, string> = {
@@ -48,14 +48,30 @@ export function formatVoiceHeading(
  * The heading of a voice that may be a shared part: its printed label when it
  * has one ("Trombones / Baritone BC / Bassoon", "1st Bb Cornet/Trumpet"),
  * which already holds the key and the voice number, else the plain heading.
+ * A voice of a flex set has its part after it: "horn (F), Part 3".
  */
 export function sharedVoiceHeading(inst: {
   name: string;
   key: string;
   voice: number;
   label?: string;
+  part?: string;
 }): string {
-  return inst.label?.trim() || formatVoiceHeading(inst.name, inst.key, inst.voice);
+  return headingWithPart(inst.label?.trim() || formatVoiceHeading(inst.name, inst.key, inst.voice), inst.part);
+}
+
+/** The heading with the voice's flex part, unless it already names the part
+ *  ("Part 6 in Eb"). */
+export function headingWithPart(heading: string, part: string | undefined): string {
+  if (!part) return heading;
+  const title = flexPartTitle(part);
+  return heading.toLowerCase().startsWith(title.toLowerCase()) ? heading : `${heading}, ${title}`;
+}
+
+/** The heading as a row under its own "Part 3" heading shows it. */
+export function headingWithoutPart(heading: string, part: string | undefined): string {
+  const suffix = part ? `, ${flexPartTitle(part)}` : "";
+  return suffix && heading.endsWith(suffix) ? heading.slice(0, -suffix.length) : heading;
 }
 
 /** A voice heading split into the part's name and its instrument list. */

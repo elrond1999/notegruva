@@ -91,6 +91,9 @@ export interface AssignedInstrument {
    *  the OCR header or the template-detected page clef disambiguates between
    *  same-name parts (e.g. Baritone bass clef vs treble clef). */
   clef?: string
+  /** The part of a flex set the sheet plays ("3", "super", "solo 1"), see
+   *  lib/flex-parts.ts. */
+  part?: string
   pageIndex?: number
 }
 
@@ -144,6 +147,9 @@ export interface PageEntry {
     /** Whether the page ends with a final barline. Missing on files that
      *  pre-date the detector. */
     hasFinalBarline?: boolean
+    /** How many numbered parts a flex score or the info sheet of a flex series
+     *  names (lib/flex-parts.ts). Missing on every other page. */
+    flexPartCount?: number
     /** Rehearsal-mark letters detected on the cleaned page. Empty array is
      *  a positive "no letters on this page" claim; `null` means no detector
      *  could analyse the page (letters unknown). Missing on files that

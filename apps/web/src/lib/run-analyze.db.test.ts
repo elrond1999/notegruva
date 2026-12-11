@@ -530,6 +530,36 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
 
   // A label the scanner cut at the left edge (docs/spec.md, *A label cut at
   // the left edge*; set rgvFSS4Ao0BPPYCjjuIaz, 2026-11-12).
+  it("keeps the parts of a flex set apart, and shows the part that has no sheet", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const sheet = (label: string, partLine: string, own: string) => [label, partLine, "Evening Song", own]
+    // Two horn sheets with the same layout: one voice before the part was kept.
+    const part3 = await seedPage(noteSetId, sheet("F Horn", "Part 3 in F", "mp dolce"), OBOE_HASH, { sortOrder: 1 })
+    const part4 = await seedPage(noteSetId, sheet("F Horn", "Part 4 in F", "mf marcato"), OBOE_RESCAN_HASH, { sortOrder: 2 })
+    const flute = await seedPage(noteSetId, sheet("Flute", "Part 1 in C", "pp"), FLUTE_HASH, { sortOrder: 3 })
+    const fluteLater = await seedPage(noteSetId, ["Flute - 2", "Evening Song", "ff con fuoco"], TRUMPET_HASH, { sortOrder: 4 })
+    await connectTestDb()
+      .update(noteSets)
+      .set({ voiceNames: { "flute|C|1|": "Fløyte" } })
+      .where(eq(noteSets.id, noteSetId))
+    await rerun(noteSetId)
+
+    expect(await read(part3)).toMatchObject({ duplicateOfId: null, assignedInstrument: { name: "horn", part: "3" } })
+    expect(await read(part4)).toMatchObject({ duplicateOfId: null, assignedInstrument: { name: "horn", part: "4" } })
+    expect(await read(flute)).toMatchObject({ assignedInstrument: { name: "flute", part: "1" } })
+    expect(await read(fluteLater)).toMatchObject({ assignedInstrument: { name: "flute", part: "1", pageIndex: 2 } })
+    expect(await readSet(noteSetId)).toMatchObject({
+      voiceNames: { "flute|C|1||1": "Fløyte" },
+      voiceSummary: { missing: ["Part 2"], hasOverview: false, hasFlexParts: true },
+    })
+
+    // A page put on the missing part fills it, and a re-run keeps it there.
+    await updateAssignedInstrument(part4, { name: "part 2", key: "", voice: 1, label: "Part 2", part: "2" })
+    await rerun(noteSetId)
+    expect(await read(part4)).toMatchObject({ assignedInstrument: { name: "part 2", part: "2", label: "Part 2" } })
+    expect((await readSet(noteSetId)).voiceSummary).toMatchObject({ missing: [] })
+  })
+
   it("gives a page whose label was cut off the one voice of the set that fits", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
     /** A music page, as the clean stage marks one: only such a page is read this way. */

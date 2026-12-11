@@ -19,9 +19,8 @@ export interface FlexReading {
 }
 
 export interface FlexResult<P> {
-  pages: Array<P & { part?: FlexPart }>
-  /** How many numbered parts the piece has. Only on a flex set. */
-  partCount?: number
+  pages: Array<P & { part?: FlexPart; partCount?: number }>
+  isFlex: boolean
 }
 
 const voiceOf = (p: VoicePage): string => [p.instrument, p.key, p.voice, p.clef ?? ""].join("|")
@@ -34,8 +33,8 @@ const voiceOf = (p: VoicePage): string => [p.instrument, p.key, p.voice, p.clef 
  * different part numbers, or one and a page that lists the parts. Any other
  * set gets its pages back as they are: a stray "3 in C" says nothing.
  *
- * The later pages of a part often leave its number out. Such a page takes the
- * part of the pages with the same voice, when those all have the same one.
+ * A later page that leaves the number out gets its part in the web app, once
+ * the pages' keys are settled (`missingPageParts` in lib/flex-parts.ts).
  */
 export function applyFlexParts<P extends VoicePage>(
   pages: P[],
@@ -52,18 +51,18 @@ export function applyFlexParts<P extends VoicePage>(
 
   const numbers = new Set([...partsOfVoice.values()].flatMap((parts) => [...parts].map(flexPartNumber)))
   numbers.delete(undefined)
-  const listed = Math.max(0, ...[...readings.values()].map((r) => r.partCount ?? 0))
+  const listed = [...readings.values()].some((r) => r.partCount)
   const withPart = [...partsOfVoice.values()].filter((parts) => parts.size > 0).length
-  const isFlex = (numbers.size >= 2 || (numbers.size === 1 && listed > 0)) && withPart * 2 >= partsOfVoice.size
-  if (!isFlex) return { pages }
+  const isFlex = (numbers.size >= 2 || (numbers.size === 1 && listed)) && withPart * 2 >= partsOfVoice.size
+  if (!isFlex) return { pages, isFlex }
 
   return {
     pages: pages.map((page) => {
-      if (page.pageType !== "instrument" || !page.instrument) return page
-      const ofVoice = [...(partsOfVoice.get(voiceOf(page)) ?? [])]
-      const part = readings.get(page.fileId)?.part ?? (ofVoice.length === 1 ? ofVoice[0] : undefined)
-      return part ? { ...page, part } : page
+      const reading = readings.get(page.fileId)
+      const part = page.pageType === "instrument" && page.instrument ? reading?.part : undefined
+      const partCount = reading?.partCount
+      return { ...page, ...(part ? { part } : {}), ...(partCount ? { partCount } : {}) }
     }),
-    partCount: Math.max(listed, ...[...numbers].filter((n) => n !== undefined)),
+    isFlex,
   }
 }

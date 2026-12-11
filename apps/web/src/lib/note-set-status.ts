@@ -57,6 +57,9 @@ export interface VoiceSummary {
   missing: string[]
   short: string[]
   hasOverview: boolean
+  /** A flex set with no instrument list: its part numbers are what the voices
+   *  are checked against (voice-validation-summary.ts). Absent means false. */
+  hasFlexParts?: boolean
   /**
    * Pages with no voice: the ones under "Ukategorisert" on the set's page
    * (`unplacedPages` in voice-validation-summary.ts). A warning only, it
@@ -80,6 +83,7 @@ export function summarizeVoices(summary: {
   missingNames: string[]
   shortNames: string[]
   hasOverview: boolean
+  hasFlexParts?: boolean
   unplacedCount?: number
   scoreOnly?: boolean
 }): VoiceSummary {
@@ -89,14 +93,21 @@ export function summarizeVoices(summary: {
     missing: summary.missingNames,
     short: summary.shortNames,
     hasOverview: summary.hasOverview,
+    ...(summary.hasFlexParts ? { hasFlexParts: true } : {}),
     ...(summary.unplacedCount === undefined ? {} : { unplaced: summary.unplacedCount }),
     ...(summary.scoreOnly ? { scoreOnly: true } : {}),
   }
 }
 
+/** Whether the voices were checked against something: an overview page, or the
+ *  part numbers of a flex set. Without it the total is only what was found. */
+function hasVoicesToCheck(summary: VoiceSummary): boolean {
+  return summary.hasOverview || summary.hasFlexParts === true
+}
+
 /**
  * The voice counts a list row shows and the row order uses: voices with a
- * scan, and voices on the overview page. With no overview the total is 0,
+ * scan, and voices on the overview page (or in a flex set's parts). With neither the total is 0,
  * also when the summary counts the scanned voices as its total (a set with
  * three voices and no overview is stored as 3 of 3). That 0 is what makes the
  * row say "Ingen oversiktsside" and sit below the sets that have one.
@@ -104,7 +115,7 @@ export function summarizeVoices(summary: {
 export function overviewVoiceCounts(summary: VoiceSummary | null): { voicesFound: number; voicesTotal: number } {
   return {
     voicesFound: summary?.found ?? 0,
-    voicesTotal: summary?.hasOverview ? summary.total : 0,
+    voicesTotal: summary && hasVoicesToCheck(summary) ? summary.total : 0,
   }
 }
 
@@ -203,7 +214,7 @@ export function noteSetStatusDetail(
     }
     case "voices_complete":
       if (summary?.scoreOnly) return SCORE_ONLY_TEXT
-      if (summary && !summary.hasOverview) {
+      if (summary && !hasVoicesToCheck(summary)) {
         return opts.voiceListShown ? null : "ingen oversiktsside å sjekke mot"
       }
       if (summary && summary.total > 0) return `${summary.found} av ${summary.total} stemmer`
@@ -341,6 +352,7 @@ export function parseVoiceSummary(value: unknown): VoiceSummary | null {
     missing,
     short,
     hasOverview: v.hasOverview,
+    ...(v.hasFlexParts === true ? { hasFlexParts: true } : {}),
     ...(unplaced === undefined ? {} : { unplaced }),
     ...(v.scoreOnly === true ? { scoreOnly: true } : {}),
   }

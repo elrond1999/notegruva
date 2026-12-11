@@ -35,6 +35,8 @@ import {
 } from "@/lib/expected-variants"
 import type { Clef, InstrumentGroupKey, PageType } from "@notegruva/parser"
 import { voiceSlot } from "@/lib/voice-slot"
+import { missingPageParts, moveMergedIds, moveVoiceIds, voiceIdsWithPart } from "@/lib/flex-parts"
+import { readMergedVoices, readVoiceNames } from "@/lib/voice-names"
 import { isFirstPage } from "@/lib/page-order"
 import { categoryRulesOutVoice } from "@/lib/voice-unassigned"
 
@@ -51,6 +53,7 @@ interface StoredInstrument {
   clef?: Clef
   group?: InstrumentGroupKey
   label?: string
+  part?: string
   pageIndex?: number
 }
 
@@ -122,11 +125,12 @@ async function persistAnalyzeResults(
     // What the page says about its place in its part (lib/page-order.ts).
     // It belongs to the page, not to its voice, so it is written also when
     // a person set the voice, and replaced on every run. The mark of an
-    // order a person dragged the pages into is kept.
+    // order a person dragged the pages into is kept. The number of parts a
+    // flex score or info sheet names goes with it (lib/flex-parts.ts).
     await db
       .update(files)
       .set({
-        cleanAnalysis: sql`jsonb_set(${files.cleanAnalysis}, '{pageOrder}', ${JSON.stringify(page.pageOrder ?? {})}::jsonb || case when ${files.cleanAnalysis} #>> '{pageOrder,manual}' = 'true' then '{"manual":true}'::jsonb else '{}'::jsonb end)`,
+        cleanAnalysis: sql`jsonb_set(${files.cleanAnalysis}, '{pageOrder}', ${JSON.stringify(page.pageOrder ?? {})}::jsonb || case when ${files.cleanAnalysis} #>> '{pageOrder,manual}' = 'true' then '{"manual":true}'::jsonb else '{}'::jsonb end) - 'flexPartCount'::text || ${JSON.stringify(page.partCount ? { flexPartCount: page.partCount } : {})}::jsonb`,
       })
       .where(and(eq(files.id, page.fileId), sql`jsonb_typeof(${files.cleanAnalysis}) = 'object'`))
 
@@ -140,6 +144,7 @@ async function persistAnalyzeResults(
             group: page.group,
             ...(page.label ? { label: page.label } : {}),
             ...(page.clef ? { clef: page.clef } : {}),
+            ...(page.part ? { part: page.part } : {}),
             ...(page.pageIndex !== undefined ? { pageIndex: page.pageIndex } : {}),
           }
           : null
@@ -289,6 +294,58 @@ async function applyKeyConsensus(noteSetId: string): Promise<number> {
       .where(eq(files.id, u.fileId))
   }
   return updates.length
+}
+
+/**
+ * Finish the parts of a flex set (lib/flex-parts.ts): give a page with no part
+ * number the part of its voice, and let the names and merges a person gave the
+ * voices follow them to their new ids. Any other set is left as it is.
+ *
+ * Runs after `applyKeyConsensus`, since a voice is known by its key too, and
+ * before `runVoiceDedupe`, so a later page is compared with its own part.
+ */
+async function applyFlexPageParts(noteSetId: string, orgId: string, output: AnalyzeStageOutput): Promise<void> {
+  if (!output.isFlex) return
+  const readById = new Map(output.pages.map((p) => [p.fileId, p]))
+  const rows = await db
+    .select({
+      id: files.id,
+      assignedInstrument: files.assignedInstrument,
+      assignedInstrumentSource: files.assignedInstrumentSource,
+    })
+    .from(files)
+    .where(and(eq(files.noteSetId, noteSetId), isNull(files.duplicateOfId), isNull(files.ignoredAt)))
+  const pages = rows.flatMap((r) => {
+    const inst = r.assignedInstrument as StoredInstrument | null
+    if (!inst?.name) return []
+    const read = r.assignedInstrumentSource === "manual" ? readById.get(r.id) : undefined
+    return [{ fileId: r.id, voice: { ...inst, name: inst.name }, ...(read ? { read: { name: read.instrument, part: read.part } } : {}) }]
+  })
+
+  const found = missingPageParts(pages)
+  for (const [fileId, part] of found) {
+    await db
+      .update(files)
+      .set({
+        assignedInstrument: sql`${files.assignedInstrument} || ${JSON.stringify({ part })}::jsonb`,
+        updatedAt: new Date(),
+      })
+      .where(eq(files.id, fileId))
+  }
+  if (found.size > 0) pipelineLog("analyze", noteSetId, "flex parts filled on later pages", { count: found.size })
+
+  const moved = voiceIdsWithPart(pages.map((p) => ({ ...p.voice, part: p.voice.part ?? found.get(p.fileId) })))
+  const where = and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId))
+  const set = await db.query.noteSets.findFirst({ where, columns: { voiceNames: true, mergedVoices: true } })
+  if (!set || moved.size === 0) return
+  await db
+    .update(noteSets)
+    .set({
+      ...(set.voiceNames ? { voiceNames: moveVoiceIds(readVoiceNames(set.voiceNames), moved) } : {}),
+      ...(set.mergedVoices ? { mergedVoices: moveMergedIds(readMergedVoices(set.mergedVoices), moved) } : {}),
+      updatedAt: new Date(),
+    })
+    .where(where)
 }
 
 /**
@@ -639,6 +696,7 @@ async function augmentExpectedWithScans(noteSetId: string, orgId: string): Promi
       clef?: Clef
       group?: string
       label?: string
+      part?: string
     } | null
     if (!inst?.name) continue
     scans.push({
@@ -646,6 +704,7 @@ async function augmentExpectedWithScans(noteSetId: string, orgId: string): Promi
       key: inst.key ?? "",
       voice: inst.voice ?? 1,
       ...(inst.clef ? { clef: inst.clef as Clef } : {}),
+      ...(inst.part ? { part: inst.part } : {}),
       group: inst.group ?? "",
       ...(inst.label ? { label: inst.label } : {}),
     })
@@ -876,6 +935,8 @@ async function runAnalyzeScoped(
         count: keyFixCount,
       })
     }
+
+    await pipelineTimed("analyze", noteSetId, "applyFlexPageParts", () => applyFlexPageParts(noteSetId, orgId, output))
 
     // Does the set hold more than one piece? Stored for the set's page to
     // offer a split; while the suggestion stands, voice-dedupe runs per

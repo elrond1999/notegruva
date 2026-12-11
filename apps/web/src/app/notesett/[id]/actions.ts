@@ -694,7 +694,7 @@ export async function updatePageCategory(
 
 export async function updateAssignedInstrument(
   fileId: string,
-  instrument: { name: string; key: string; voice: number; clef?: string; label?: string } | null,
+  instrument: { name: string; key: string; voice: number; clef?: string; label?: string; part?: string } | null,
 ) {
   const { orgId } = await requireEditableFile(fileId)
   const file = await db.query.files.findFirst({ where: eq(files.id, fileId) })
@@ -851,6 +851,7 @@ export async function updateExpectedInstruments(
     voice: number
     group?: string
     clef?: "treble" | "bass" | "c" | "percussion"
+    part?: string
     raw?: string
     source?: "overview" | "overview-variant" | "scan-only" | "manual"
   }>,
@@ -939,15 +940,15 @@ export async function removeVoice(noteSetId: string, voice: VoiceFields): Promis
   revalidatePath(`/notesett/${noteSetId}`)
 }
 
-type VoiceFields = { name: string; key?: string; voice?: number; clef?: string }
+type VoiceFields = { name: string; key?: string; voice?: number; clef?: string; part?: string }
 
 // The client sends these, so keep the stored keys and log rows to sizes a
 // real voice has.
 const shortText = (s: string | undefined, max: number) => (s ?? "").length <= max
-const voiceOk = (v: VoiceFields) => shortText(v.name, 100) && shortText(v.key, 20) && shortText(v.clef, 20)
+const voiceOk = (v: VoiceFields) => shortText(v.name, 100) && shortText(v.key, 20) && shortText(v.clef, 20) && shortText(v.part, 20)
 
 interface VoiceEdit {
-  instrument: { name: string; key: string; voice: number; clef?: string; group?: string }
+  instrument: { name: string; key: string; voice: number; clef?: string; group?: string; part?: string }
   pageVoices: VoiceFields[]
   detectedName: string
   overviewRaw: string | null

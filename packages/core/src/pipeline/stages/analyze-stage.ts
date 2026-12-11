@@ -101,6 +101,9 @@ export interface AnalyzePageResult {
   /** The part of a flex set the sheet plays ("3", "super", "solo 1"): with
    *  the instrument it makes the voice. Only on the pages of a flex set. */
   part?: string
+  /** How many numbered parts the piece has, on a page that lists them (a flex
+   *  score, the info sheet of a flex series). Only in a flex set. */
+  partCount?: number
   /** 1-based physical page number within the voice. Undefined = page 1.
    *  Only a number printed with words counts (the label's marker or a running
    *  footer), because two scans with different numbers are never folded. */
@@ -139,8 +142,8 @@ export interface AnalyzeStageOutput {
   instruments: InstrumentSummary[]
   /** Instruments detected on overview pages, preserving the raw OCR text. */
   overviewInstruments: OverviewInstrument[]
-  /** How many numbered parts the piece has. Only on a flex set. */
-  flexPartCount?: number
+  /** The set is flexible music: its sheets have a `part`. */
+  isFlex: boolean
   source: "llm" | "heuristic"
   /** Where the title came from: most pages' headers agreeing on it, the
    *  LLM, or the heuristic's cover / weak-vote pick. */
@@ -1214,7 +1217,7 @@ async function runHeuristicClassification(
     pages: flex.pages,
     instruments: validateOutput.instruments,
     overviewInstruments,
-    ...(flex.partCount ? { flexPartCount: flex.partCount } : {}),
+    isFlex: flex.isFlex,
     source: "heuristic",
     confidence: mergeOutput.merged.confidence,
   }
