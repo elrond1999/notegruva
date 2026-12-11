@@ -137,13 +137,15 @@ export function voiceLabeler(
   // the label of its first page, so the voice stays one file.
   // A hand-made voice is named by its label too, so the same holds for it.
   const byLabel = (a: AssignedInstrument) => isSharedPart(a.name) || isHandMade(a)
-  const sharedId = (a: AssignedInstrument) => `${a.name}|${a.voice}`
+  // Flex editions share a part name and number, but the printed key or clef
+  // identifies which edition belongs in each portal file.
+  const printedId = (a: AssignedInstrument) => `${a.name}|${a.voice}|${flexPartName(a.label ?? "") ?? ""}`
   const printed = new Map<string, string>()
   for (const a of instruments) {
-    if (byLabel(a) && a.label && !printed.has(sharedId(a))) printed.set(sharedId(a), a.label)
+    if (byLabel(a) && a.label && !printed.has(printedId(a))) printed.set(printedId(a), a.label)
   }
   const named = (a: AssignedInstrument): AssignedInstrument =>
-    byLabel(a) ? { ...a, label: printed.get(sharedId(a)) } : a
+    byLabel(a) ? { ...a, label: printed.get(printedId(a)) } : a
 
   // Only clefs that were read count. A page where OCR found no clef is not a
   // different clef: one tenor sax page in treble clef and one with no clef
