@@ -67,6 +67,9 @@ Staging uses a private Tigris bucket behind `local` storage references, so the w
 | `SFTP_INGEST_TOKEN` | (none) | Shared secret the SFTP gateway presents to `/api/ingest/sftp/*`; must equal the gateway's `INGEST_TOKEN`. **Unset → the routes fail closed** (503). |
 | `SFTP_BATCH_QUIET_SECONDS` | `300` | How long an SFTP batch must go without a new file before it counts as complete and is grouped. See *Batch ingestion*. |
 | `SFTP_PUBLIC_HOST` | `sftp.notegruva.no` | Server name shown in *Innstillinger* for the printer setup. |
+| `OMR_SECRET` | none | Shared secret between the web app and the OMR service. Without it `/api/omr/*` answers 404 and the music pass queues nothing. |
+| `OMR_APP` | `notegruva-omr` | The Fly app whose machine the music pass starts. |
+| `OMR_MACHINES_TOKEN` | none | A deploy token of the OMR app, for starting its machine. Without it no machine is started (in local development the service is run by hand). |
 | `CLOUDFLARE_EMAIL_API_TOKEN` | (none) | Cloudflare API token with Email Sending permission. Unset → `sendMail` only logs. See *Outbound email*. |
 | `CLOUDFLARE_ACCOUNT_ID` | (none) | Cloudflare account the sending domain lives in. |
 | `MAIL_FROM` | `Notegruva <varsel@notegruva.no>` | Sender of outbound mail; the domain must be onboarded to Email Sending. |
@@ -158,7 +161,7 @@ The existing `[pipeline]` JSON logs (`pipelineLog`/`pipelineTimed`) are untouche
 
 ### Cost alerts
 
-Workers (`performance-4x`, the expensive machines) and the `sync` machine stop themselves; Fly's auto-stop does not watch them (see *Ingestion: pull queue & autoscale* → *Workers own their lifetime*). A bug in that code would keep them running and cost money without any page failing, so four checks watch for it, each catching what the one before cannot. Normal use since workers stop themselves (2026-11-09): up to 13 worker machine hours a day, about a quarter of them idle (each lifetime ends with the 2 minute idle wait). Before that: 0.1 to 5.7 hours a day, and no worker lived longer than 41 minutes.
+Workers (`performance-4x`, the expensive machines) and the `sync` machine stop themselves; Fly's auto-stop does not watch them (see *Ingestion: pull queue & autoscale* → *Workers own their lifetime*). A bug in that code would keep them running and cost money without any page failing, so four checks watch for it, each catching what the one before cannot. Normal use since workers stop themselves (2026-11-09): up to 13 worker machine hours a day, about a quarter of them idle (each lifetime ends with the 2 minute idle wait). Before that: 0.1 to 5.7 hours a day, and no worker lived longer than 41 minutes. The OMR machine stops itself in the same way and is watched by the same checks: `checkWorkerHours` counts the `omr` group, and `fly-cost-watch.yml` also looks at the `notegruva-omr` app (with the repo secret `FLY_OMR_API_TOKEN`, a deploy token of that app; without it that step warns and passes).
 
 | Check | Where | Alerts when | How |
 |---|---|---|---|

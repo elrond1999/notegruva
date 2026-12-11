@@ -50,7 +50,7 @@ export async function processFileBuffer(
       previewBuffer: orientedBuffer,
       cleanAnalysis: emptyClean,
       orientAnalysis,
-      extractResult: { ocrText: "", lines: [], rawLines: [], pageHeight: 0, symbolSource: "none", musicRegions: [], imageHash: "0" },
+      extractResult: { ocrText: "", lines: [], rawLines: [], pageHeight: 0, symbolSource: "none", musicRegions: [], imageHash: "0", staffWidth: null },
     }
   }
 

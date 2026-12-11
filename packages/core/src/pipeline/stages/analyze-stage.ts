@@ -20,6 +20,7 @@ import type { ImageType } from "../../clean/types.js"
 import type { InstrumentSummary } from "./validate-stage.js"
 import type { OcrLine } from "./extract-stage.js"
 import { normalizeTitle, titlesMatch } from "../group-pages.js"
+import { sheetBackParts } from "../sheet-backs.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -43,6 +44,23 @@ export interface AnalyzeFileInput {
   /** Clef detected by template matching; passed through to the parser as a
    *  fallback when the OCR'd header text lacks clef info. */
   detectedClef?: Clef
+  /** Where the page sits in the PDF it came from, which tells the two sides of
+   *  a sheet. Left out for an image file and for a page cut into several parts. */
+  sheet?: { sourceId: string; pageNumber: number }
+  /** The voice a person put the page on. The page itself is not touched here;
+   *  the back of its sheet follows it. */
+  placedOn?: PagePart
+}
+
+/** A part as a page is filed under it. */
+export interface PagePart {
+  name: string
+  key: string
+  voice: number
+  /** Only a voice a person made has one the name does not tell. */
+  group?: InstrumentGroupKey
+  clef?: Clef
+  label?: string
 }
 
 export interface AnalyzeStageInput {
@@ -714,6 +732,62 @@ export function completeCutLabels(
 }
 
 /**
+ * Give the back of a sheet the part its front prints (`sheetBackParts`). The
+ * front may be a hidden copy, which is not among `pages`: `hidden` reads those.
+ * Only a page that reads no part at all gets one, as in `completeCutLabels`.
+ */
+function completeSheetBacks(
+  pages: AnalyzePageResult[],
+  files: AnalyzeFileInput[],
+  setTitle: string,
+  hidden: (fileId: string) => { part: PagePart | null; pageType: PageType | null },
+): AnalyzePageResult[] {
+  const pagesById = new Map(pages.map((p) => [p.fileId, p]))
+  const parts = sheetBackParts(
+    files.flatMap((file) => {
+      if (!file.sheet) return []
+      const page = pagesById.get(file.fileId)
+      const own = page
+        ? {
+            part: page.instrument
+              ? { name: page.instrument, key: page.key, voice: page.voice, clef: page.clef, label: page.label }
+              : null,
+            pageType: page.pageType,
+          }
+        : hidden(file.fileId)
+      return [
+        {
+          fileId: file.fileId,
+          ...file.sheet,
+          lines: (file.rawLines ?? file.lines).map((l) => l.text),
+          part: file.placedOn ?? own.part,
+          placed: file.placedOn !== undefined,
+          notAPart: own.pageType === "cover" || own.pageType === "overview" || own.pageType === "score",
+        },
+      ]
+    }),
+    setTitle,
+  )
+  return pages.map((page) => {
+    const part = parts.get(page.fileId)
+    if (!part || page.pageType !== null || page.instrument) return page
+    return {
+      ...page,
+      instrument: part.name,
+      key: part.key,
+      voice: part.voice,
+      pageType: "instrument" as const,
+      group: part.group ?? getInstrumentGroup(part.name),
+      ...(part.label ? { label: part.label } : {}),
+      ...(part.clef ? { clef: part.clef } : {}),
+      // The front prints the title, so it is page 1 and this is page 2. Said
+      // here, so voice dedupe never takes the two for scans of one page.
+      pageIndex: page.pageOrder?.page ?? 2,
+    }
+  })
+}
+
+/**
  * On a full score every staff label is followed by the clef, key and time
  * signature, and the OCR sometimes glues a time-signature digit onto the
  * label: "Bass Trombone 3" and "Tuba 4" on a 3/4 score ("Den store stjerna",
@@ -1111,7 +1185,15 @@ async function runHeuristicClassification(
     titleSource: mergeOutput.titleSource === "headers" ? "headers" : "heuristic",
     credits: mergeOutput.merged.credits,
     metadata: {},
-    pages: completeCutLabels(pages, overviewInstruments, input.files),
+    pages: completeSheetBacks(
+      completeCutLabels(pages, overviewInstruments, input.files),
+      input.files,
+      mergeOutput.merged.title,
+      (fileId) => {
+        const read = parseOutput.results.find((r) => r.fileId === fileId)?.parseResult
+        return { part: pickPageInstrument(read?.instruments ?? []) ?? null, pageType: read?.pageType ?? null }
+      },
+    ),
     instruments: validateOutput.instruments,
     overviewInstruments,
     source: "heuristic",

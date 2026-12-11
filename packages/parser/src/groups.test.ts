@@ -64,6 +64,11 @@ describe("getInstrumentGroup", () => {
     expect(getInstrumentGroup("tuba")).toBe("tuba-bass")
   })
 
+  it("puts the tenor drums of a drumline with percussion and the synthesizer next to piano", () => {
+    expect(getInstrumentGroup("tenor drums")).toBe("slagverk")
+    expect(getInstrumentGroup("synthesizer")).toBe("annet")
+  })
+
   it("returns ikke-instrument for unknown instruments", () => {
     expect(getInstrumentGroup("unknown thing")).toBe("ikke-instrument")
     expect(getInstrumentGroup("")).toBe("ikke-instrument")

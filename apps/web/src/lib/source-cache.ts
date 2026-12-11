@@ -1,5 +1,5 @@
 import type { BlobStorage } from "@/lib/storage"
-import { extractPageImage, openPdfDocument, type PDFDocumentProxy } from "@/lib/pdf-split"
+import { extractPageImage, openPdfDocument, type PageImage, type PDFDocumentProxy } from "@/lib/pdf-split"
 
 /**
  * Per-worker cache of opened source-PDF documents.
@@ -89,7 +89,7 @@ function acquire(sourceId: string, storage: BlobStorage): SourceEntry {
 
 /**
  * Render one page of a source PDF to a PNG buffer, reusing a cached parsed
- * document when possible. The returned buffer is the page image; orient / clean
+ * document when possible. The returned image is the page; orient / clean
  * / split / extract run on it downstream exactly as for a direct image upload.
  */
 export async function extractSourcePage(
@@ -97,7 +97,7 @@ export async function extractSourcePage(
   pageNumber: number,
   storage: BlobStorage,
   context: { noteSetId?: string } = {},
-): Promise<Buffer> {
+): Promise<PageImage> {
   let lastErr: unknown
   for (let attempt = 0; attempt < MAX_LOAD_ATTEMPTS; attempt++) {
     const entry = acquire(sourceId, storage)

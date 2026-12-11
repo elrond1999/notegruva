@@ -11,6 +11,14 @@ function page(id: string, name: string, key: string, v: number): PageInstrument 
 }
 
 describe("matchPagesToExpectedSlots", () => {
+  it("never files a junior part under a numbered voice, or the other way", () => {
+    const result = matchPagesToExpectedSlots(
+      [voice("flute", "", 1), voice("clarinet", "Bb", 99)],
+      [page("p1", "flute", "", 99), page("p2", "clarinet", "Bb", 1)],
+    )
+    expect(result.unmatchedPageIds).toEqual(["p1", "p2"])
+  })
+
   describe("pass 1: exact match (name + key + voice)", () => {
     it("matches pages with identical name, key, and voice", () => {
       const expected = [voice("Trumpet", "Bb", 1), voice("Trumpet", "Bb", 2)]

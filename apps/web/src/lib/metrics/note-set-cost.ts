@@ -8,6 +8,7 @@ import { sql, type SQL } from "drizzle-orm"
 import { db, rowsOf } from "@/db/index"
 import {
   flyUsdPerSecond,
+  OMR_USD_PER_SECOND,
   tokensUsd,
   USD_NOK,
   WEB_USD_PER_SECOND,
@@ -90,6 +91,13 @@ interface SyncRow {
   busy_ms: number
 }
 
+interface OmrRow {
+  set_id: string
+  machine: PricedMachine | null
+  pages: number
+  busy_ms: number
+}
+
 export interface LifeRow {
   machine: PricedMachine | null
   boots: number
@@ -117,6 +125,11 @@ export interface SetCost {
   syncFailed: number
   syncSec: number
   syncUsd: number
+  /** Pages of the set whose music the OMR service read, its time, and what
+   *  that cost with the OMR machine's own overhead. */
+  omrPages: number
+  omrSec: number
+  omrUsd: number
   totalUsd: number
   nokPerPage: number | null
 }
@@ -138,6 +151,18 @@ function syncCost(list: SyncRow[]): { sec: number; usd: number } {
   )
 }
 
+/** Seconds and USD of `omr.page` rows, before the OMR machine's overhead. */
+function omrCost(list: OmrRow[]): { pages: number; sec: number; usd: number } {
+  return list.reduce(
+    (a, r) => {
+      const sec = num(r.busy_ms) / 1000
+      const perSec = r.machine?.group ? flyUsdPerSecond(r.machine) : OMR_USD_PER_SECOND
+      return { pages: a.pages + num(r.pages), sec: a.sec + sec, usd: a.usd + sec * perSec }
+    },
+    { pages: 0, sec: 0, usd: 0 },
+  )
+}
+
 export interface NoteSetCosts {
   sets: SetCost[]
   /** Work for sets that no longer exist (deleted, or merged away with their pages moved). */
@@ -148,9 +173,22 @@ export interface NoteSetCosts {
     llmUsd: number
     syncSec: number
     syncUsd: number
+    omrSec: number
+    omrUsd: number
     totalUsd: number
   }
-  fleet: { workerBoots: number; workerLifeSec: number; workerBusySec: number; overheadFactor: number | null }
+  fleet: {
+    workerBoots: number
+    workerLifeSec: number
+    workerBusySec: number
+    overheadFactor: number | null
+    /** The OMR machine: its boots, its life against the pages it read, and
+     *  the factor between the two (null until both are measured). */
+    omrBoots: number
+    omrLifeSec: number
+    omrBusySec: number
+    omrOverheadFactor: number | null
+  }
   /** Machine lifetimes that ended in the window, by machine. */
   life: LifeRow[]
   llmByTask: Map<string, { calls: number; failed: number; tokens: Tokens; usd: number | null }>
@@ -271,6 +309,23 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
     `),
   )
 
+  // Reading music (`omr.page`): one row per page the OMR service read.
+  const omrRows = rowsOf<OmrRow>(
+    await db.execute(sql`
+      select ${setExpr} as set_id, st.detail->'machine' as machine,
+             count(*) as pages, sum(st.duration_ms) as busy_ms
+      from stage_timings st left join files f on f.id = st.file_id
+      where st.stage = 'omr.page' and ${scope}
+      group by 1, 2
+    `),
+  )
+  const [omrWindow] = rowsOf<{ busy_ms: number | null }>(
+    await db.execute(sql`
+      select sum(duration_ms) as busy_ms from stage_timings
+      where stage = 'omr.page' and ${inWindow("stage_timings")}
+    `),
+  )
+
   // Fleet overhead is a property of the window, not of a set: every boot in
   // the window against every page worked in it.
   const lifeRows = rowsOf<LifeRow>(
@@ -304,6 +359,14 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
   /** Billed machine seconds per busy second. 1 = no overhead measured yet. */
   const overheadFactor = workerLifeMs > 0 && workerBusyMs > 0 ? workerLifeMs / workerBusyMs : null
 
+  // The OMR machine reads one page at a time, so it cannot be busy longer
+  // than it lives: a factor under 1 means a life row is missing (a killed
+  // machine writes none), and is not applied.
+  const omrLife = lifeRows.filter((r) => (r.machine?.group ?? "") === "omr")
+  const omrLifeMs = omrLife.reduce((a, r) => a + num(r.life_ms), 0)
+  const omrBusyMs = num(omrWindow?.busy_ms)
+  const omrOverheadFactor = omrLifeMs > 0 && omrBusyMs > 0 ? Math.max(1, omrLifeMs / omrBusyMs) : null
+
   const sets: SetCost[] = setRows.map((s) => {
     const measured = pageCompute.filter((r) => r.set_id === s.id)
     const legacy = legacyCompute.find((r) => r.set_id === s.id)
@@ -336,7 +399,9 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
     const legacyVlmCalls = legacyLlm.filter((r) => r.set_id === s.id).reduce((a, r) => a + num(r.calls), 0)
     const syncs = syncRows.filter((r) => r.set_id === s.id)
     const sync = syncCost([...syncs, ...voicesRows.filter((r) => r.set_id === s.id)])
-    const totalUsd = computeUsd + llmUsd + sync.usd
+    const omr = omrCost(omrRows.filter((r) => r.set_id === s.id))
+    const omrUsd = omr.usd * (omrOverheadFactor ?? 1)
+    const totalUsd = computeUsd + llmUsd + sync.usd + omrUsd
     return {
       id: s.id,
       orgId: s.org_id,
@@ -357,6 +422,9 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
       syncFailed: syncs.reduce((a, r) => a + num(r.failed), 0),
       syncSec: sync.sec,
       syncUsd: sync.usd,
+      omrPages: omr.pages,
+      omrSec: omr.sec,
+      omrUsd,
       totalUsd,
       nokPerPage: num(s.pages) > 0 ? (totalUsd * USD_NOK) / num(s.pages) : null,
     }
@@ -380,6 +448,7 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
     return a + (usd ?? 0)
   }, 0)
   const orphanSync = syncCost([...syncRows, ...voicesRows].filter((r) => !known.has(r.set_id)))
+  const orphanOmr = omrCost(omrRows.filter((r) => !known.has(r.set_id)))
   const orphans = {
     computeSec: orphanComputeSec,
     computeUsd: orphanComputeSec * WORKER_USD_PER_SECOND * (overheadFactor ?? 1),
@@ -387,8 +456,10 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
     llmUsd: orphanLlmUsd,
     syncSec: orphanSync.sec,
     syncUsd: orphanSync.usd,
+    omrSec: orphanOmr.sec,
+    omrUsd: orphanOmr.usd * (omrOverheadFactor ?? 1),
   }
-  const orphansUsd = orphans.computeUsd + orphans.llmUsd + orphans.syncUsd
+  const orphansUsd = orphans.computeUsd + orphans.llmUsd + orphans.syncUsd + orphans.omrUsd
 
   // Per task, model and tier, over the whole scope: the lever list for tuning.
   const byTask = new Map<string, { calls: number; failed: number; tokens: Tokens; usd: number | null }>()
@@ -414,6 +485,10 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
       workerLifeSec: workerLifeMs / 1000,
       workerBusySec: workerBusyMs / 1000,
       overheadFactor,
+      omrBoots: omrLife.reduce((a, r) => a + num(r.boots), 0),
+      omrLifeSec: omrLifeMs / 1000,
+      omrBusySec: omrBusyMs / 1000,
+      omrOverheadFactor,
     },
     life: lifeRows,
     llmByTask: byTask,

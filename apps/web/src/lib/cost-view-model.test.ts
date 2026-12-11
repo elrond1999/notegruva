@@ -23,6 +23,9 @@ const set = (id: string, totalUsd: number, title = id): SetCost => ({
   syncFailed: 0,
   syncSec: 0,
   syncUsd: 0,
+  omrPages: 0,
+  omrSec: 0,
+  omrUsd: 0,
   totalUsd,
   nokPerPage: null,
 })
@@ -35,6 +38,7 @@ const report: OrgCostReport = {
     computeUsd: 5,
     llmUsd: 0,
     syncUsd: 1,
+    omrUsd: 0,
     deletedSetsUsd: 0,
     storageUsd: 2,
     fixedUsd: 10,
@@ -60,6 +64,19 @@ describe("costViewModel", () => {
     ])
     expect(m.lines.reduce((a, l) => a + l.kr, 0)).toBe(m.totalKr)
     expect(m.lines.at(-1)?.note).toBe("54,6 GB")
+  })
+
+  it("shows reading music as a line of its own, only when it cost something", () => {
+    const m = costViewModel({ ...report, cost: { ...report.cost, omrUsd: 0.5, usageUsd: 6.5, totalUsd: 18.5 } }, 10)
+    expect(m.lines.map((l) => l.label)).toEqual([
+      "Faste kostnader",
+      "Lesing av sider",
+      "Notelesing",
+      "Publisering til Styreportalen",
+      "Lagring",
+    ])
+    expect(m.lines.find((l) => l.label === "Notelesing")?.kr).toBe(5)
+    expect(m.lines.reduce((a, l) => a + l.kr, 0)).toBe(m.totalKr)
   })
 
   it("lists the dearest set first and names guesses", () => {

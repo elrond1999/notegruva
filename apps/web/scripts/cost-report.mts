@@ -136,7 +136,8 @@ const service =
 const work = service?.work ?? (await readNoteSetCosts(window, setIds))
 const { sets, deletedSets: orphans, llmByTask: byTask } = work
 const orphansUsd = orphans.totalUsd
-const { workerBoots, workerLifeSec, workerBusySec, overheadFactor } = work.fleet
+const { workerBoots, workerLifeSec, workerBusySec, overheadFactor, omrBoots, omrLifeSec, omrBusySec, omrOverheadFactor } =
+  work.fleet
 
 const report = {
   window:
@@ -159,6 +160,9 @@ const report = {
     llmUsd: sets.reduce((a, s) => a + s.llmUsd, 0) + orphans.llmUsd,
     syncSec: sets.reduce((a, s) => a + s.syncSec, 0) + orphans.syncSec,
     syncUsd: sets.reduce((a, s) => a + s.syncUsd, 0) + orphans.syncUsd,
+    omrPages: sets.reduce((a, s) => a + s.omrPages, 0),
+    omrSec: sets.reduce((a, s) => a + s.omrSec, 0) + orphans.omrSec,
+    omrUsd: sets.reduce((a, s) => a + s.omrUsd, 0) + orphans.omrUsd,
     totalUsd: sets.reduce((a, s) => a + s.totalUsd, 0) + orphansUsd,
   },
   llmByTask: Object.fromEntries(byTask),
@@ -175,8 +179,10 @@ const report = {
 }
 
 if (json) {
-  console.log(JSON.stringify(report, null, 2))
-  process.exit(0)
+  // Exit once the write is done: into a pipe, stdout is async and an exit
+  // right after console.log cut the JSON at 64 KB.
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`, () => process.exit(0))
+  await new Promise(() => {})
 }
 
 const usd = (v: number) => `$${v.toFixed(3)}`
@@ -200,9 +206,17 @@ if (overheadFactor === null) {
     `Fleet overhead: ${workerBoots} worker boots lived ${workerLifeSec.toFixed(0)} s for ${workerBusySec.toFixed(0)} s of page work, factor ${overheadFactor.toFixed(2)} (applied to compute below).`,
   )
 }
+// Reading music: the OMR machine's own line, with its own overhead.
+if (omrBusySec > 0 || omrBoots > 0) {
+  console.log(
+    omrOverheadFactor === null
+      ? `Reading music: ${omrBusySec.toFixed(0)} s of reading, no machine.life row of the OMR machine in the window yet, so the cost below is reading time only.`
+      : `Reading music: ${omrBoots} OMR machine boots lived ${omrLifeSec.toFixed(0)} s for ${omrBusySec.toFixed(0)} s of reading, factor ${omrOverheadFactor.toFixed(2)} (applied to music $ below).`,
+  )
+}
 console.log("")
 console.log(
-  `${pad("note set", 23)} ${pad("title", 24)} ${rpad("pages", 5)} ${rpad("cpu s", 7)} ${rpad("cpu $", 7)} ${rpad("calls", 5)} ${rpad("tok in", 8)} ${rpad("tok out", 7)} ${rpad("llm $", 7)} ${rpad("sync s", 6)} ${rpad("sync $", 7)} ${rpad("total $", 8)} ${rpad("NOK/pg", 6)}  flags`,
+  `${pad("note set", 23)} ${pad("title", 24)} ${rpad("pages", 5)} ${rpad("cpu s", 7)} ${rpad("cpu $", 7)} ${rpad("calls", 5)} ${rpad("tok in", 8)} ${rpad("tok out", 7)} ${rpad("llm $", 7)} ${rpad("sync s", 6)} ${rpad("sync $", 7)} ${rpad("music s", 7)} ${rpad("music $", 7)} ${rpad("total $", 8)} ${rpad("NOK/pg", 6)}  flags`,
 )
 for (const s of sets) {
   const flags = [
@@ -216,17 +230,17 @@ for (const s of sets) {
     .filter(Boolean)
     .join(", ")
   console.log(
-    `${pad(s.id, 23)} ${pad(s.title.slice(0, 24), 24)} ${rpad(String(s.pages), 5)} ${rpad(s.computeSec.toFixed(0), 7)} ${rpad(usd(s.computeUsd), 7)} ${rpad(String(s.llmCalls), 5)} ${rpad(String(s.llmTokensIn), 8)} ${rpad(String(s.llmTokensOut), 7)} ${rpad(usd(s.llmUsd), 7)} ${rpad(s.syncSec.toFixed(0), 6)} ${rpad(usd(s.syncUsd), 7)} ${rpad(usd(s.totalUsd), 8)} ${rpad(s.nokPerPage === null ? "-" : s.nokPerPage.toFixed(3), 6)}  ${flags}`,
+    `${pad(s.id, 23)} ${pad(s.title.slice(0, 24), 24)} ${rpad(String(s.pages), 5)} ${rpad(s.computeSec.toFixed(0), 7)} ${rpad(usd(s.computeUsd), 7)} ${rpad(String(s.llmCalls), 5)} ${rpad(String(s.llmTokensIn), 8)} ${rpad(String(s.llmTokensOut), 7)} ${rpad(usd(s.llmUsd), 7)} ${rpad(s.syncSec.toFixed(0), 6)} ${rpad(usd(s.syncUsd), 7)} ${rpad(s.omrSec.toFixed(0), 7)} ${rpad(usd(s.omrUsd), 7)} ${rpad(usd(s.totalUsd), 8)} ${rpad(s.nokPerPage === null ? "-" : s.nokPerPage.toFixed(3), 6)}  ${flags}`,
   )
 }
-if (orphans.computeSec > 0 || orphans.llmCalls > 0 || orphans.syncSec > 0) {
+if (orphans.computeSec > 0 || orphans.llmCalls > 0 || orphans.syncSec > 0 || orphans.omrSec > 0) {
   console.log(
-    `${pad("(deleted sets)", 23)} ${pad("rows of sets that no longer exist", 24)} ${rpad("-", 5)} ${rpad(orphans.computeSec.toFixed(0), 7)} ${rpad(usd(orphans.computeUsd), 7)} ${rpad(String(orphans.llmCalls), 5)} ${rpad("", 8)} ${rpad("", 7)} ${rpad(usd(orphans.llmUsd), 7)} ${rpad(orphans.syncSec.toFixed(0), 6)} ${rpad(usd(orphans.syncUsd), 7)} ${rpad(usd(orphansUsd), 8)}`,
+    `${pad("(deleted sets)", 23)} ${pad("rows of sets that no longer exist", 24)} ${rpad("-", 5)} ${rpad(orphans.computeSec.toFixed(0), 7)} ${rpad(usd(orphans.computeUsd), 7)} ${rpad(String(orphans.llmCalls), 5)} ${rpad("", 8)} ${rpad("", 7)} ${rpad(usd(orphans.llmUsd), 7)} ${rpad(orphans.syncSec.toFixed(0), 6)} ${rpad(usd(orphans.syncUsd), 7)} ${rpad(orphans.omrSec.toFixed(0), 7)} ${rpad(usd(orphans.omrUsd), 7)} ${rpad(usd(orphansUsd), 8)}`,
   )
 }
 console.log("")
 console.log(
-  `Totals: ${report.totals.pages} pages, compute ${usd(report.totals.computeUsd)}, model calls ${usd(report.totals.llmUsd)}, sync ${usd(report.totals.syncUsd)} (${(report.totals.syncSec / 60).toFixed(1)} min), total ${usd(report.totals.totalUsd)} (${(report.totals.totalUsd * USD_NOK).toFixed(2)} NOK)` +
+  `Totals: ${report.totals.pages} pages, compute ${usd(report.totals.computeUsd)}, model calls ${usd(report.totals.llmUsd)}, sync ${usd(report.totals.syncUsd)} (${(report.totals.syncSec / 60).toFixed(1)} min), reading music ${usd(report.totals.omrUsd)} (${report.totals.omrPages} pages, ${(report.totals.omrSec / 60).toFixed(1)} min), total ${usd(report.totals.totalUsd)} (${(report.totals.totalUsd * USD_NOK).toFixed(2)} NOK)` +
     (report.totals.pages > 0
       ? `, ${((report.totals.totalUsd * USD_NOK) / report.totals.pages).toFixed(3)} NOK/page`
       : ""),
@@ -279,7 +293,7 @@ if (service) {
   }
   console.log(`${pad("All", 34)} ${rpad("", 42)} ${rpad(nok(service.totalUsd), 8)}`)
   console.log(
-    "pages: all the org has now. use: compute, model calls and sync of its sets above. deleted: its share of work for sets that are gone.",
+    "pages: all the org has now. use: compute, model calls, sync and reading music of its sets above. deleted: its share of work for sets that are gone.",
   )
   console.log(`Not counted: ${NOT_COUNTED}.`)
 }

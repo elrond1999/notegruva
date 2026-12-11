@@ -23,6 +23,24 @@ const accessHref = `mailto:${contactEmail}?subject=${encodeURIComponent(
   "Tilgang til Notegruva",
 )}`
 
+// The whole product is open source (AGPL-3.0) in a public GitHub repo.
+const githubUrl = "https://github.com/hakonkrogh/notegruva"
+const licenseName = "AGPL-3.0"
+
+// The hosted service on app.notegruva.no: what it costs (the markup as a figure,
+// the minimum price in words) and what a band can expect. The exact terms are in the agreement each band signs;
+// keep the two in step. Owner, 2026-12-10.
+const hosting = {
+  noticeMonths: 3,
+  keepMonths: 3,
+}
+const priceSentence =
+  "Ensemblet betaler for det maskinene og databasen bruker, pluss et påslag på 10 %."
+const quietMonthSentence =
+  "Det er en lav minstepris, men bare i måneder der dere laster opp noter eller " +
+  "sender dem til notearkivet. I andre måneder betaler dere bare for lagringen, " +
+  "med samme påslag."
+
 // Bilingual keyword spread (NO + EN) for crawlers and LLM retrieval. Mirrors the
 // product's domain language: digitalization & synchronization of sheet music
 // into an ensemble's external archive. The archive is deliberately generic in
@@ -149,8 +167,8 @@ const faq = [
     a:
       "Alle ensembler som spiller eller synger etter noter: korps og janitsjar, " +
       "brassband, symfoni- og kammerorkestre, kor, musikk- og kulturskoler og " +
-      "kirkemusikk. Den daglige brukeren er notebibliotekaren — dirigenten, " +
-      "korpslederen eller den som forvalter arkivet.",
+      "kirkemusikk. Den daglige brukeren er den som har ansvar for " +
+      "notene: en i styret, i en komité eller et annet medlem.",
   },
   {
     q: "Hvordan kommer notene inn?",
@@ -166,7 +184,21 @@ const faq = [
       `og du laster opp i nettleseren. Vil du ha full tilgang, også med ` +
       `opplasting på e-post og fra skriveren, send en e-post til ` +
       `${contactEmail}. Bruker ensemblet ditt allerede Notegruva? Be ` +
-      `dirigenten om en invitasjon.`,
+      `administratoren om en invitasjon.`,
+  },
+  {
+    q: "Hva koster Notegruva?",
+    a:
+      `Demoen er gratis. ${priceSentence} ${quietMonthSentence} Administratoren kan se kostnaden i fanen ` +
+      `Kostnad under Innstillinger. Vil dere drifte Notegruva selv, er det ` +
+      `gratis: all koden ligger åpent på GitHub.`,
+  },
+  {
+    q: "Er Notegruva åpen kildekode?",
+    a:
+      `Ja. All koden ligger åpent på GitHub (${githubUrl}) under lisensen ` +
+      `${licenseName}. Du kan lese hvordan alt virker, melde feil og foreslå ` +
+      `endringer.`,
   },
 ]
 
@@ -273,6 +305,7 @@ const jsonLd = {
       url: `${siteUrl}/`,
       logo: `${siteUrl}/logo-512.png`,
       email: contactEmail,
+      sameAs: [githubUrl],
       description: descriptionEn,
       contactPoint: {
         "@type": "ContactPoint",
@@ -291,6 +324,9 @@ const jsonLd = {
       operatingSystem: "Web",
       inLanguage: ["no", "en"],
       description,
+      license: "https://www.gnu.org/licenses/agpl-3.0.html",
+      isAccessibleForFree: true,
+      sameAs: [githubUrl],
       softwareRequirements:
         "Konto i ensemblets notearkiv for synkronisering — Styreportalen (Tutti) er støttet i dag",
       isRelatedTo: {
@@ -324,7 +360,7 @@ const jsonLd = {
         priceCurrency: "NOK",
         url: loginHref,
         description:
-          "Gratis demo med plass til tre notesett. Full tilgang etter avtale på e-post.",
+          `Gratis demo med plass til tre notesett. Full tilgang etter avtale: ${priceSentence}`,
       },
       provider: { "@id": `${siteUrl}/#organization` },
     },
@@ -786,6 +822,19 @@ const jsonLd = {
         max-width: 64ch;
       }
 
+      .terms {
+        max-width: 640px;
+        margin: 16px 0 0;
+        padding-left: 20px;
+        line-height: 1.6;
+      }
+      .terms a {
+        color: var(--accent-11);
+        font-weight: 500;
+      }
+      .terms li + li {
+        margin-top: 8px;
+      }
       .access {
         text-align: center;
       }
@@ -950,6 +999,53 @@ const jsonLd = {
           </div>
         </section>
 
+        <section>
+          <div class="container">
+            <h2 class="section-title">Åpen kildekode</h2>
+            <p class="section-intro">
+              Notegruva er åpen kildekode under lisensen {licenseName}. All koden
+              ligger på GitHub: du kan se hvordan sidene behandles, melde feil og
+              foreslå endringer.
+            </p>
+            <div class="cta-row" style="justify-content: flex-start;">
+              <a class="btn btn-soft" href={githubUrl} rel="noopener">Se koden på GitHub</a>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div class="container">
+            <h2 class="section-title">Pris og drift</h2>
+            <p class="section-intro">
+              Vi drifter Notegruva for ensemblet ditt på app.notegruva.no. {priceSentence}
+            </p>
+            <ul class="terms">
+              <li>{quietMonthSentence}</li>
+              <li>
+                Vil dere følge med på kostnadene, finner administratoren dem i fanen
+                <em>Kostnad</em> under <em>Innstillinger</em>.
+              </li>
+              <li>
+                Notegruva drives av én person. Feil rettes så fort det lar seg gjøre,
+                men det er ingen garanti for oppetid eller svartid.
+              </li>
+              <li>
+                Påslaget og minsteprisen endres ikke uten {hosting.noticeMonths} måneders varsel.
+              </li>
+              <li>
+                Slutter ensemblet, slettes notene og alle data hos oss etter
+                {hosting.keepMonths} måneder. Til da betaler ensemblet bare for lagringen, med samme påslag.
+                Notesettene som er sendt til notearkivet deres, ligger der fortsatt.
+              </li>
+              <li>
+                Dere kan også drifte Notegruva selv, gratis. All koden ligger åpent på
+                <a href={githubUrl} rel="noopener">GitHub</a>, og da betaler dere bare
+                deres egne regninger for maskiner og lagring.
+              </li>
+            </ul>
+          </div>
+        </section>
+
         <section class="access">
           <div class="container">
             <h2 class="section-title">Prøv Notegruva</h2>
@@ -973,7 +1069,7 @@ const jsonLd = {
           Note<span class="brand-mark-accent">gruva</span>
         </p>
         <span>
-          <a href={accessHref}>{contactEmail}</a> · <a href={loginHref}>Logg inn</a>
+          <a href={accessHref}>{contactEmail}</a> · <a href={githubUrl} rel="noopener">GitHub</a> · <a href={loginHref}>Logg inn</a>
         </span>
       </footer>
     </div>

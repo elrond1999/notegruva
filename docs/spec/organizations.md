@@ -31,24 +31,36 @@ Not limited: pages added to an existing set (upload on a set's page), re-analysi
 
 ### Organization feature flags
 
-A feature that only some orgs get is a flag in the org's WorkOS metadata, next to `plan`. The org has the feature when the key's value is exactly `enabled`; no key, or any other value, means it does not. The owner sets it in the WorkOS dashboard. Every flag is opt-in.
+A feature that only some orgs get is a flag on WorkOS's own *Feature Flags* page, which the owner sets in the WorkOS dashboard. The flag's slug is its key here. Every flag is opt-in. The org's WorkOS metadata holds the plan, never a flag.
+
+Only the org's own answer counts. The app asks WorkOS for the flags enabled for an org id (`featureFlags.listOrganizationFeatureFlags`), so a page, a worker and an ops command get the same answer, with no user session. A rule that serves the org enables the flag. A rule for a user does nothing here. *Everyone else* set to True enables the flag for every org, demo orgs too. A flag that is disabled for the environment is disabled for all, and one that does not exist in WorkOS is disabled. Staging and Production have their own rules.
 
 `lib/org-features.ts` holds the flags and the two ways to use one. Each takes a flag's key (`"ai"`) or its definition (`ORG_FEATURES.ai`):
 
 - **`orgHasFeature(orgId, feature)`** answers yes or no.
 - **`withOrgFeature(orgId, feature, fn)`** runs `fn` with the answer applied to it, for a flag that code below the web app asks about. Such a flag's definition has a `scope` function that carries the answer into the work. `withNoteSetFeature` is the same for work that only knows its note set.
 
-A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The metadata comes from `getOrgMetadata(orgId)` in `lib/auth.ts`, one cached WorkOS lookup (60 seconds, per machine) shared with the plan, so a change in the dashboard reaches every machine within a minute. If WorkOS cannot be reached, the machine's last answer for the org is used for another minute, so a short outage changes nothing. With no earlier answer the flag counts as disabled and a warning is logged.
+A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The org's enabled flags come from `getOrgFeatureFlags(orgId)` in `lib/auth.ts`, one cached WorkOS lookup for all of them (60 seconds, per machine; the plan has its own), so a change in the dashboard reaches every machine within a minute. If WorkOS cannot be reached, the machine's last answer for the org is used for another minute, so a short outage changes nothing. With no earlier answer the flag counts as disabled and a warning is logged.
 
 ### AI is opt-in per organization
 
-Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then sets the org's `ai` feature flag (WorkOS metadata `ai: enabled`, see *Organization feature flags*). A demo org starts without it.
+Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then serves the org the `ai` feature flag (see *Organization feature flags*) with a rule for that org. *Everyone else* must stay False for this flag: True would send every org's pages to the vendor without their consent, and nothing in the code stops it. A demo org starts without it.
 
 **What the flag gates.** All three model calls: `ocr-vision` and `rehearsal-marks` (the page image, `packages/core/src/vlm-tasks/`) and `analyze-metadata` (OCR text, the analyze stage). Without the flag the pipeline runs as it does with no provider configured: OCR is Paddle and Tesseract only, rehearsal marks come from the local detector only, and the title and credits come from the heuristic. Analysis records no `llmError` for this, since nothing failed.
 
 **How it is enforced.** The packages know nothing about orgs. They have an ambient AI policy (`packages/vlm/src/ai-policy.ts`, re-exported as `@notegruva/core/ai-policy`): `runWithAi(allowed, fn)` scopes a piece of work with `AsyncLocalStorage`, and each model call asks `aiAllowed()` right before it calls. `runWithAi` is the `ai` flag's `scope`, so `withOrgFeature(orgId, "ai", fn)` runs `fn` with the org's answer. Outside any scope the answer is the process default, and that is **not allowed, everywhere**: in the web app (`instrumentation.ts` also says `setAiDefault(false)`), in the CLI, in a script and in a test. So a code path nobody wrapped sends nothing, instead of leaking, and running the pipeline on real pages on a developer's machine with an API key in the environment sends nothing either. A test of a model task registers a fake provider and allows calls for its own file (`setAiDefault(true)`).
 
 **Where the web app opens a scope:** each claimed page in `drainQueue` (which covers the re-extract and "Kjør AI OCR" re-runs, read on the workers) and `runAnalyze`. `rerunVisionOcr` returns at once for an org without the flag, so it queues nothing. A new feature that sends org data to a model must run inside one of these scopes, or open its own.
+
+### Music reading is opt-in per organization
+
+Reading the notes on a page costs machine time and is new, so it runs only for an org with the `music` feature flag (on WorkOS's *Feature Flags* page, see *Organization feature flags*). The owner sets it. The reader is homr, on our own machine (`docs/spec/architecture.md`, *OMR service*). It is no AI vendor: no page leaves our machines, and the `ai` flag has nothing to do with it.
+
+**What the flag gates.** The music pass after a batch is grouped, the pages it places and the suggestions it makes (*Batch ingestion* → *Matching by music*). Without the flag no page is read, no bar facts are stored, no page is placed by music and no music suggestion is made or shown. The staff width of a page is measured for every org: it is our own pixel code, costs 0.14 s a page and shows nothing.
+
+**How it is enforced.** The pass asks `orgHasFeature(orgId, "music")` before it queues anything, and `loadStaged` asks again before it shows a stored match, so a flag that is removed hides the suggestions within a minute. Pages already placed stay where they are. The flag has no `scope`: nothing below the web app asks about it.
+
+There is no setting for directors yet. The flag alone enables it while it is tried in one org. Before a paying org gets it, it needs a setting that shows what it costs.
 
 ### Pages shown to a development agent
 
@@ -76,4 +88,14 @@ Each org is the controller of its members' personal data, and Notegruva is the p
 
 Any change to the text is a new version, and admins accept it again. The AI vendors are not sub-processors here: AI is agreed with each org outside the agreement (see *AI is opt-in per organization*).
 
-Version 0 still has placeholders (the processor's name and address, Sentry's region). `agreementHasPlaceholders()` reports them, and the accept page must not go live while it is true. Acceptance in the app and the 30-day read-only limit are not built yet.
+Version 0 still has placeholders (the processor's name and address, Sentry's region). Section 13 says the org's data is deleted within 3 months after the agreement ends; *Deleting an organization* is how. `agreementHasPlaceholders()` reports them, and the accept page must not go live while it is true. Acceptance in the app and the 30-day read-only limit are not built yet.
+
+### Deleting an organization
+
+`pnpm ops delete-org --org <id>` lists everything the org has and deletes nothing; with `--execute` it deletes it (UC-11). It is an operator command (*Operator commands*), run from a laptop with the production `.env.local`.
+
+What belongs to the org is worked out in one place, `lib/org-data.ts`, so a new org-scoped table has one list to join (`ORG_ROW_SETS`; a test fails when a table in the schema is missing from it): rows by `org_id`, rows through the org's note sets and pages (`files`, `stage_runs`, `stage_timings`, `omr_jobs`) and through its batches (`ingest_batch_documents`). Blobs are the per-page categories of the org's file ids, `source` of its source ids, and `email-hold` of the held files on its delivery rows. The script lists the bucket and keeps the keys whose id is one of those, so the bytes it prints are what S3 holds.
+
+The order is S3, then the database in one transaction, then WorkOS (the Vault object `<portal>-login-<orgId>` of each portal, each member's user when that user has no other membership, then the organization, which takes its memberships with it). Rows go only after every blob is gone, so a run that stops halfway is started again with the same flags and finds the rest. `--execute` is refused while a batch of the org is not `grouped` or a sync is `queued` or `running`.
+
+Not covered: blobs no row points to (counted as "unknown org" by the storage count), `external-debug` bundles (no org, swept after 30 days), and copies at vendors (backups, logs), which expire on their own schedule.

@@ -1,0 +1,34 @@
+# Run the OMR service's tests on pull requests that touch it.
+#
+# `apps/omr` is Python, so the Node jobs in `ci.yml` do not cover it (and
+# skip it). Its tests need Python only: a stand-in for homr and a stand-in
+# web app on localhost. No homr, no model download, no page image.
+#
+# No job deploys the service: after a merge that touches `apps/omr/**`, run
+# `pnpm deploy:omr` from a clean checkout of `origin/main`.
+name: CI OMR
+
+on:
+  pull_request:
+    paths:
+      - "apps/omr/**"
+      - ".github/workflows/ci-omr.yml"
+      - "!**/*.md"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: OMR service tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the tests
+        working-directory: apps/omr
+        run: python3 -W error::ResourceWarning -m unittest test_bar_facts test_service

@@ -568,6 +568,44 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
   })
 
   // lib/later-scan.ts. The kept link holds the older version to the page.
+  it("puts the back of a sheet on its front's voice, and leaves one a person placed or took off", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const db = connectTestDb()
+    const ids: string[] = []
+    // Front first in the file, as a feeder with the pile face up gives them.
+    const labels = ["Flute", "Oboe", "Bb Trumpet", "Bassoon"]
+    const FAR_APART = [
+      "5555555555555555", "3333333333333333", "6666666666666666", "0f0f0f0f0f0f0f0f",
+      "5a5a5a5a5a5a5a5a", "3c3c3c3c3c3c3c3c", "6969696969696969", "00ff00ff00ff00ff",
+    ]
+    for (const [i, label] of labels.entries()) {
+      for (const lines of [part(label, `front ${i}`), [`Tempo di Valse ${i}`, "poco a poco"]]) {
+        const n = ids.length
+        const id = await seedPage(noteSetId, lines, FAR_APART[n], { sortOrder: n })
+        await db
+          .update(files)
+          .set({ sourceId: "scan", sourcePageNumber: n + 1, cleanAnalysis: { isBlank: false, imageType: "sheet" } })
+          .where(eq(files.id, id))
+        ids.push(id)
+      }
+    }
+    await rerun(noteSetId)
+    expect(await read(ids[1])).toMatchObject({
+      duplicateOfId: null,
+      pageCategory: "instrument",
+      assignedInstrument: { name: "flute", voice: 1, pageIndex: 2 },
+      assignedInstrumentSource: "auto",
+    })
+
+    await unassignVoicePage(ids[1])
+    await updateAssignedInstrument(ids[3], { name: "tuba", key: "", voice: 1 })
+    await rerun(noteSetId)
+    expect(await read(ids[1])).toMatchObject(OFF_VOICE)
+    expect(await read(ids[3])).toMatchObject({ assignedInstrument: { name: "tuba" }, assignedInstrumentSource: "manual" })
+    // The moved page does not stop the rule for the rest of the file.
+    expect(await read(ids[5])).toMatchObject({ assignedInstrument: { name: "trumpet" }, assignedInstrumentSource: "auto" })
+  })
+
   it("keeps a page marked for a new scan in use over its older version, also one only voice dedupe had matched", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
     await seedPage(noteSetId, FLUTE, FLUTE_HASH, { sortOrder: 1 })
@@ -629,6 +667,26 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
     expect(await read(rescan)).toMatchObject({ duplicateOfId: null, sortOrder: 7, assignedInstrument: byHand })
     expect(await read(flagged)).toMatchObject({ duplicateOfId: rescan, handedOverToId: rescan })
     expect(await expectedNames(noteSetId)).toEqual(["flute", "oboe"])
+  })
+
+  it("keeps every song of a song book under its part, and still hides a second scan of one", async () => {
+    // One part of a song book: every page has the same layout, so the images
+    // are near each other (8 bits here), and only the numbered title tells
+    // the songs apart (*18 Christmas Songs* in production, 2026-12-10).
+    const song = (title: string) => ["Oboe", "18 Christmas Songs", title, "mf dolce"]
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const six = await seedPage(noteSetId, song("6. Il Est Né Le Divin Enfant"), "00ff00ff00ff00ff", { sortOrder: 1 })
+    const eleven = await seedPage(noteSetId, song("11. O Holy Night"), "00ff00ff00ff0000", { sortOrder: 2 })
+    const fifteen = await seedPage(noteSetId, song("15. Still, Still, Still"), "00ff00ff000000ff", { sortOrder: 3 })
+    // One bit from song 6 and seven from song 11, and it prints song 11.
+    const elevenAgain = await seedPage(noteSetId, song("11. O Holy Night"), "00ff00ff00ff007f", { sortOrder: 4 })
+
+    await rerun(noteSetId)
+
+    for (const id of [six, eleven, fifteen]) {
+      expect(await read(id)).toMatchObject({ duplicateOfId: null, assignedInstrument: { name: "oboe", voice: 1 } })
+    }
+    expect((await read(elevenAgain)).duplicateOfId).toBe(eleven)
   })
 
   it("keeps a page marked for a new scan in use over an older scan that voice dedupe matches only now", async () => {

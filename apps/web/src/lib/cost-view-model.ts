@@ -44,6 +44,7 @@ export function costViewModel(report: OrgCostReport, usdNok: number): CostViewMo
             : "Det som må gå hele tiden, også når ingen skanner",
       },
       { label: "Lesing av sider", kr: kr(cost.computeUsd), note: "Maskinene som leser og sorterer sidene" },
+      ...optional("Notelesing", cost.omrUsd, "Maskinen som leser notene på sider uten tittel"),
       ...optional("KI", cost.llmUsd, "Bruk av språkmodeller"),
       ...optional("Publisering til Styreportalen", cost.syncUsd),
       ...optional("Slettede notesett", cost.deletedSetsUsd, "Arbeid på notesett som ikke finnes lenger"),

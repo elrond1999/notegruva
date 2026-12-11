@@ -7,6 +7,8 @@
 # queue is empty. Fly's auto-stop does not watch either, so if that code breaks,
 # a performance-4x worker runs and costs money until someone notices. This check
 # does not depend on the app: run on a schedule, its failure is the alert.
+# The OMR machine (app notegruva-omr, group `omr`) stops itself the same way
+# (apps/omr/service.py: 2 min idle, 4 h at the latest).
 # `web` is left out: Fly's auto-stop stops it, and it may serve users all day.
 #
 # Usage: fly-long-running.sh <app> <max hours>
@@ -23,7 +25,7 @@ now="$(date +%s)"
 running="$(jq -r --argjson now "$now" '
   .[]
   | select(.state == "started")
-  | select(.config.metadata.fly_process_group == "worker" or .config.metadata.fly_process_group == "sync")
+  | select(.config.metadata.fly_process_group == "worker" or .config.metadata.fly_process_group == "sync" or .config.metadata.fly_process_group == "omr")
   | ([.events[]? | select(.type == "start") | .timestamp] | max) as $start_ms
   | (if $start_ms then ($start_ms / 1000 | floor)
      else (.updated_at | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) end) as $start

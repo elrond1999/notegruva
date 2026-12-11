@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isMovementTitle } from "./movement.js"
+import { isMovementTitle, movementNumber } from "./movement.js"
 
 describe("isMovementTitle", () => {
   it.each([
@@ -38,5 +38,29 @@ describe("isMovementTitle", () => {
     "",
   ])("leaves %s a title", (title) => {
     expect(isMovementTitle(title)).toBe(false)
+  })
+})
+
+describe("movementNumber", () => {
+  it.each([
+    ["11. O Holy Night", "#11", "O Holy Night"],
+    ["6. Il Est Né Le Divin Enfant", "#6", "Il Est Né Le Divin Enfant"],
+    ["06. Kling", "#6", "Kling"],
+    ["IV Another Kind of Harmony", "rIV", "Another Kind of Harmony"],
+    ["I. Allegro", "rI", "Allegro"],
+    ["II - Another Melody", "rII", "Another Melody"],
+  ])("reads the number of %s", (title, number, name) => {
+    expect(movementNumber(title)).toEqual({ number, name })
+  })
+
+  it.each([
+    "17. mai",
+    "18 Christmas Songs",
+    "I Will Follow Him",
+    "VICTORY",
+    "“For the First Time in Forever\"",
+    "",
+  ])("reads no number in %s", (title) => {
+    expect(movementNumber(title)).toBeUndefined()
   })
 })

@@ -10,8 +10,9 @@
 #
 # Three layers keep unrelated PRs cheap here:
 #   1. `paths` below skips the whole workflow when nothing testable changed
-#      (docs, Markdown, the marketing site, the email Worker, repo tooling).
-#      The marketing site and the Worker have their own workflows.
+#      (docs, Markdown, the marketing site, the email Worker, the OMR
+#      service, repo tooling). The marketing site, the Worker and the OMR
+#      service (`ci-omr.yml`, Python) have their own workflows.
 #   2. `turbo run test --affected` runs tests only for the packages the PR
 #      changed plus the packages that depend on them (a parser change tests
 #      parser, core, cli and web; a web change tests only web).
@@ -48,6 +49,7 @@ on:
       - ".github/workflows/ci.yml"
       - "!apps/marketing/**"
       - "!apps/email-worker/**"
+      - "!apps/omr/**"
       - "!**/*.md"
 
 # One run per branch; a newer push cancels the in-flight run.

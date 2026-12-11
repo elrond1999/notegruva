@@ -581,6 +581,18 @@ describe("two parts that also share a word read as an instrument", () => {
   it("does not pair two voices of one instrument", async () => {
     const result = await executeDedupeStage({ files: [page("trb-1", 1), page("trb-2", 2, { hash: FOUR_BITS_OFF })] })
     expect(result.duplicates).toEqual([])
+    // "TROMBONE 1" and "TROMBONE 2" differ in a number: the part-line rule
+    // is asked first and already keeps them apart (page-identity.ts).
+    expect(result.comparisons[0].result).toBe("skipped-part-lines")
+  })
+
+  it("does not pair two voices whose label lines show no number", async () => {
+    const roman = (fileId: string, voice: number, numeral: string, hash: string) => ({
+      ...page(fileId, voice, { hash }),
+      instruments: [{ name: "trombone", key: "", voice, raw: `TROMBONE ${numeral}` }, bells],
+    })
+    const result = await executeDedupeStage({ files: [roman("trb-1", 1, "I", HASH), roman("trb-2", 2, "II", FOUR_BITS_OFF)] })
+    expect(result.duplicates).toEqual([])
     expect(result.comparisons[0].result).toBe("skipped-instrument")
   })
 
@@ -606,5 +618,69 @@ describe("two parts that also share a word read as an instrument", () => {
   it("still pairs a scan whose clef was read with one where it was not", async () => {
     const result = await executeDedupeStage({ files: [page("scan-1", 1, { clef: "treble" }), page("scan-2", 1)] })
     expect(result.duplicates).toHaveLength(1)
+  })
+})
+
+describe("pages that print different music", () => {
+  // Every page of one part of a song book has the same layout, and two parts
+  // of an arrangement can print the same words but for a number. Same image,
+  // near-identical text: only what the page prints tells them apart
+  // (page-identity.ts; production, 2026-12-10).
+  const HASH = "0f0f0f0f0f0f0f0f"
+  const book = (fileId: string, ...titles: string[]) => {
+    const rawLines = ["Part 1 in C", "18 Christmas Songs", ...titles, "mf", "Arr.: Jérôme Naulais"]
+    return { fileId, ocrText: rawLines.join("\n"), imageHash: HASH, rawLines }
+  }
+
+  it("does not pair two songs of a song book", async () => {
+    const result = await executeDedupeStage({
+      files: [book("song-6", "6. Il Est Né Le Divin Enfant"), book("song-15", "15. Il Est Né Le Divin Enfant")],
+    })
+    expect(result.duplicates).toEqual([])
+    expect(result.comparisons[0].result).toBe("skipped-titles")
+  })
+
+  it("still pairs two scans of one song", async () => {
+    const result = await executeDedupeStage({
+      files: [book("scan-1", "6. Il Est Né Le Divin Enfant"), book("scan-2", "6. Il Est Né Le Divin Enfant")],
+    })
+    expect(result.duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["scan-2", "scan-1"]])
+  })
+
+  it("still pairs two scans of a page that holds two songs when one scan read only one title", async () => {
+    const result = await executeDedupeStage({
+      files: [book("scan-1", "6. Il Est Né Le Divin Enfant", "7. Jingle Bells"), book("scan-2", "6. Il Est Né Le Divin Enfant", "7 Jingle Bells")],
+    })
+    expect(result.duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["scan-2", "scan-1"]])
+  })
+
+  it("does not pair two score pages of different songs, whatever their boxes say", async () => {
+    // The box match pairs two score pages by where their text sits, and two
+    // songs of one book are laid out alike (a song book in production, 2026-12-10).
+    const boxes = (title: string) =>
+      [title, "Piano", "1 in C", "2 in C", "3 in C", "4 in C", "5 in C"].map((text, i) => ({ text, centerX: 100, centerY: 100 + 150 * i, height: 20 }))
+    const score = (fileId: string, title: string) => ({ ...book(fileId, title), scoreBoxes: boxes(title) })
+    const twoScans = await executeDedupeStage({ files: [score("a", "2. Good King Wenceslas"), score("b", "2. Good King Wenceslas")] })
+    expect(twoScans.duplicates).toHaveLength(1)
+    const twoSongs = await executeDedupeStage({ files: [score("a", "2. Good King Wenceslas"), score("b", "13. Good King Wenceslas")] })
+    expect(twoSongs.duplicates).toEqual([])
+  })
+
+  it("does not pair two parts whose part lines differ", async () => {
+    const part = (fileId: string, n: number) => {
+      const rawLines = ["IT'S BEGINNING TO LOOK", "LIKE CHRISTMAS", `PART ${n}`, "F Horn", "Arranged by MICHAEL BROWN"]
+      return {
+        fileId,
+        ocrText: rawLines.join("\n"),
+        imageHash: HASH,
+        rawLines,
+        instruments: [{ name: "horn", key: "F", voice: 1, raw: "F Horn" }],
+      }
+    }
+    const result = await executeDedupeStage({ files: [part("part-3", 3), part("part-4", 4)] })
+    expect(result.duplicates).toEqual([])
+    expect(result.comparisons[0].result).toBe("skipped-part-lines")
+    const scans = await executeDedupeStage({ files: [part("scan-1", 3), part("scan-2", 3)] })
+    expect(scans.duplicates).toHaveLength(1)
   })
 })

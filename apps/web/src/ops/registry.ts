@@ -1,0 +1,15 @@
+/**
+ * Every operator command behind a loader, keyed by its name. `index.ts` loads
+ * only the command named on the command line, so one command's imports (the
+ * database, S3, WorkOS) never load for another. A key must equal its command's
+ * `name`; `registry.test.ts` checks that.
+ */
+import type { OpsCommand } from "@/ops/define"
+
+export const opsCommands: Record<string, () => Promise<OpsCommand>> = {
+  "delete-org": () => import("@/ops/commands/delete-org").then((m) => m.deleteOrg),
+  "music-pass": () => import("@/ops/commands/music-pass").then((m) => m.musicPass),
+  "music-report": () => import("@/ops/commands/music-report").then((m) => m.musicReport),
+  "recheck-scan-cut": () => import("@/ops/commands/recheck-scan-cut").then((m) => m.recheckScanCut),
+  "s3-usage": () => import("@/ops/commands/s3-usage").then((m) => m.s3Usage),
+}

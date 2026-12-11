@@ -11,6 +11,7 @@ import { placeStagingPages, placeUnsortedPages, resortStagingPages, type PlaceTa
 import { countUnsortedPages } from "@/lib/staging-area"
 import { SYNC_LOCKED_STATUSES } from "@/lib/sync-lock"
 import { recordManualAction } from "@/lib/manual-actions"
+import { isMusicSuggestion } from "@/lib/music-suggestions"
 import { dismissSuggestions } from "@/lib/staging-suggestions"
 import { readEditedStagingPages, rerunStagingOcr, setStagingIgnored, setStagingRescan } from "@/lib/staging-page-actions"
 import { withAuth } from "@workos-inc/authkit-nextjs"
@@ -72,13 +73,16 @@ export async function acceptSuggestion(
 ): Promise<{ ok: true } | { error: string }> {
   const orgId = await getOrgId()
   try {
+    // A suggestion by the music on the pages is logged as such, so the
+    // report can tell how often those are taken (lib/music-report.ts).
+    const from = (await isMusicSuggestion(orgId, fileIds, noteSetId)) ? "music" : "suggestion"
     const { moved } = await placeStagingPages(orgId, fileIds, { kind: "existing", noteSetId })
     await recordManualAction({
       action: "pages.place",
       orgId,
       noteSetId,
       fileIds,
-      after: { from: "suggestion", target: "existing", moved },
+      after: { from, target: "existing", moved },
     })
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Kunne ikke legge sidene i notesettet" }
@@ -95,9 +99,16 @@ export async function acceptSuggestion(
  */
 export async function dismissSuggestion(fileIds: string[], noteSetId: string): Promise<{ dismissed: number }> {
   const orgId = await getOrgId()
+  const music = await isMusicSuggestion(orgId, fileIds, noteSetId)
   const dismissed = await dismissSuggestions(orgId, fileIds, noteSetId)
   if (dismissed > 0) {
-    await recordManualAction({ action: "pages.suggestion.dismiss", orgId, noteSetId, fileIds, after: { dismissed } })
+    await recordManualAction({
+      action: "pages.suggestion.dismiss",
+      orgId,
+      noteSetId,
+      fileIds,
+      after: { dismissed, ...(music ? { from: "music" } : {}) },
+    })
   }
   revalidatePath("/filer")
   revalidatePath(`/notesett/${noteSetId}`)

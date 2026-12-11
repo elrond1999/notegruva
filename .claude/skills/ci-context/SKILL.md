@@ -10,6 +10,10 @@ CI for tests is two workflows (since 2026-12-01):
 - `.github/workflows/ci.yml`: one `Test` job on every PR that touches code. It runs
   the fast tests (every test file without `.pixel.` in its name) with
   `turbo run test --affected`, then the web type check. No OCR tools, no shards.
+- While CI does not run (minutes used up), run the pixel tests by hand before a merge: plain
+  `npx vitest run` in each package and in `apps/web` includes them, `--exclude '**/*.pixel*'`
+  leaves them out. On 2026-12-10 only a pixel test showed that a rule change broke the
+  whole-page flow.
 - `.github/workflows/ci-pixel.yml`: the pixel tests (`*.pixel.test.ts`: real OCR on
   page images, in core, ocr and web) as `Pixel tests (n/2)`, one `vitest --shard`
   each. It runs only for a PR that touches its `paths` list. A push to main that

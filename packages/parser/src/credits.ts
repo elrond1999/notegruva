@@ -34,7 +34,8 @@ const CREDIT_PATTERNS: CreditPattern[] = [
   // between the verb and the name; the lazy "for X av" segment matches that.
   { role: "arrangers", pattern: /\barranged\s+by\s+(.+)/i },
   { role: "arrangers", pattern: /\barrangert(?:\s+for\s+\S+(?:\s+\S+){0,3}?)?\s+av\s+(.+)/i },
-  { role: "arrangers", pattern: /\barr[.:]\s*(?:by\s+)?(.+)/i },
+  // "Arr.: X" and "arr. : X" print both a period and a colon.
+  { role: "arrangers", pattern: /\barr[.:][\s:]*(?:by\s+)?(.+)/i },
 
   // Recording artists
   { role: "recordingArtists", pattern: /\bas\s+recorded\s+by\s+(.+)/i },
@@ -69,12 +70,13 @@ function fixOcrArtifacts(text: string): string {
  * Split a name list on commas, slashes, ampersands, and "and"/"og" conjunctions.
  * E.g. "John Smith, Jane Doe and Bob" → ["John Smith", "Jane Doe", "Bob"]
  * E.g. "Lennon/McCartney" → ["Lennon", "McCartney"]
+ * A colon at either end is print around the name, not part of it.
  */
 export function splitNames(raw: string): string[] {
   const fixed = fixOcrArtifacts(raw)
   return fixed
     .split(/,|\/|&|\band\b|\bog\b/i)
-    .map((s) => s.trim())
+    .map((s) => s.replace(/^[\s:]+|[\s:]+$/g, ""))
     .filter(Boolean)
 }
 
@@ -93,6 +95,17 @@ const UNPREFIXED_COMPOSER_LINE = new RegExp(
   "u",
 )
 
+/**
+ * "Arr. for fleksibel korpsbesetning:" says what the piece is arranged for, with
+ * the name on the line below. Only what follows "by" or "av" is a name; the
+ * ensemble read as one conflicts with the real arranger and splits a song in two.
+ */
+function arrangerNames(captured: string): string[] {
+  if (!/^for\s/i.test(captured)) return splitNames(captured)
+  const name = captured.match(/\s(?:by|av)\s+(.+)/i)
+  return name ? splitNames(name[1]) : []
+}
+
 export function extractCredits(lines: string[]): { credits: Credits; matchedIndices: Set<number> } {
   const credits: Credits = {
     composers: [],
@@ -110,7 +123,7 @@ export function extractCredits(lines: string[]): { credits: Credits; matchedIndi
         const m = segment.match(pattern)
         if (!m) continue
 
-        const names = splitNames(m[1])
+        const names = role === "arrangers" ? arrangerNames(m[1]) : splitNames(m[1])
         credits[role].push(...names)
         if (alsoRole) {
           credits[alsoRole].push(...names)

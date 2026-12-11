@@ -21,15 +21,23 @@ propose it.
 ## 2. Propose
 
 1. Read the sections of `use-cases.md` and `docs/spec/` the change touches, and
-   look in `docs/changes/` for an open folder on the same area.
+   look in `docs/changes/` for an open folder on the same area, and in
+   `docs/ideas/` for a parked one (move it back instead of starting over).
 2. `cp -r docs/changes/_template docs/changes/<name>` and fill in `proposal.md`
    and `delta.md`. Leave `tasks.md` as it is for now.
 3. In the delta, quote the real sentences that go away. Do not write the delta
    from memory of the documents.
 4. Write no code. A spike to answer a question is fine: keep it out of the PR
    and put what it showed under *Decisions*.
-5. Stop and give the owner: a three-line summary, the open questions, and links
-   to the two files. Wait for a yes.
+5. The repo is public (dev-env skill): name a note set by its title and a batch
+   by its date, never by a production id, in the proposal, the delta, the spec
+   text and code comments. `docs/spec/` still holds set ids from before
+   2026-12-05: do not copy that habit. Keep the ids in the session's notes. On
+   2026-12-10 a proposal was committed with set and batch ids and the branch
+   had to be squashed before its first push.
+6. Stop and give the owner: a three-line summary, the open questions, and links
+   to the two files. Wait for a yes. "Not now": move the folder to `docs/ideas/`,
+   set `Status: parked`, and open a PR with only that.
 
 ## 3. Build
 
@@ -52,6 +60,11 @@ In the same PR as the code:
 2. Set `Status: done` and
    `git mv docs/changes/<name> docs/changes/archive/<YYYY-MM-DD>-<name>`.
 3. Link the archived folder in the PR description.
+4. Take every count in the PR body, the commit message and the review notes
+   from the archived proposal, the ticked `tasks.md` or the replay output, with
+   the file open. On 2026-12-10 a PR table written from memory had sheet and
+   voice counts that no replay had given, and "three pieces" where the pages
+   were of four; both were caught only by reading the proposal again.
 
 ## The check at PR time
 

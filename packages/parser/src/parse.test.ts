@@ -977,3 +977,37 @@ describe("a flex part that names its instruments (Carol Of The Bells, 2026-11-24
     expect(parse("1 in C\nFlute").instruments[0]).toMatchObject({ name: "flute", key: "C" })
   })
 })
+
+describe("a drumline part with a credit for the percussion writer", () => {
+  // Uprising (2026-12-10). The credit read as the label "Percussion", and on
+  // a page of percussion names only that entry named the page.
+  const header = [
+    "Words and Music by MATTHEW BELLAMY",
+    "UPRISING",
+    "Snare",
+    "Arranged by TOM WALLACE",
+    "Percussion by TONY McCUTCHEN",
+  ]
+  const y = [0.07, 0.07, 0.07, 0.08, 0.08]
+  const heights = [31, 85, 43, 31, 32]
+  const read = (lines: string[]) =>
+    parse(lines.join("\n"), heights, y, { text: lines.join("\n"), lineHeights: heights, lineYPositions: y })
+
+  it("names the part by its own label, in the header text and in the unfiltered lines", () => {
+    const result = read(header)
+    expect(result.pageType).toBe("instrument")
+    expect(result.instruments.map((i) => i.name)).toEqual(["snare drum"])
+    expect(result.title).toBe("UPRISING")
+  })
+
+  it("is still a part page when the label is a drumline name", () => {
+    const result = read(header.map((line) => (line === "Snare" ? "Quint Toms" : line)))
+    expect(result.pageType).toBe("instrument")
+    expect(result.instruments.map((i) => i.name)).toEqual(["tenor drums"])
+  })
+
+  it("never takes the credit for the title", () => {
+    const lines = ["Synth", "Arranged by TOM WALLACE", "Percussion by TONY McCUTCHEN"]
+    expect(parse(lines.join("\n")).title).not.toBe("Percussion by TONY McCUTCHEN")
+  })
+})
