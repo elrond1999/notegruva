@@ -830,6 +830,24 @@ After the production re-run, `npx tsx $X check $R/new.json <noteSetId> [...]` co
 with the rehearsal, page by page and field by field. Run it before the reset too: it then shows what
 the re-run is expected to change (0 for a set the rehearsal left alone).
 
+### Rehearse moves and merges (added 2026-12-11)
+
+`pnpm ops apply-sort-plan` applies a list of page moves and set merges. Before `--execute` on production, run it on
+the same kind of local copy. `pnpm ops` loads `.env.local`, so call the entry file yourself with the local address:
+
+```bash
+cd apps/web && DATABASE_URL=<local> DEFAULT_STORAGE_MODE=local npx tsx src/ops/index.ts apply-sort-plan --org <id> --plan <file>
+```
+
+- A new set asks WorkOS for the org's plan. Locally, give a stub key and `--import` a file that answers that one
+  `fetch`. Load the copy before setting the stub: `rehearse-reanalyze.mts` refuses WorkOS variables.
+- `rehearse-reanalyze.mts run` skips sets with no analysis yet, which is every set the plan changed. Call
+  `startPipelineIfReady` for each set left in `file_processing` instead.
+- Then look at three things: every page that became hidden (`music-check.mts copies --pairs <file>` compares its music
+  with the page it hides behind), titles and credits (a cover or score page can spoil them), and parts that went missing.
+  In the first plan (174 pages, 15 merges) this took out three steps that looked right on paper.
+- An analysis writes the title again, so a corrected title goes in the plan's `titles` and is set by a second run.
+
 A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
 credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
 proven: `runAnalyze` reads the set's pages with no `order by`, and `deduplicateNames` takes the first spelling

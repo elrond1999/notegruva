@@ -20,7 +20,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm"
 import { createId } from "@/lib/ids"
 import { MOVED_CHANNEL } from "@/lib/batch-labels"
 import { kickReadyCheck } from "@/lib/ingest-kick"
-import { rerunNoteSetPipeline } from "@/lib/reprocess"
+import { rerunNoteSetPipeline, resetForRerun } from "@/lib/reprocess"
 import { stampPagesAdded } from "@/lib/note-set-ready"
 import { assertCanCreateNoteSet } from "@/lib/org-plan"
 import { recordNoteSetsCreated } from "@/lib/org-usage"
@@ -219,11 +219,14 @@ export async function returnPages(
  * source, which grouping never matches them back into on its own. When
  * every page goes, the emptied source is deleted (`sourceDeleted`), as a
  * merge deletes the set it empties. Throws with a message the UI shows.
+ * `start: false` resets the source without starting its analysis, for a
+ * script (lib/sort-plan.ts).
  */
 export async function movePagesToStaging(
   orgId: string,
   sourceId: string,
   fileIds: string[],
+  opts: { start: boolean } = { start: true },
 ): Promise<{ batchId: string; moved: number; sourceDeleted: boolean }> {
   const source = await loadSource(orgId, sourceId)
   const rows = await loadRows(sourceId)
@@ -231,7 +234,8 @@ export async function movePagesToStaging(
   const sourceDeleted = plan.movedIds.length === rows.length
   const batchId = await moveToHolder(orgId, source, plan)
   if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
-  else await rerunNoteSetPipeline(sourceId, orgId)
+  else if (opts.start) await rerunNoteSetPipeline(sourceId, orgId)
+  else await resetForRerun(sourceId, orgId)
   return { batchId, moved: plan.movedIds.length, sourceDeleted }
 }
 
