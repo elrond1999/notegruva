@@ -113,18 +113,19 @@ export const DEFAULT_KEY: Readonly<Record<string, string>> = {
 
 /**
  * A flex part's number and key: "Part 3 in Eb", "PART 7a in c", and the bare
- * "3 in Eb" some editions print. Returns the one name such a voice has in the
- * band's list ("Part 3 in Eb"), or null for anything else. A number alone is
- * not one.
+ * "3 in Eb" some editions print, and the extra parts "Super Part in F" and
+ * "Soloist 1 in C". Returns the one name such a voice has in the band's list
+ * ("Part 3 in Eb"), or null for anything else. A number alone is not one.
  */
 export function flexPartName(label: string): string | null {
   const m = label
     .trim()
     .replace(/♭/g, "b")
-    .match(/^(part\s*)?(\d[a-c]?)(?:\s+in\s+([a-g]b?))?$/i)
-  if (!m || (!m[1] && !m[3])) return null
-  const key = m[3] ? ` in ${m[3].charAt(0).toUpperCase()}${m[3].slice(1).toLowerCase()}` : ""
-  return `Part ${m[2].toLowerCase()}${key}`
+    .match(/^(?:(super part)|(soloist|part)?\s*(\d[a-c]?))(?:\s+in\s+([a-g]b?))?$/i)
+  if (!m || (!m[1] && !m[2] && !m[4])) return null
+  const key = m[4] ? ` in ${m[4].charAt(0).toUpperCase()}${m[4].slice(1).toLowerCase()}` : ""
+  if (m[1]) return `Super Part${key}`
+  return `${m[2]?.toLowerCase() === "soloist" ? "Soloist" : "Part"} ${m[3].toLowerCase()}${key}`
 }
 
 /** True when voices of the instrument are told apart by key in a band's list

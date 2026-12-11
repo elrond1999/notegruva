@@ -47,6 +47,10 @@ export interface PickerGroup {
 
 const GROUP_ORDER = new Map<string, number>(INSTRUMENT_GROUPS.map((g, i) => [g.key, i] as const))
 
+/** The parts of a flex set first, in the order the sections come, then the
+ *  families. */
+const groupRank = (key: string): number => GROUP_ORDER.get(key) ?? -1
+
 function aliasesOf(name: string): string {
   return sharedPartNames(name)
     .flatMap((n) => [n, ...getInstrumentAliases(n)])
@@ -71,7 +75,7 @@ export function pickerGroups(
   headingOf: (row: InstrumentRow) => string,
 ): PickerGroup[] {
   return [...sections]
-    .sort((a, b) => (GROUP_ORDER.get(a.groupKey) ?? 99) - (GROUP_ORDER.get(b.groupKey) ?? 99))
+    .sort((a, b) => groupRank(a.groupKey) - groupRank(b.groupKey))
     .map((section) => ({
       key: section.groupKey,
       displayName: section.displayName,

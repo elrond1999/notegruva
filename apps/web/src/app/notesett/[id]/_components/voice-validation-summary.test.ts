@@ -10,7 +10,7 @@ import {
 
 function instrumentPage(
   id: string,
-  inst: { name: string; key: string; voice: number; clef?: string },
+  inst: { name: string; key: string; voice: number; clef?: string; part?: string },
 ): PageEntry {
   return {
     id,
@@ -528,5 +528,57 @@ describe("computeVoiceValidationSummary: the score", () => {
     const summary = computeVoiceValidationSummary(expected, [instrumentPage("p1", { name: "Flute", key: "C", voice: 1 })])
     expect(summary.scoreRow).toBeNull()
     expect(summary.scoreOnly).toBe(false)
+  })
+})
+
+describe("computeVoiceValidationSummary, a flex set", () => {
+  const flexPages = [
+    instrumentPage("h3", { name: "horn", key: "F", voice: 1, part: "3" }),
+    instrumentPage("h1", { name: "horn", key: "F", voice: 1, part: "1" }),
+    instrumentPage("f1", { name: "flute", key: "", voice: 1, part: "1" }),
+    instrumentPage("s", { name: "trumpet", key: "Bb", voice: 1, part: "super" }),
+    instrumentPage("d", { name: "drum set", key: "", voice: 1 }),
+  ]
+  const found: ExpectedInstrument[] = flexPages.map((p) => ({ ...p.assignedInstrument!, source: "scan-only" }))
+
+  it("groups the voices by part, with the voices that have none last", () => {
+    const summary = computeVoiceValidationSummary(found, flexPages)
+    expect(summary.sections.map((s) => [s.displayName, s.rows.flatMap((r) => r.pages.map((p) => p.id))])).toEqual([
+      ["Part 1", ["f1", "h1"]],
+      ["Part 2", []],
+      ["Part 3", ["h3"]],
+      ["Super Part", ["s"]],
+      ["Slagverk", ["d"]],
+    ])
+  })
+
+  it("misses the part no sheet has, and nothing else", () => {
+    const summary = computeVoiceValidationSummary(found, flexPages)
+    expect(summary).toMatchObject({ missingNames: ["Part 2"], foundCount: 5, totalCount: 6, hasOverview: false, hasFlexParts: true })
+    expect(summary.sections[1].rows[0]).toMatchObject({ isMissing: true, instrument: { name: "part 2", part: "2", label: "Part 2" } })
+  })
+
+  it("counts up to the parts a score names", () => {
+    const score: PageEntry = {
+      ...instrumentPage("score", { name: "", key: "", voice: 1 }),
+      pageCategory: "score",
+      assignedInstrument: null,
+      analysis: { orientation: 0, skewDeg: 0, isBlank: false, crop: { left: 0, top: 0, width: 1, height: 1 }, flexPartCount: 5 },
+    }
+    expect(computeVoiceValidationSummary(found, [...flexPages, score]).missingNames).toEqual(["Part 2", "Part 4", "Part 5"])
+  })
+
+  it("goes by the instrument list when the set has one", () => {
+    const list: ExpectedInstrument[] = [
+      { name: "horn", key: "F", voice: 1, raw: "F Horn", source: "overview" },
+      { name: "oboe", key: "", voice: 1, raw: "Oboe", source: "overview" },
+    ]
+    const summary = computeVoiceValidationSummary([...list, ...found], flexPages)
+    expect(summary).toMatchObject({ missingNames: ["oboe"], hasOverview: true, hasFlexParts: false })
+  })
+
+  it("puts a page on a list line that names no part", () => {
+    const list: ExpectedInstrument[] = [{ name: "horn", key: "F", voice: 1, raw: "F Horn", source: "overview" }]
+    expect(computeVoiceValidationSummary(list, [flexPages[0]]).missingNames).toEqual([])
   })
 })

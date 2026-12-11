@@ -9,7 +9,7 @@ import { useLightboxFocus } from "@/app/_components/use-lightbox-focus";
 import type { VoiceRename } from "@/app/_components/voice-name-editor";
 import { PageThumbnail } from "@/app/_components/page-thumbnail";
 import type { PageEntry } from "@/app/_components/types";
-import { splitVoiceHeading, type VoiceHeadingParts } from "@/lib/voice-heading";
+import { headingWithoutPart, headingWithPart, splitVoiceHeading, type VoiceHeadingParts } from "@/lib/voice-heading";
 import type { SetVoice } from "@/lib/voice-similar";
 import {
   updateAssignedInstrument,
@@ -159,8 +159,11 @@ function detectedRowHeading(row: InstrumentRow): string {
  * rows behind it.
  */
 function voiceRowHeading(row: InstrumentRow, voiceNames: VoiceNames): VoiceHeadingParts {
-  const text = customVoiceName(voiceNames, row.instrument) ?? detectedRowHeading(row);
-  return splitVoiceHeading(text, row.group);
+  const custom = customVoiceName(voiceNames, row.instrument);
+  if (custom) return splitVoiceHeading(custom, row.group);
+  const { part } = row.instrument;
+  const { name, detail } = splitVoiceHeading(headingWithoutPart(detectedRowHeading(row), part), row.group);
+  return { name: headingWithPart(name, part), detail };
 }
 
 /** The distinct voices a row's pages are assigned (a page can sit on an
@@ -169,7 +172,7 @@ function rowPageVoices(row: InstrumentRow): VoiceIdentity[] {
   const byId = new Map<string, VoiceIdentity>();
   for (const p of row.pages) {
     const a = p.assignedInstrument;
-    if (a) byId.set(voiceNameId(a), { name: a.name, key: a.key, voice: a.voice, clef: a.clef });
+    if (a) byId.set(voiceNameId(a), { name: a.name, key: a.key, voice: a.voice, clef: a.clef, part: a.part });
   }
   return [...byId.values()];
 }
@@ -667,7 +670,7 @@ function VoiceRowWired({
   return (
     <VoiceTableRow
       row={row}
-      heading={heading.name}
+      heading={headingWithoutPart(heading.name, row.instrument.part)}
       headingDetail={heading.detail}
       rawTooltip={rawTooltip}
       hasOverview={hasOverview}

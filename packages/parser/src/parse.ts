@@ -3,6 +3,7 @@ import { extractCredits } from "./credits.js"
 import { matchInstruments, findPartTranspositionKey, hasVariableClef, type LineGeometry } from "./instruments.js"
 import { classifyPage } from "./classify.js"
 import { FLEX_SERIES_LINE, readScoreLayout } from "./score.js"
+import { readFlexPart } from "./flex.js"
 import { getInstrumentGroup } from "./groups.js"
 import { isMovementTitle } from "./movement.js"
 
@@ -258,6 +259,7 @@ export function parse(
     geometryAt(originalIndices, lineGeometry),
     filteredYPositions,
   )
+  let flexPart = readFlexPart(lines, filteredYPositions)
 
   if (instrumentSource) {
     const rawAllLines = instrumentSource.text.split("\n").map((l) => l.trim())
@@ -283,6 +285,7 @@ export function parse(
       geometryAt(rawOriginalIndices, instrumentSource.geometry),
       rawYPositions,
     )
+    flexPart = readFlexPart(rawLines, rawYPositions)
 
     // Use the source that found more distinct instruments. A shared part or
     // a folded percussion label counts by every instrument its label names,
@@ -398,6 +401,8 @@ export function parse(
     confidence,
     pageType,
     raw,
+    ...(flexPart ? { flexPart } : {}),
+    ...(layout.partCount ? { flexPartCount: layout.partCount } : {}),
   }
 }
 

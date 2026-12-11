@@ -73,7 +73,7 @@ A page can carry a part name no parser alias reads, like a flex part ("Part 1 in
 
 **The name the dialog offers** comes from `topOcrLines`: the page's filtered OCR lines from the top, or, when those are empty, everything OCR read (`rawLines`). Page 1 of a part often has its label beside the title, where only `rawLines` keeps it; before 2026-11-12 the dialog then opened with an empty name and no section picker. Lines with under two letters are left out (noise read from the music).
 
-**Flex parts.** Flex arrangements label parts "Part 1 in Bb", "Part 3 in Eb". (A flex part that names its instruments is a shared part, see *Shared parts*.) How they should be modelled is not decided (it waits for the band's director). Until then a person can file a flex sheet by hand with "Ny stemme": the label becomes the voice's name, in the section they pick.
+**Flex parts.** Flex arrangements label parts "Part 1 in Bb", "Part 3 in Eb". (A flex part that names its instruments is a shared part, see *Shared parts*.) Their part is stored on the voice, see *Flex sets* in `docs/spec/processing-pipeline.md`. A person can still file a flex sheet by hand with "Ny stemme": the label becomes the voice's name, in the section they pick.
 
 ### Renamed voices
 

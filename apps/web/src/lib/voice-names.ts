@@ -1,7 +1,7 @@
 /**
  * Voice names a member typed over the detected one ("Gi stemmen nytt navn"),
  * stored on `note_sets.voice_names` as `{ [voiceNameId]: name }`. Keyed by the
- * voice's instrument, key, number and clef, not by the overview text, so a
+ * voice's instrument, key, number, clef and flex part, not by the overview text, so a
  * re-analysis that rewrites the overview keeps the name. Every rename is also
  * logged to `voice_name_corrections` as a signal that the parser named the
  * voice wrong (docs/spec.md, *Renamed voices*).
@@ -15,6 +15,8 @@ export interface VoiceIdentity {
   key?: string
   voice?: number
   clef?: string
+  /** The part of a flex set ("3", "super", "solo 1"), see lib/flex-parts.ts. */
+  part?: string
 }
 
 /** `voiceNameId` → the member's name for that voice. */
@@ -22,9 +24,11 @@ export type VoiceNames = Readonly<Record<string, string>>
 
 export const VOICE_NAME_MAX_LENGTH = 120
 
-/** "percussion||1|", "trumpet|B♭|2|", "euphonium||0|bass". */
+/** "percussion||1|", "trumpet|B♭|2|", "euphonium||0|bass", and in a flex set
+ *  "horn|F|1||3". The part is there only when set, so the id of any other
+ *  voice is what it always was. */
 export function voiceNameId(v: VoiceIdentity): string {
-  return [v.name, v.key ?? "", v.voice ?? 1, v.clef ?? ""].join("|")
+  return [v.name, v.key ?? "", v.voice ?? 1, v.clef ?? "", ...(v.part ? [v.part] : [])].join("|")
 }
 
 /** Narrow a stored `note_sets.voice_names` value, dropping anything malformed. */
@@ -49,12 +53,12 @@ export function customVoiceName(names: VoiceNames, v: VoiceIdentity): string | n
 }
 
 /** The `voiceNameId` read back into its fields; null when it is not one. */
-export function parseVoiceNameId(id: string): { name: string; key: string; voice: number; clef?: string } | null {
+export function parseVoiceNameId(id: string): { name: string; key: string; voice: number; clef?: string; part?: string } | null {
   const parts = id.split("|")
-  if (parts.length !== 4 || !parts[0]) return null
+  if (parts.length < 4 || parts.length > 5 || !parts[0]) return null
   const voice = Number(parts[2])
   if (!Number.isInteger(voice)) return null
-  return { name: parts[0], key: parts[1], voice, ...(parts[3] ? { clef: parts[3] } : {}) }
+  return { name: parts[0], key: parts[1], voice, ...(parts[3] ? { clef: parts[3] } : {}), ...(parts[4] ? { part: parts[4] } : {}) }
 }
 
 /**

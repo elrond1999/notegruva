@@ -122,7 +122,7 @@ export default async function NoteSetPage({
     updatedAt: f.updatedAt?.getTime() ?? null,
     activeStage: stageMap.get(f.id) ?? null,
     extract: extractMap.get(f.id) ?? null,
-    assignedInstrument: f.assignedInstrument as { name: string; key: string; voice: number; clef?: string; group?: string; pageIndex?: number } | null,
+    assignedInstrument: f.assignedInstrument as { name: string; key: string; voice: number; clef?: string; part?: string; group?: string; pageIndex?: number } | null,
     isNew: previousOpened != null && createdAt > previousOpened,
   }))
 
@@ -178,7 +178,7 @@ export default async function NoteSetPage({
         // A voice merged into another one ("Flytt sidene dit") is not a
         // voice of the set, even if the overview lists it.
         expectedInstruments: dropMergedVoices(
-          noteSet.expectedInstruments as Array<{ name: string; key: string; voice: number; clef?: string; raw?: string; label?: string; group?: string; source?: "overview" | "overview-variant" | "scan-only" | "manual" }> | null,
+          noteSet.expectedInstruments as Array<{ name: string; key: string; voice: number; clef?: string; part?: string; raw?: string; label?: string; group?: string; source?: "overview" | "overview-variant" | "scan-only" | "manual" }> | null,
           readMergedVoices(noteSet.mergedVoices),
         ),
         voiceNames: readVoiceNames(noteSet.voiceNames),

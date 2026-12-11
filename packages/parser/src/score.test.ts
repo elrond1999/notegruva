@@ -244,8 +244,9 @@ describe("flex scores", () => {
   it("reads the part numbers of a later page, with music glued to them", () => {
     // Page 5 of Carol Of The Bells, 2026-11-24.
     const lines = page(["1.", "2.", "3. e", "4.", "5. e", "Pno./", "B.Gtr.", "S.Bells H1", "Dr."])
-    expect(layoutOf(lines).partStaves).toBe(true)
+    expect(layoutOf(lines)).toMatchObject({ partStaves: true, partCount: 5 })
     const result = parseLines(lines)
+    expect(result.flexPartCount).toBe(5)
     expect(result.pageType).toBe("score")
     expect(result.instruments).toEqual([])
   })
@@ -297,6 +298,8 @@ describe("the info sheet of a flex series", () => {
 
   it("is an overview that names no instruments and no song", () => {
     expect(layoutOf(flex7).seriesSheet).toBe(true)
+    // The number of the series, also when its chart goes on to the percussion.
+    expect(layoutOf([...flex7, ["Part 8a", 1600, 300, 40]]).partCount).toBe(7)
     const result = titled(flex7)
     expect(result.pageType).toBe("overview")
     expect(result.instruments).toEqual([])

@@ -46,7 +46,7 @@ function foldKey(key: string | undefined): string {
 }
 
 /**
- * Same instrument and number. A key or a clef tells two voices apart only
+ * Same instrument and number. A key, a clef or a flex part tells two voices apart only
  * when both have one: "Trompet 1" (no key) is the "1st Bb Trumpet".
  */
 export function sameVoice(a: VoiceIdentity, b: VoiceIdentity): boolean {
@@ -55,6 +55,7 @@ export function sameVoice(a: VoiceIdentity, b: VoiceIdentity): boolean {
   const kb = foldKey(b.key)
   if (ka && kb && ka !== kb) return false
   if (a.clef && b.clef && a.clef !== b.clef) return false
+  if (a.part && b.part && a.part !== b.part) return false
   return true
 }
 
@@ -83,7 +84,7 @@ export function findSameSetVoices(name: string, self: VoiceIdentity, others: rea
     if (voiceNameId(o.instrument) === selfId) return false
     if (meansOther && sameVoice(parsed, o.instrument)) return true
     if (foldName(o.heading) !== text) return false
-    const row = [text, o.instrument.name, foldKey(o.instrument.key), o.instrument.clef ?? ""].join("|")
+    const row = [text, o.instrument.name, foldKey(o.instrument.key), o.instrument.clef ?? "", o.instrument.part ?? ""].join("|")
     if (seen.has(row)) return false
     seen.add(row)
     return true

@@ -102,6 +102,7 @@ interface NoteSetDetailProps {
       key: string;
       voice: number;
       clef?: string;
+      part?: string;
       raw?: string;
       label?: string;
       group?: string;

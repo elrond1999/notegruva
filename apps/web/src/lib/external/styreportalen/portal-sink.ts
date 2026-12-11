@@ -25,7 +25,7 @@ import type {
   IngestWarning,
 } from "../types"
 import { entryCompleteFlag } from "./complete-flag"
-import { choosePages, diffNotefils, planNotefils, recordPart } from "./notefil-plan"
+import { choosePages, diffNotefils, isSiblingFile, planNotefils, recordPart } from "./notefil-plan"
 import type { PlannedPart } from "./notefil-plan"
 import { CreatePage } from "./pages/create"
 import { EntryPage } from "./pages/entry"
@@ -128,10 +128,15 @@ export async function runIngestFlow(
   const fresh = todo.filter((p) => p.change === "new")
   if (existed && fresh.length > 0) {
     opts.onProgress?.({ type: "step", step: "read-entry" })
+    const uploaded = parts
     const already = await voicesAlreadyThere(page, new EntryPage(page, externalId), fresh, log)
     checkAborted(opts.signal)
     for (const [key, label] of already) {
       const { plan } = fresh.find((p) => p.plan.key === key)!
+      if (isSiblingFile(plan, label, uploaded)) {
+        already.delete(key)
+        continue
+      }
       log.info(`keeping the entry's own "${label}" for ${key}`)
       warnings.push({
         kind: "kept-existing",

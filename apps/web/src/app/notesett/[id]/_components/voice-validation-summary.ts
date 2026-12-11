@@ -7,6 +7,8 @@
  */
 
 import {
+  compareFlexParts,
+  flexPartTitle,
   getInstrumentGroup,
   INSTRUMENT_GROUPS,
   isOptionalPart,
@@ -17,7 +19,9 @@ import type { PageEntry } from "@/app/_components/types";
 import { sortPagesInPart } from "@/lib/page-order";
 import { countPageReview } from "@/lib/page-verdict";
 import { voiceGroupOf } from "@/lib/custom-voice";
-import { formatVoiceHeading, sharedVoiceHeading } from "@/lib/voice-heading";
+import { missingPartNumbers } from "@/lib/flex-parts";
+import { formatVoiceHeading, headingWithoutPart, headingWithPart, sharedVoiceHeading } from "@/lib/voice-heading";
+import { voiceNameId } from "@/lib/voice-names";
 import { matchPagesToExpectedSlots } from "./match-expected";
 import {
   computeSetLetterConsensus,
@@ -35,6 +39,8 @@ export interface ExpectedInstrument {
   key: string;
   voice: number;
   clef?: string;
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string;
   raw?: string;
   /** The printed label of a shared part (one sheet for several
    *  instruments): the name its row shows. */
@@ -55,7 +61,8 @@ export interface InstrumentRow {
   group: string;
   source: ExpectedSource;
   isStructurallyShort: boolean;
-  /** True when this row is an overview slot with no scan matched. */
+  /** True when this row is an overview slot with no scan matched, or a part
+   *  of a flex set that has no sheet. */
   isMissing: boolean;
   /** True when the overview marks the part optional ("Opt. SATB Choir").
    *  An empty optional row is shown but never counted as missing. */
@@ -65,8 +72,8 @@ export interface InstrumentRow {
    *  set (too little data) so the UI should stay quiet on this signal. */
   missingRehearsalLetters: string[] | null;
   /** What a page put on this row (the voice list) is assigned. `clef` keeps a T.C. and a
-   *  B.C. voice of the same name apart. */
-  instrument: { name: string; key: string; voice: number; clef?: string; label?: string };
+   *  B.C. voice of the same name apart, `part` the parts of a flex set. */
+  instrument: { name: string; key: string; voice: number; clef?: string; label?: string; part?: string };
   /** Every voice of an overview line that declares several ("1st & 2nd
    *  Horns"). Absent: only `instrument.voice`. */
   voices?: number[];
@@ -82,7 +89,8 @@ export interface GroupedSection {
 }
 
 export interface VoiceValidationSummary {
-  /** Sections grouped by instrument family, in family order. */
+  /** Sections grouped by instrument family, in family order. In a flex set
+   *  the parts come first, each a section of its own. */
   sections: GroupedSection[];
   /** All rows in the natural reading order used by the segmented bar. */
   orderedRows: InstrumentRow[];
@@ -100,6 +108,11 @@ export interface VoiceValidationSummary {
    * against and the UI should say so instead of showing a ratio.
    */
   hasOverview: boolean;
+  /**
+   * True for a flex set with no instrument list: its part numbers are what
+   * the voices are checked against, so the ratio means something here too.
+   */
+  hasFlexParts: boolean;
   /** How many pages have no voice: `unplacedPages(sections, pages).length`. */
   unplacedCount: number;
   /**
@@ -183,8 +196,8 @@ function disambiguateByClef(rows: InstrumentRow[]): void {
   for (const same of byLabel.values()) {
     if (new Set(same.map((r) => r.instrument.clef ?? "")).size < 2) continue;
     for (const row of same) {
-      const { name, key, voice, clef } = row.instrument;
-      if (clef) row.label = formatVoiceHeading(name, key, voice, clef);
+      const { name, key, voice, clef, part } = row.instrument;
+      if (clef) row.label = headingWithPart(formatVoiceHeading(name, key, voice, clef), part);
     }
   }
 }
@@ -195,21 +208,75 @@ function disambiguateByClef(rows: InstrumentRow[]): void {
  */
 function rememberSharedLabels(rows: InstrumentRow[]): void {
   for (const row of rows) {
-    const { name, key, voice } = row.instrument;
+    const { name, key, voice, part } = row.instrument;
     if (!isSharedPart(name)) continue;
-    if (row.label !== formatVoiceHeading(name, key, voice)) row.instrument.label = row.label;
+    const label = headingWithoutPart(row.label, part);
+    if (label !== formatVoiceHeading(name, key, voice)) row.instrument.label = label;
   }
+}
+
+/** An empty row for each part of a flex set that no sheet has. Worked out
+ *  here and never stored, so it goes when a sheet arrives. */
+function missingPartRows(rows: InstrumentRow[], pages: PageEntry[]): InstrumentRow[] {
+  const numbers = missingPartNumbers(
+    rows.map((r) => (r.pages.length > 0 ? r.instrument.part : undefined)),
+    pages.map((p) => p.analysis?.flexPartCount),
+  );
+  return numbers.map((n) => {
+    const part = String(n);
+    const label = flexPartTitle(part);
+    return {
+      key: `missing-part-${n}`,
+      label,
+      raw: "",
+      pages: [],
+      sortName: label.toLowerCase(),
+      sortVoice: 1,
+      group: "ikke-instrument",
+      source: "overview",
+      isStructurallyShort: false,
+      isMissing: true,
+      isOptional: false,
+      missingRehearsalLetters: null,
+      // What the parser calls a sheet that prints its part and no instrument.
+      instrument: { name: label.toLowerCase(), key: "", voice: 1, label, part },
+    };
+  });
+}
+
+const FAMILY_ORDER = new Map<string, number>(INSTRUMENT_GROUPS.map((g, i) => [g.key, i] as const));
+
+/** The sections of a flex set: one for each part, the voices with no part
+ *  after them by family. */
+function flexSections(rows: InstrumentRow[]): GroupedSection[] {
+  const byPart = new Map<string, InstrumentRow[]>();
+  for (const row of rows) {
+    const part = row.instrument.part;
+    if (part) byPart.set(part, [...(byPart.get(part) ?? []), row]);
+  }
+  const family = (row: InstrumentRow) => FAMILY_ORDER.get(row.group) ?? INSTRUMENT_GROUPS.length;
+  return [...byPart]
+    .sort(([a], [b]) => compareFlexParts(a, b))
+    .map(([part, partRows]) => ({
+      groupKey: `part-${part}`,
+      displayName: flexPartTitle(part),
+      rows: partRows.sort(
+        (a, b) => family(a) - family(b) || a.sortName.localeCompare(b.sortName) || a.sortVoice - b.sortVoice,
+      ),
+    }));
 }
 
 /**
  * Group rows into sections in fixed family order, each sorted by instrument
  * name then voice. Order is a pure function of the set's instruments — it does
  * not depend on which voices have pages — so the layout never reshuffles when
- * a page is assigned or removed.
+ * a page is assigned or removed. The parts of a flex set come before the
+ * families (`flexSections`).
  */
 function groupRowsBySection(rows: InstrumentRow[]): GroupedSection[] {
   const byGroup = new Map<string, InstrumentRow[]>();
   for (const row of rows) {
+    if (row.instrument.part) continue;
     const existing = byGroup.get(row.group);
     if (existing) existing.push(row);
     else byGroup.set(row.group, [row]);
@@ -222,7 +289,7 @@ function groupRowsBySection(rows: InstrumentRow[]): GroupedSection[] {
     );
   }
 
-  const sections: GroupedSection[] = [];
+  const sections: GroupedSection[] = flexSections(rows);
   for (const def of INSTRUMENT_GROUPS) {
     const groupRows = byGroup.get(def.key);
     if (groupRows && groupRows.length > 0) {
@@ -243,7 +310,7 @@ function buildPageSections(pages: PageEntry[]): GroupedSection[] {
     if (page.pageCategory !== "instrument") continue;
     if (!page.assignedInstrument) continue;
     const inst = page.assignedInstrument;
-    const key = `${inst.name}|${inst.key}|${inst.voice}|${inst.clef ?? ""}`;
+    const key = voiceNameId(inst);
     const existing = instrumentMap.get(key);
     if (existing) {
       existing.pages.push(page);
@@ -267,6 +334,7 @@ function buildPageSections(pages: PageEntry[]): GroupedSection[] {
           key: inst.key,
           voice: inst.voice,
           clef: inst.clef,
+          part: inst.part,
         },
       });
     }
@@ -274,6 +342,7 @@ function buildPageSections(pages: PageEntry[]): GroupedSection[] {
 
   const rows = [...instrumentMap.values()];
   for (const row of rows) row.pages = sortPages(row.pages);
+  rows.push(...missingPartRows(rows, pages));
   rememberSharedLabels(rows);
   disambiguateByClef(rows);
   return groupRowsBySection(rows);
@@ -289,6 +358,7 @@ function buildExpectedSections(
     key: string;
     voice: number;
     clef?: string;
+    part?: string;
     label?: string;
     group: string;
   }> = [];
@@ -302,6 +372,7 @@ function buildExpectedSections(
       key: inst.key,
       voice: inst.voice,
       clef: inst.clef,
+      part: inst.part,
       label: inst.label,
       group: inst.group ?? getInstrumentGroup(inst.name),
     });
@@ -315,6 +386,7 @@ function buildExpectedSections(
       key: p.key,
       voice: p.voice,
       clef: p.clef,
+      part: p.part,
     })),
   );
 
@@ -357,7 +429,7 @@ function buildExpectedSections(
     const key = `${first.name}|${first.key}|${voices.join(",")}|${first.clef ?? ""}|${first.raw ?? ""}|overview`;
     const rowPageIds = new Set<string>();
     for (const inst of insts) {
-      const slot = `${inst.name}|${inst.key}|${inst.voice}|${inst.clef ?? ""}`;
+      const slot = voiceNameId(inst);
       for (const id of slotMatches.get(slot) ?? []) rowPageIds.add(id);
     }
     const rowPages = sortPages(
@@ -390,13 +462,13 @@ function buildExpectedSections(
 
   const augmentedRows: InstrumentRow[] = [];
   for (const inst of [...variantEntries, ...scanOnlyEntries, ...manualEntries]) {
-    const slot = `${inst.name}|${inst.key}|${inst.voice}|${inst.clef ?? ""}`;
+    const slot = voiceNameId(inst);
     const rowPageIds = slotMatches.get(slot) ?? [];
     const rowPages = sortPages(
       rowPageIds.map((id) => pageById.get(id)!.page),
     );
     augmentedRows.push({
-      key: `${inst.name}|${inst.key}|${inst.voice}|${inst.clef ?? ""}|${sourceOf(inst)}`,
+      key: `${slot}|${sourceOf(inst)}`,
       label: sharedVoiceHeading({
         ...inst,
         label: inst.label ?? rowPages.find((p) => p.assignedInstrument?.label)?.assignedInstrument?.label,
@@ -421,6 +493,7 @@ function buildExpectedSections(
         key: inst.key,
         voice: inst.voice,
         clef: inst.clef,
+        part: inst.part,
       },
     });
   }
@@ -428,7 +501,7 @@ function buildExpectedSections(
   const adhocByKey = new Map<string, InstrumentRow>();
   for (const id of unmatchedPageIds) {
     const p = pageById.get(id)!;
-    const k = `${p.name}|${p.key}|${p.voice}|${p.clef ?? ""}|scan-only`;
+    const k = `${voiceNameId(p)}|scan-only`;
     const existing = adhocByKey.get(k);
     if (existing) {
       existing.pages.push(p.page);
@@ -446,7 +519,7 @@ function buildExpectedSections(
         isMissing: false,
         isOptional: false,
         missingRehearsalLetters: null,
-        instrument: { name: p.name, key: p.key, voice: p.voice, clef: p.clef },
+        instrument: { name: p.name, key: p.key, voice: p.voice, clef: p.clef, part: p.part },
       });
     }
   }
@@ -486,11 +559,10 @@ function buildExpectedSections(
     }
   }
 
-  const allRows: InstrumentRow[] = [
-    ...visibleOverviewRows,
-    ...augmentedRows,
-    ...adhocByKey.values(),
-  ];
+  const foundRows = [...augmentedRows, ...adhocByKey.values()];
+  // An instrument list says what is missing better than the part numbers do.
+  const missingParts = overviewEntries.length > 0 ? [] : missingPartRows(foundRows, pages);
+  const allRows: InstrumentRow[] = [...visibleOverviewRows, ...foundRows, ...missingParts];
 
   const rowsWithPages = allRows.filter((r) => r.pages.length > 0);
   const lettersByRow = new Map<string, string[] | null>(
@@ -554,14 +626,15 @@ function buildExpectedSections(
     .flatMap((s) => s.rows)
     .filter((r) => !isUnfilledOptional(r));
 
-  const missingRows = overviewRows.filter(
-    (r) =>
-      r.pages.length === 0 && !isOverviewCovered(r) && !r.isOptional,
-  );
+  const missingRows = [
+    ...overviewRows.filter((r) => r.pages.length === 0 && !isOverviewCovered(r) && !r.isOptional),
+    ...missingParts,
+  ];
   const totalCount =
     overviewRows.filter((r) => !isUnfilledOptional(r)).length +
     augmentedRows.filter((r) => !isUnfilledOptional(r)).length +
-    adhocByKey.size;
+    adhocByKey.size +
+    missingParts.length;
   const foundCount = totalCount - missingRows.length;
   const missingNames = missingRows.map((r) => r.label);
   const shortNames = allRows
@@ -577,6 +650,7 @@ function buildExpectedSections(
     shortNames,
     hasExpected: true,
     hasOverview: overviewEntries.length > 0,
+    hasFlexParts: overviewEntries.length === 0 && foundRows.some((r) => r.pages.length > 0 && r.instrument.part !== undefined),
   };
 }
 
@@ -647,15 +721,17 @@ function withoutEmptyVoices(summary: VoiceRowsSummary): VoiceRowsSummary {
 function buildPageSummary(pages: PageEntry[]): VoiceRowsSummary {
   const sections = buildPageSections(pages);
   const orderedRows = sections.flatMap((s) => s.rows);
+  const missing = orderedRows.filter((r) => r.isMissing);
   return {
     sections,
     orderedRows,
-    foundCount: orderedRows.length,
+    foundCount: orderedRows.length - missing.length,
     totalCount: orderedRows.length,
-    missingNames: [],
+    missingNames: missing.map((r) => r.label),
     shortNames: [],
     hasExpected: false,
     hasOverview: false,
+    hasFlexParts: orderedRows.some((r) => r.pages.length > 0 && r.instrument.part !== undefined),
   };
 }
 

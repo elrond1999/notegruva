@@ -843,7 +843,7 @@ function findKeyInText(text: string): { key: string; remaining: string } {
 }
 
 /** Strip all inline symbol tokens from text for plain-text processing. */
-function stripSymbolTokens(text: string): string {
+export function stripSymbolTokens(text: string): string {
   return text.replace(/\[[\w:-]+\]/g, "").replace(/\s{2,}/g, " ").trim()
 }
 
@@ -2182,11 +2182,11 @@ export function matchInstruments(
   return { entries, matchedIndices, distinctNames: named.size }
 }
 
-/** "Part 6 in Eb", "Part 7a in C", "PART 3", "Part 7 - 2": a flex part's
+/** "Part 6 in Eb", "Part 1, Bb", "Part 7a in C", "PART 3", "Part 7 - 2": a flex part's
  *  number and key with no instrument name. OCR reads the number 1 as "l" or
  *  "I", and a flat as "h". A page marker may follow. */
 const FLEX_PART_LABEL =
-  /^\s*part\s*([1-9lI])([a-c])?(?:\s*in\s*([A-G](?:b|♭|h)?))?(?![A-Za-zæøå♭])\s*(?:[-–]\s*(\d{1,2}))?\s*$/i
+  /^\s*part\s*([1-9lI])([a-c])?(?:\s*(?:in|,)\s*([A-G](?:b|♭|h)?))?(?![A-Za-zæøå♭])\s*(?:[-–]\s*(\d{1,2}))?\s*$/i
 
 /**
  * A flex part that prints only its number and key ("Part 6 in Eb") and no

@@ -4,7 +4,8 @@
  * set, for the `/ny-skann` list and the top bar's count. No imports from the
  * db or auth layer, so it can be unit tested and used from client code.
  */
-import { formatVoiceHeading, sharedVoiceHeading } from "@/lib/voice-heading"
+import { formatVoiceHeading, headingWithPart, sharedVoiceHeading } from "@/lib/voice-heading"
+import { voiceNameId } from "@/lib/voice-names"
 
 /** A page of a set that has at least one flagged page. Duplicates and
  *  ignored pages are left out by the loader: they are not what the set has. */
@@ -21,7 +22,7 @@ export interface RescanSourcePage {
 }
 
 export interface RescanVoice {
-  /** Stable within the set: instrument + key + voice + clef, or the page kind. */
+  /** Stable within the set: instrument, key, voice, clef and flex part, or the page kind. */
   key: string
   label: string
   /** The flagged pages, in the set's order. */
@@ -48,6 +49,8 @@ interface VoiceIdentity {
   clef?: string
   /** The printed label of a shared part. */
   label?: string
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string
 }
 
 function voiceIdentity(value: unknown): VoiceIdentity | null {
@@ -57,7 +60,8 @@ function voiceIdentity(value: unknown): VoiceIdentity | null {
   const voice = "voice" in value && typeof value.voice === "number" ? value.voice : 1
   const clef = "clef" in value && typeof value.clef === "string" && value.clef !== "" ? value.clef : undefined
   const label = "label" in value && typeof value.label === "string" && value.label !== "" ? value.label : undefined
-  return { name: value.name, key, voice, clef, label }
+  const part = "part" in value && typeof value.part === "string" && value.part !== "" ? value.part : undefined
+  return { name: value.name, key, voice, clef, label, part }
 }
 
 /** Which voice line a page belongs to: its assigned voice, or what kind of
@@ -67,9 +71,9 @@ function voiceOf(page: RescanSourcePage): { key: string; plain: string; withClef
   if (id) {
     const plain = sharedVoiceHeading(id)
     return {
-      key: `voice:${id.name}|${id.key}|${id.voice}|${id.clef ?? ""}`,
+      key: `voice:${voiceNameId(id)}`,
       plain,
-      withClef: id.clef && !id.label ? formatVoiceHeading(id.name, id.key, id.voice, id.clef) : plain,
+      withClef: id.clef && !id.label ? headingWithPart(formatVoiceHeading(id.name, id.key, id.voice, id.clef), id.part) : plain,
     }
   }
   const label =

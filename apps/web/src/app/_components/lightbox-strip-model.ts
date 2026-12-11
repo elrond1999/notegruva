@@ -6,6 +6,7 @@
 import type { PageEntry } from "./types";
 import { comparePagesInPart } from "@/lib/page-order";
 import { sharedVoiceHeading } from "@/lib/voice-heading";
+import { voiceNameId } from "@/lib/voice-names";
 import { duplicateRoot, type PageVerdict } from "@/lib/page-verdict";
 
 /** One thumbnail in the strip: a page, or a page with its duplicates. */
@@ -92,7 +93,7 @@ export function pageVoiceKey(p: PageEntry): { key: string; label: string } | nul
   if (p.assignedInstrument) {
     const ai = p.assignedInstrument;
     return {
-      key: `inst|${ai.name}|${ai.key}|${ai.voice}|${ai.clef ?? ""}`,
+      key: `inst|${voiceNameId(ai)}`,
       label: sharedVoiceHeading(ai),
     };
   }
