@@ -53,10 +53,31 @@ export type EnsureWorkersResult =
   | { status: "skipped"; reason: "in-flight" | "throttled" | "no-target" }
   | { status: "failed"; error: string }
 
-export interface FleetScalerDeps {
+export type FleetScalerDeps = ({
   api: MachinesApi
+} | {
+  reconcile: (target: number) => Promise<{ running: number; started: number; failed: number }>
+}) & {
   now?: () => number
   minIntervalMs?: number
+}
+
+async function startProvisionedWorkers(api: MachinesApi, target: number) {
+  const workers = await api.listWorkers()
+  const running = workers.filter((m) => RUNNING_STATES.has(m.state)).length
+  const toStart = workers
+    .filter((m) => STARTABLE_STATES.has(m.state))
+    .slice(0, Math.max(0, target - running))
+  const results = await Promise.allSettled(toStart.map((m) => api.start(m.id)))
+  const failed = results.filter((r) => r.status === "rejected").length
+  if (failed > 0) {
+    const first = results.find((r) => r.status === "rejected")
+    log.warn("could not start some worker machines", {
+      failed,
+      error: first?.reason instanceof Error ? first.reason.message : String(first?.reason),
+    })
+  }
+  return { running, started: toStart.length - failed, failed }
 }
 
 /**
@@ -79,22 +100,10 @@ export function createFleetScaler(deps: FleetScalerDeps): (target: number) => Pr
   const round = async (target: number): Promise<EnsureWorkersResult> => {
     inFlight = true
     try {
-      const workers = await deps.api.listWorkers()
-      const running = workers.filter((m) => RUNNING_STATES.has(m.state)).length
-      const toStart = workers
-        .filter((m) => STARTABLE_STATES.has(m.state))
-        .slice(0, Math.max(0, target - running))
-      const results = await Promise.allSettled(toStart.map((m) => deps.api.start(m.id)))
-      const failed = results.filter((r) => r.status === "rejected").length
-      const started = toStart.length - failed
-      if (failed > 0) {
-        const first = results.find((r): r is PromiseRejectedResult => r.status === "rejected")
-        log.warn("could not start some worker machines", {
-          failed,
-          error: first?.reason instanceof Error ? first.reason.message : String(first?.reason),
-        })
-      }
-      if (toStart.length > 0) log.info("started worker machines", { target, running, started })
+      const { running, started, failed } = "reconcile" in deps
+        ? await deps.reconcile(target)
+        : await startProvisionedWorkers(deps.api, target)
+      if (started > 0) log.info("started worker machines", { target, running, started })
       // Throttle only a round that got the fleet to its target. A short one (a
       // start failed, a worker was still stopping) lets the next kick try again.
       if (running + started >= target) {

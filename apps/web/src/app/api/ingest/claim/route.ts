@@ -2,7 +2,8 @@ import { db } from "@/db/index"
 import { noteSets } from "@/db/schema"
 import { isShuttingDown } from "@/lib/shutdown"
 import { noteWarmPoke } from "@/lib/process-busy"
-import { getDrainRunner, startWorkerLoop } from "@/lib/worker-loop"
+import { getDrainRunner, isWorkerMachine, startWorkerLoop } from "@/lib/worker-loop"
+import { logger } from "@/lib/log"
 import { claimHoldMs, createClaimHold } from "@/lib/claim-hold"
 import { hasQueuedPages } from "@/lib/ingest-queue"
 import { eq } from "drizzle-orm"
@@ -32,6 +33,7 @@ const holdQueuedClaim = createClaimHold({
   shuttingDown: isShuttingDown,
   hasQueuedPages: (noteSetId) => hasQueuedPages(noteSetId),
 })
+const log = logger("ingest")
 
 export async function POST(request: Request) {
   // Machine-to-machine endpoint: the worker drain is fanned out server-side over
@@ -44,10 +46,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const { noteSetId, batchSize, warm } = (await request.json().catch(() => ({}))) as {
+  const { noteSetId, batchSize, warm, readyOnly } = (await request.json().catch(() => ({}))) as {
     noteSetId?: string
     batchSize?: number
     warm?: boolean
+    readyOnly?: boolean
+  }
+
+  if (readyOnly && (!requiredToken || !isWorkerMachine())) {
+    return Response.json({ error: "Worker access required" }, { status: 403 })
   }
 
   startWorkerLoop()
@@ -79,6 +86,12 @@ export async function POST(request: Request) {
   })
   if (!noteSet) {
     return Response.json({ error: "Note set not found" }, { status: 404 })
+  }
+  if (readyOnly) {
+    void getDrainRunner().request(noteSetId).catch((error: unknown) => {
+      log.warn("worker ready-check failed", { noteSetId, error: String(error) })
+    })
+    return Response.json({ status: "queued" }, { status: 202 })
   }
   const result = await getDrainRunner().request(noteSetId, batchSize)
   if (result.status === "queued") {

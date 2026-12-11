@@ -4,6 +4,7 @@ import { getStorage } from "@/lib/storage"
 import { drainQueue } from "@/lib/ingest-queue"
 import { computeFanoutWidth, fanOutClaims, getFanoutUrl, maxFleet, warmWorkers } from "@/lib/ingest-fanout"
 import { getFleetScaler } from "@/lib/fleet-scale"
+import { ephemeralWorkerMode, getEphemeralFleet } from "@/lib/ephemeral-workers"
 import { checkNoteSetReady } from "@/lib/note-set-ready"
 import { logger } from "@/lib/log"
 import { and, eq, sql } from "drizzle-orm"
@@ -17,6 +18,14 @@ const log = logger("ingest")
  * window, no proxy "trouble reaching app". No-op in dev (in-process drain).
  */
 export function warmFleet(): void {
+  if (ephemeralWorkerMode()) {
+    const fleet = getEphemeralFleet()
+    if (fleet) {
+      void fleet.poke({ warm: true }).catch(logEphemeralError)
+      return
+    }
+    log.warn("on-demand OCR fleet is missing configuration")
+  }
   const fanoutUrl = getFanoutUrl()
   if (!fanoutUrl) return
   // The API starts the fleet (lib/fleet-scale.ts); the warm pokes still go out,
@@ -55,12 +64,12 @@ export type KickResult =
 const activeLocalDrains = new Set<string>()
 
 /** Files still owed work: queued, or claimed-but-not-yet-terminal. */
-async function countQueued(noteSetId: string): Promise<number> {
+async function countQueued(noteSetId?: string): Promise<number> {
   const rows = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(files)
     .where(
-      and(eq(files.noteSetId, noteSetId), sql`${files.status} IN ('pending', 'processing')`),
+      and(noteSetId ? eq(files.noteSetId, noteSetId) : undefined, sql`${files.status} IN ('pending', 'processing')`),
     )
   return rows[0]?.count ?? 0
 }
@@ -68,6 +77,22 @@ async function countQueued(noteSetId: string): Promise<number> {
 export async function kickProcessing(noteSetId: string, orgId: string): Promise<KickResult> {
   const pending = await countQueued(noteSetId)
   if (pending === 0) return { mode: "idle", pending }
+
+  if (ephemeralWorkerMode()) {
+    const fleet = getEphemeralFleet()
+    if (fleet) {
+      const currentTarget = async () => computeFanoutWidth(await countQueued())
+      const n = await currentTarget()
+      void fleet.ensureQueued(n, currentTarget).then((started) => {
+        if (!started) {
+          const url = getFanoutUrl()
+          if (url) fanOutClaims(url, noteSetId, 1)
+        }
+      }).catch(logEphemeralError)
+      return { mode: "fanout", n, pending }
+    }
+    log.warn("on-demand OCR fleet is missing configuration")
+  }
 
   const fanoutUrl = getFanoutUrl()
   if (fanoutUrl) {
@@ -128,10 +153,22 @@ async function runLocalDrain(noteSetId: string, orgId: string): Promise<void> {
  * is left to trigger it. In dev it simply runs here.
  */
 export function kickReadyCheck(noteSetId: string, orgId: string): void {
+  if (ephemeralWorkerMode()) {
+    const fleet = getEphemeralFleet()
+    if (fleet) {
+      void fleet.poke({ readyOnly: true, noteSetId }).catch(logEphemeralError)
+      return
+    }
+    log.warn("on-demand OCR fleet is missing configuration")
+  }
   const fanoutUrl = getFanoutUrl()
   if (fanoutUrl) {
     fanOutClaims(fanoutUrl, noteSetId, 1)
     return
   }
   checkNoteSetReady(noteSetId, orgId)
+}
+
+function logEphemeralError(error: unknown): void {
+  log.warn("on-demand OCR worker request failed", { error: String(error) })
 }
