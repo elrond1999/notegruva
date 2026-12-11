@@ -139,14 +139,19 @@ Second real run (2026-12-10, 747 pages in the batch): 122 read in 29 minutes (14
   what the staging area offers. A difference from `music_matches` means the app judged with a page missing.
 
 Four batches on 2026-12-10 together (267 pages read): 1 placed, right (score 169). 40 suggested: 13 right,
-24 wrong, 3 the printed text cannot settle. Right ones scored 9 to 26, wrong ones 8 to 16, so no single
+26 wrong, 1 the printed text cannot settle. Right ones scored 9 to 26, wrong ones 8 to 16, so no single
 level splits them. The usual wrong one is a page whose song has no set in the batch, and it often prints its
 own song name (a player's folder of single pages from many songs gave 7 of them).
 
 To use the readings once an org's pages are read: `.claude/skills/diagnose/music-check.mts` (usage in its
 header). `copies` compares every hidden page with the page it hides behind (a true copy has the same
 rhythm and pitches in nearly every bar). `sets` scores every page against every set and lists pages whose
-music fits another set better. Both are leads to check against the printed text.
+music fits another set better. `twins` lists shown pages of one set with the same music: copies nobody hid, a page
+with no part name whose part a named page gives away, or two versions of a part (treble and bass clef baritone) that
+are both real. All are leads to check against the printed text.
+
+To act on the leads: `pnpm ops apply-sort-plan` (usage in its header) moves pages and merges sets from a plan file.
+Rehearse it first on a local copy: the diagnose skill, *Rehearse moves and merges*.
 
 What `sets` was worth over 2,666 pages (2026-12-11), checked against the printed text: for an unsorted page, 25 or
 more was the right song 36 times of 38; between 20 and 25 about half; below 20 do not trust it. For a sorted page,

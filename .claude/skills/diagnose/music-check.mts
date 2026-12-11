@@ -6,15 +6,21 @@
  *   cd apps/web
  *   npx tsx --env-file=.env.local ../../.claude/skills/diagnose/music-check.mts copies <out.json> --org <orgId> [--set <noteSetId>]
  *   npx tsx --env-file=.env.local ../../.claude/skills/diagnose/music-check.mts sets   <out.json> --org <orgId> [--jobs 8]
+ *   npx tsx --env-file=.env.local ../../.claude/skills/diagnose/music-check.mts twins  <out.json> --org <orgId> [--set <noteSetId>]
  *
  * copies: every page hidden as a copy, against the page it hides behind: the
  *   share of bars with the same rhythm, and with the same rhythm and pitches.
  * sets: every shown or unsorted page against every set's shown pages (the mean
  *   of its two best pages, as the app scores a set), and how far its own set is
  *   behind the best one.
+ * copies --pairs <file.csv>: the same for pairs you give it (page,behind per line),
+ *   so a rehearsal's newly hidden pages can be judged before production hides them.
+ * twins: every two pages shown in the same set that have the same music (70% of
+ *   the bars or more, rhythm and pitches): copies nobody hid, or parts that
+ *   double each other (trombone and baritone), so read the part names too.
  */
 import { createRequire } from "node:module"
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { Worker } from "node:worker_threads"
@@ -31,8 +37,8 @@ const { musicFeatures, musicPile } = (await import(corePath)) as typeof import("
 const [mode, out, ...args] = process.argv.slice(2)
 const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
 const org = flag("--org")
-if (!out || !org || (mode !== "copies" && mode !== "sets")) {
-  console.error("usage: music-check.mts copies|sets <out.json> --org <orgId> [--set <noteSetId>] [--jobs 8]")
+if (!out || !org || !["copies", "sets", "twins"].includes(mode ?? "")) {
+  console.error("usage: music-check.mts copies|sets|twins <out.json> --org <orgId> [--set <noteSetId>] [--pairs <file.csv>] [--jobs 8]")
   process.exit(1)
 }
 
@@ -84,10 +90,13 @@ function sameBars(a: MusicFeatures, b: MusicFeatures, pitch: boolean): number {
 }
 
 if (mode === "copies") {
-  const hidden = pages.filter((p) => p.duplicate_of_id !== null)
-  const pairs = hidden.flatMap((p) => {
-    const behind = byId.get(p.duplicate_of_id ?? "")
-    return behind && p.read && behind.read ? [{ page: p, behind }] : []
+  const given = flag("--pairs")
+  const hidden = given
+    ? readFileSync(given, "utf8").split("\n").filter(Boolean).map((l) => l.split(","))
+    : pages.flatMap((p) => (p.duplicate_of_id === null ? [] : [[p.id, p.duplicate_of_id]]))
+  const pairs = hidden.flatMap(([id, behindId]) => {
+    const [page, behind] = [byId.get(id), byId.get(behindId)]
+    return page?.read && behind?.read ? [{ page, behind }] : []
   })
   const read = await features([...new Set(pairs.flatMap((p) => [p.page.id, p.behind.id]))])
   const rows = pairs.flatMap(({ page, behind }) => {
@@ -104,6 +113,28 @@ if (mode === "copies") {
 
 const shown = pages.filter((p) => p.duplicate_of_id === null && p.read)
 const read = await features(shown.map((p) => p.id))
+
+if (mode === "twins") {
+  const bySet = Map.groupBy(
+    shown.filter((p) => !p.holder && read.has(p.id)),
+    (p) => p.note_set_id,
+  )
+  const rows = [...bySet.values()].flatMap((list) =>
+    list.flatMap((a, i) =>
+      list.slice(i + 1).flatMap((b) => {
+        const [x, y] = [read.get(a.id) as MusicFeatures, read.get(b.id) as MusicFeatures]
+        // Two nearly empty pages are alike by chance.
+        if (Math.min(x.playing, y.playing) < 8) return []
+        const pitch = sameBars(x, y, true)
+        return pitch >= 0.7 ? [{ set: a.title, setId: a.note_set_id, pages: [a.id, b.id], bars: [x.playing, y.playing], pitch }] : []
+      }),
+    ),
+  )
+  writeFileSync(out, JSON.stringify(rows, null, 1))
+  console.log(`${rows.length} pairs of shown pages with the same music, in ${new Set(rows.map((r) => r.setId)).size} sets`)
+  process.exit(0)
+}
+
 const list = shown.filter((p) => read.has(p.id))
 const all = list.map((p) => read.get(p.id) as MusicFeatures)
 const pile = musicPile(all)
