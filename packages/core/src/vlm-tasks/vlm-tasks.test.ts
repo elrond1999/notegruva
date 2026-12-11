@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
+import sharp from "sharp"
 import { describe, it, expect, afterAll, afterEach, beforeAll } from "vitest"
 import { registerVlmProvider, runWithAi, setAiDefault, type VlmProvider, type VlmRequest } from "@notegruva/vlm"
 import { LLM_CALL_STAGE, resetMetricsSink, setMetricsSink, type TimingEvent } from "@notegruva/telemetry"
@@ -27,7 +28,7 @@ function useFake(transcribe: (req: VlmRequest) => Promise<string | null>): VlmRe
     available: () => true,
     transcribe: async (req) => {
       seen.push(req)
-      return { text: await transcribe(req), model: "fake-1", usage: { inputTokens: 1500, outputTokens: 20 } }
+      return { text: await transcribe(req), model: "fake-1", serviceTier: "flex", usage: { inputTokens: 1500, outputTokens: 20 } }
     },
   }
   registerVlmProvider("fake-test", () => fake)
@@ -119,6 +120,17 @@ describe("detectRehearsalMarksWithVision bands large pages", () => {
     expect(result).toEqual(["K", "L", "M", "N"])
   })
 
+  it("discards partial marks when the second band has no usable reply", async () => {
+    const largeImage = await sharp({
+      create: { width: 600, height: 1800, channels: 3, background: "white" },
+    }).png().toBuffer()
+    let call = 0
+    const seen = useFake(async () => (call++ === 0 ? '["A", "B"]' : null))
+
+    expect(await detectRehearsalMarksWithVision(largeImage)).toBeNull()
+    expect(seen).toHaveLength(2)
+  })
+
   it.skipIf(!hasPrivateFixtures)("fails the whole page when any band call fails", async () => {
     let call = 0
     useFake(async () => {
@@ -141,7 +153,7 @@ describe("every VLM call is recorded as an llm.call timing event", () => {
     return events
   }
 
-  it("records task, provider, model, usage and the caller's context", async () => {
+  it("records task, provider, model, tier, usage and the caller's context", async () => {
     const events = captureEvents()
     useFake(async () => '["A"]')
     await detectRehearsalMarksWithVision(Buffer.from("img"), undefined, {
@@ -160,8 +172,21 @@ describe("every VLM call is recorded as an llm.call timing event", () => {
         task: "rehearsal-marks",
         provider: "fake",
         model: "fake-1",
+        serviceTier: "flex",
         usage: { inputTokens: 1500, outputTokens: 20 },
       },
+    })
+  })
+
+  it("records an unusable rehearsal reply as a failed call with usage and unknown letters", async () => {
+    const events = captureEvents()
+    useFake(async () => null)
+
+    expect(await detectRehearsalMarksWithVision(Buffer.from("img"))).toBeNull()
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      success: false,
+      detail: { serviceTier: "flex", usage: { inputTokens: 1500, outputTokens: 20 } },
     })
   })
 

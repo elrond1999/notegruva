@@ -32,9 +32,10 @@ async function transcribeRecorded(
     const reply = await provider.transcribe(req)
     recordLlmCall(
       context,
-      { task, provider: provider.name, model: reply.model, usage: reply.usage },
+      { task, provider: provider.name, model: reply.model, serviceTier: reply.serviceTier, usage: reply.usage },
       performance.now() - start,
-      true,
+      reply.text !== null,
+      "Provider returned no usable text",
     )
     return reply
   } catch (err) {
@@ -238,8 +239,8 @@ async function awaitRehearsalVlmSlot(): Promise<void> {
  * as one image; Gemini reads the eval set 28/28 that way, matching the
  * banded Anthropic path.
  *
- * Returns `null` when no provider is configured or the work may not use AI
- * (`aiAllowed`). Provider/API errors
+ * Returns `null` when AI is unavailable, disallowed, or any reply has no
+ * usable text. Provider/API errors
  * PROPAGATE — including when only ONE band's call fails, since half a
  * page's letters would read downstream as "the other half's marks are
  * missing" and trip a false missing-pages flag. The caller decides what a
@@ -265,7 +266,7 @@ export async function detectRehearsalMarksWithVision(
     }
   }
 
-  const replies: Array<string | null> = []
+  const replies: string[] = []
   for (const band of bands) {
     await awaitRehearsalVlmSlot()
     const reply = await transcribeRecorded(
@@ -274,6 +275,7 @@ export async function detectRehearsalMarksWithVision(
       { image: band, prompt: REHEARSAL_PROMPT, maxTokens: 256 },
       context,
     )
+    if (reply.text === null) return null
     replies.push(reply.text)
   }
 

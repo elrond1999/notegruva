@@ -80,9 +80,8 @@ export async function detectRehearsalMarks(
   }
   if (local !== null && local.length > 0) return { marks: local }
 
-  // Local found nothing (or failed) — let the VLM look. `null` means no
-  // provider is configured; API errors throw (and land as a failed
-  // rehearsal.vlm timing row with the real error message).
+  // Local found nothing (or failed). Try the VLM and use the local
+  // observation if there is no usable reply or the call throws.
   try {
     const vlmLetters = await timed(
       {

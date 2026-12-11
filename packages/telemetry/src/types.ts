@@ -46,6 +46,7 @@ export interface LlmCallDetail extends Record<string, unknown> {
   task: string
   provider: string
   model?: string
+  serviceTier?: string
   usage?: LlmUsage
 }
 

@@ -1,28 +1,114 @@
-/**
- * OpenAI Vision provider — a skeleton that implements the `VlmProvider`
- * interface to prove the seam is swappable (`VLM_PROVIDER=openai`). The
- * transport is intentionally unimplemented: wiring it up means adding the
- * `openai` dependency and filling in `transcribe` with a multimodal Responses
- * call that downscales `req.image` (route it through `@notegruva/image`, like
- * the Anthropic provider) and returns the text.
- *
- * Until then `available()` reports whether a key is configured; with no key the
- * registry caller degrades cleanly to `null`.
- */
+import { getImageOps } from "@notegruva/image"
 import type { VlmProvider, VlmReply, VlmRequest } from "./types.js"
+
+const MODEL = "gpt-6-luna"
+const TIMEOUT_MS = 30_000
+
+function resolveServiceTier(): "default" | "flex" | undefined {
+  const tier = process.env.OPENAI_VLM_SERVICE_TIER?.trim().toLowerCase()
+  if (!tier || tier === "standard") return "default"
+  if (tier === "flex") return "flex"
+}
+
+interface ResponsesReply {
+  status?: string
+  model?: string
+  service_tier?: string
+  output?: Array<{
+    type: string
+    role?: string
+    content?: Array<{ type: string; text?: string }>
+  }>
+  usage?: {
+    input_tokens: number
+    input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number }
+    output_tokens: number
+  }
+}
+
+function responseText(response: ResponsesReply): string | null {
+  if (response.status !== "completed") return null
+  const content = response.output
+    ?.filter((item) => item.type === "message" && item.role === "assistant")
+    .flatMap((item) => item.content ?? [])
+  if (content?.some((part) => part.type === "refusal")) return null
+  return content
+    ?.filter((part) => part.type === "output_text")
+    .map((part) => part.text)
+    .join("\n")
+    .trim() || null
+}
 
 export function createOpenAiVlmProvider(): VlmProvider {
   return {
     name: "openai",
 
     available() {
-      return !!process.env.OPENAI_API_KEY
+      return !!(process.env.OPENAI_API_KEY?.trim() && resolveServiceTier())
     },
 
-    async transcribe(_req: VlmRequest): Promise<VlmReply> {
-      throw new Error(
-        "OpenAiVlmProvider is a skeleton: implement the OpenAI multimodal call before enabling VLM_PROVIDER=openai",
-      )
+    async transcribe({ image, prompt, maxTokens }: VlmRequest): Promise<VlmReply> {
+      const apiKey = process.env.OPENAI_API_KEY?.trim()
+      const serviceTier = resolveServiceTier()
+      if (!apiKey || !serviceTier) return { text: null }
+
+      const ops = getImageOps()
+      const resized = await ops.resize(image, {
+        width: 2048,
+        height: 2048,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      const jpeg = await ops.toJpeg(resized, 90)
+
+      const response = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: MODEL,
+          service_tier: serviceTier,
+          store: false,
+          // Each scan is a one-shot request with no reusable image prefix.
+          prompt_cache_options: { mode: "explicit" },
+          reasoning: { effort: "none" },
+          max_output_tokens: maxTokens ?? 1024,
+          instructions: prompt,
+          input: [{
+            role: "user",
+            content: [{
+              type: "input_image",
+              image_url: `data:image/jpeg;base64,${jpeg.toString("base64")}`,
+              detail: "high",
+            }],
+          }],
+        }),
+        redirect: "error",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      })
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {})
+        throw new Error(`OpenAI vision request failed (HTTP ${response.status})`)
+      }
+
+      const result: ResponsesReply = await response.json()
+      const usage = result.usage
+      // Responses includes cache reads and writes in input_tokens.
+      const cachedTokens = usage?.input_tokens_details?.cached_tokens ?? 0
+      const cacheWriteTokens = usage?.input_tokens_details?.cache_write_tokens ?? 0
+      return {
+        text: responseText(result),
+        model: result.model ?? MODEL,
+        serviceTier: result.service_tier,
+        usage: usage && {
+          inputTokens: Math.max(0, usage.input_tokens - cachedTokens - cacheWriteTokens),
+          outputTokens: usage.output_tokens,
+          cacheReadTokens: cachedTokens,
+          cacheWriteTokens,
+        },
+      }
     },
   }
 }

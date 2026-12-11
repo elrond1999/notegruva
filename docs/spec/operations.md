@@ -54,10 +54,12 @@ Staging uses a private Tigris bucket behind `local` storage references, so the w
 | `SHARED_SHARE` | `1` | Notegruva's part, 0 to 1, of the database and Cloudflare plans. |
 | `DB_POOL_MAX` | `10` | Max connections in each machine's database pool. Fleet budget ≈ `(MAX_FLEET + web machines) × DB_POOL_MAX`; keep under the pooler's limit. |
 | `OCR_PROVIDER` | `paddle` | Selects the `@notegruva/ocr` provider (`paddle` \| `tesseract`). Unknown values fall back to Paddle. |
-| `VLM_PROVIDER` | `anthropic` | Selects the `@notegruva/vlm` provider for vision tasks (`anthropic` \| `gemini` \| `openai` skeleton). Unknown values fall back to Anthropic. |
+| `VLM_PROVIDER` | `anthropic` | Selects the `@notegruva/vlm` provider for vision tasks (`anthropic` \| `gemini` \| `openai`). Unknown values fall back to Anthropic. |
 | `GEMINI_API_KEY` | — | Gates the Gemini VLM provider (`GOOGLE_API_KEY` accepted as fallback). Absent → the provider reports unavailable and vision tasks degrade to no-data. |
 | `GEMINI_MODEL` | `gemini-3.5-flash` | Gemini model id for the VLM provider. |
 | `GEMINI_MEDIA_RESOLUTION` | `high` | Per-image token budget for Gemini vision: `low` \| `medium` \| `high` \| `ultra`. Fine-detail tasks (small circled rehearsal letters on full pages) are the case for `high`/`ultra`. |
+| `OPENAI_API_KEY` | — | Project service-account key for the Luna vision provider. Store it as a Fly secret. |
+| `OPENAI_VLM_SERVICE_TIER` | `standard` | `standard` or `flex`. Unrecognized values disable the OpenAI provider. |
 | `REHEARSAL_VLM_MIN_GAP_MS` | `3000` | Minimum spacing between rehearsal-mark VLM fallback calls, process-wide (~20 calls/min at the default). Bounds the task's input-token rate so a large upload can't saturate the provider's per-minute budget; the local-first detector makes these calls rare. `0` disables (tests). |
 | `EMAIL_INGEST_TOKEN` | — | Shared secret the Cloudflare Email Worker presents to `/api/ingest/email`; must equal the Worker's `INGEST_TOKEN`. **Unset → the route fails closed** (503) and no mail is accepted. |
 | `EMAIL_INGEST_DOMAIN` | `post.notegruva.no` | Domain the inbound MX + Email Worker serve. Changing it invalidates every address already handed out. |
@@ -96,6 +98,20 @@ These are the worker settings in Notegruva's staging Fly configuration. Add them
 ```
 
 The app starts one worker during upload and scales up to four as the queue grows. Each worker processes one page at a time and exits after two idle minutes. Set `MACHINES_API_TOKEN` and `INGEST_CLAIM_TOKEN` as Fly secrets.
+
+### Luna in staging
+
+Add these settings to the staging app's existing `[env]` section and install the project service-account key as the Fly secret `OPENAI_API_KEY`.
+
+```toml
+[env]
+  VLM_PROVIDER = 'openai'
+  OPENAI_VLM_SERVICE_TIER = 'standard'
+```
+
+Confirm that any orgs with AI enabled have agreed to OpenAI before changing provider. Configure **Enforce a hard limit** in the OpenAI project and disable auto-recharge in prepaid billing if the goal is to stay within existing credits. Allow for delayed usage accounting when setting the limit.
+
+Flex can be selected with `OPENAI_VLM_SERVICE_TIER=flex`. Each request has a 30-second timeout and makes one attempt at the selected tier. The app uses its normal local OCR result when vision OCR fails.
 
 ## Diagnostics
 

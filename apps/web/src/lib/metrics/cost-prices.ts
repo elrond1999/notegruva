@@ -64,7 +64,10 @@ interface ModelPrice {
   cacheRead: number
   cacheWrite: number
 }
+const LUNA_MODEL = "gpt-6-luna"
 const MODEL_PRICES: Array<{ prefix: string; price: ModelPrice }> = [
+  // https://developers.openai.com/api/docs/pricing (2026-12-11), short context.
+  { prefix: LUNA_MODEL, price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 } },
   // Anthropic list prices (claude-api skill table, 2026-10). Haiku 5.5's are
   // for prompts up to 100K tokens, which every call here is.
   { prefix: "claude-haiku-5-5", price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 } },
@@ -113,8 +116,12 @@ export interface Tokens {
   cacheWrite: number
 }
 
-export function tokensUsd(model: string | undefined, t: Tokens): number | null {
+export function tokensUsd(model: string | undefined, t: Tokens, serviceTier?: string): number | null {
   const p = modelPrice(model)
   if (!p) return null
-  return (t.input * p.input + t.output * p.output + t.cacheRead * p.cacheRead + t.cacheWrite * p.cacheWrite) / 1e6
+  const standardUsd = (t.input * p.input + t.output * p.output + t.cacheRead * p.cacheRead + t.cacheWrite * p.cacheWrite) / 1e6
+  if (!model?.startsWith(LUNA_MODEL)) return standardUsd
+  if (serviceTier === "default") return standardUsd
+  if (serviceTier === "flex") return standardUsd * 0.5
+  return null
 }

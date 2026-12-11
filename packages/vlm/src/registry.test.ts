@@ -32,7 +32,7 @@ describe("getVlmProvider", () => {
     expect(getVlmProvider().available()).toBe(true)
   })
 
-  it("routes to the OpenAI skeleton behind VLM_PROVIDER=openai", () => {
+  it("routes to the OpenAI provider behind VLM_PROVIDER=openai", () => {
     process.env.VLM_PROVIDER = "openai"
     expect(getVlmProvider().name).toBe("openai")
   })
