@@ -64,6 +64,24 @@ Part of the technical specification. The index is `docs/spec.md`.
 | `WORKER_CONCURRENCY` | `4` | Max concurrent jobs in local worker |
 | `WORKER_TARGET` | — | URL for worker to poll (hybrid setup) |
 
+### Staging example for on-demand OCR workers
+
+These are the worker settings in Notegruva's staging Fly configuration. Add them to the app's `[env]` section.
+
+```toml
+[env]
+  FLY_EPHEMERAL_WORKER_REGION = 'fra'
+  FLY_EPHEMERAL_WORKER_CPU_KIND = 'performance'
+  FLY_EPHEMERAL_WORKER_CPUS = '1'
+  FLY_EPHEMERAL_WORKER_MEMORY_MB = '2048'
+  MAX_FLEET = '4'
+  PAGES_PER_MACHINE = '20'
+  OCR_CONCURRENCY = '1'
+  WORKER_IDLE_EXIT_MS = '120000'
+```
+
+The app starts one worker during upload and scales up to four as the queue grows. Each worker processes one page at a time and exits after two idle minutes. Set `MACHINES_API_TOKEN` and `INGEST_CLAIM_TOKEN` as Fly secrets.
+
 ## Diagnostics
 
 Pipeline diagnostics are available via `GET /api/dev/pipeline`:
