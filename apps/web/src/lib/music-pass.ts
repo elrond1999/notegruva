@@ -160,6 +160,11 @@ export async function musicPassEnabled(orgId: string): Promise<boolean> {
   return omrConfigured() && (await orgHasFeature(orgId, "music"))
 }
 
+async function queueUnreadPages(batchId: string, wanted: string[]): Promise<string[]> {
+  const read = await readPages(wanted)
+  return queueOmrJobs(batchId, wanted.filter((id) => !read.has(id)))
+}
+
 /**
  * Step 1: queue the reading for a grouped batch. Safe to call again: a page
  * that is queued or read keeps its row. When every page is read already, it
@@ -171,12 +176,7 @@ export async function queueMusicPass(batchId: string, orgId: string): Promise<Mu
   if ("skip" in pass) return { status: "skipped", reason: pass.skip }
   if (pass.orgId !== orgId) return { status: "skipped", reason: "no such batch" }
   if (pass.plan.length === 0) return { status: "skipped", reason: "no candidates" }
-  const wanted = pagesToRead(pass.plan)
-  const read = await readPages(wanted)
-  const added = await queueOmrJobs(
-    batchId,
-    wanted.filter((id) => !read.has(id)),
-  )
+  const added = await queueUnreadPages(batchId, pagesToRead(pass.plan))
   const waiting = await countWaiting(batchId)
   if (waiting === 0) return { status: "scored", result: await finishMusicPass(batchId) }
   const machine = await startOmrMachine()
@@ -215,7 +215,15 @@ export async function finishMusicPass(batchId: string): Promise<MusicPassResult>
     await markScored(batchId)
     return result
   }
-  const facts = await readBarFacts(pagesToRead(pass.plan))
+  const wanted = pagesToRead(pass.plan)
+  // Deduplication can replace a planned reference while the reader is busy.
+  // Give its replacement a chance to be read before comparing the candidates.
+  await queueUnreadPages(batchId, wanted)
+  if ((await countWaiting(batchId)) > 0) {
+    await startOmrMachine()
+    return result
+  }
+  const facts = await readBarFacts(wanted)
   const features = new Map([...facts].map(([id, page]) => [id, musicFeatures(page)]))
   const pile = musicPile([...features.values()])
   result.pages = pass.plan.length
@@ -309,7 +317,7 @@ export async function sweepMusicPass(): Promise<{ waiting: boolean }> {
       log.warn("music pass sweep failed", { batchId, error: err instanceof Error ? err.message : "Unknown error" })
     })
   }
-  return { waiting }
+  return { waiting: waiting || await anyWaiting() }
 }
 
 /**

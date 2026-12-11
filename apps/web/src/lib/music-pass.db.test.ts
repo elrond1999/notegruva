@@ -104,6 +104,33 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
     expect(await matches()).toHaveLength(1)
   })
 
+  it("queues a replacement reference before scoring a rebuilt plan", async () => {
+    const batch = await seedMusicBatch({
+      orgId: ORG,
+      unsorted: ["tune-a"],
+      sets: [{ title: "Loch Lomond", tunes: ["tune-b", "tune-b", "tune-b", "tune-b"] }],
+    })
+    await queueMusicPass(batch.batchId, ORG)
+    const db = connectTestDb()
+    const queued = new Set((await db.select().from(omrJobs)).map((job) => job.fileId))
+    const reference = batch.sets[0].fileIds.find((id) => queued.has(id))!
+    const replacement = batch.sets[0].fileIds.find((id) => !queued.has(id))!
+    await db.update(files).set({ duplicateOfId: replacement }).where(eq(files.id, reference))
+
+    await readWaitingPages(batch)
+    await finishMusicPassIfRead(batch.batchId)
+    expect(await matches()).toEqual([])
+    expect(await db.select().from(omrJobs).where(eq(omrJobs.status, "pending"))).toEqual([
+      expect.objectContaining({ fileId: replacement, scoredAt: null }),
+    ])
+    expect(startOmrMachine).toHaveBeenCalledTimes(2)
+
+    await readWaitingPages(batch)
+    await finishMusicPassIfRead(batch.batchId)
+    const [job] = await db.select().from(omrJobs).where(eq(omrJobs.fileId, replacement))
+    expect(job.scoredAt).not.toBeNull()
+  })
+
   it("suggests both sets, and moves nothing, when two sets match as well", async () => {
     const batch = await seedMusicBatch({
       orgId: ORG,

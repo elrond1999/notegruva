@@ -242,14 +242,15 @@ def serve(
     max_life_seconds=MAX_LIFE_SECONDS,
     poll_seconds=POLL_SECONDS,
     page_seconds=PAGE_SECONDS,
+    started_at=None,
     clock=time.monotonic,
     sleep=time.sleep,
     workdir=None,
 ):
     """Read pages until there has been nothing to do for a while. Returns why it stopped."""
     machine = machine_info() if machine is None else machine
-    started = clock()
-    last_work = started
+    last_work = clock()
+    started = last_work if started_at is None else started_at
     pages = 0
     reason = "idle"
     try:
@@ -350,6 +351,7 @@ def _number(env, name, default):
 
 
 def main(env=None):
+    started = time.monotonic()
     env = os.environ if env is None else env
     secret = env.get("OMR_SECRET", "").strip()
     if not secret:
@@ -366,7 +368,6 @@ def main(env=None):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        started = time.monotonic()
         reader = HomrReader(threads=int(_number(env, "ORT_THREADS", 2)))
         log("ready", ms=round((time.monotonic() - started) * 1000))
     except Stop:
@@ -381,6 +382,7 @@ def main(env=None):
         max_life_seconds=_number(env, "MAX_LIFE_SECONDS", MAX_LIFE_SECONDS),
         poll_seconds=_number(env, "POLL_SECONDS", POLL_SECONDS),
         page_seconds=int(_number(env, "PAGE_SECONDS", PAGE_SECONDS)),
+        started_at=started,
     )
     return 0
 

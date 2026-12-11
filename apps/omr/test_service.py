@@ -172,6 +172,21 @@ class ServiceTest(unittest.TestCase):
             self.assertFalse(os.path.exists(folder))
         self.assertEqual(os.listdir(self.workdir), [])
 
+    def test_lifetime_includes_reader_initialization_and_idle_starts_after_it(self):
+        app = self.fake([])
+        now = 10.0
+
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+
+        reason = self.run_service(
+            app, StandInReader(), started_at=3.0, clock=lambda: now, sleep=sleep,
+            idle_seconds=2, poll_seconds=1,
+        )
+        self.assertEqual(reason, "idle")
+        self.assertEqual(app.stopped[0]["uptimeMs"], 9000)
+
     def test_names_a_failure_by_its_kind_and_never_by_its_message(self):
         app = self.fake([job("p1"), job("p2")])
         reader = StandInReader(fail_with=ValueError("C4 quarter, D4 quarter: what the page says"))
