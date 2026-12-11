@@ -314,6 +314,7 @@ describe("matchInstruments", () => {
       expect(matchInstruments(["Bass Drum"]).entries[0]).toMatchObject({ name: "bass drum" })
       expect(matchInstruments(["Bassoon"]).entries[0]).toMatchObject({ name: "bassoon" })
       expect(matchInstruments(["String Bass"]).entries[0]).toMatchObject({ name: "string bass" })
+      expect(matchInstruments(["Bass Guitar"]).entries[0]).toMatchObject({ name: "electric bass" })
     })
 
     it("reads a part named by its label, not by an instrument", () => {
@@ -337,6 +338,12 @@ describe("matchInstruments", () => {
       ])
       // Each transposition is its own voice.
       expect(matchInstruments(["Part 6 in Bb"]).entries).toMatchObject([{ name: "part 6", key: "Bb" }])
+      expect(matchInstruments(["Part 6, Bb"]).entries).toMatchObject([
+        { name: "part 6", key: "Bb", label: "Part 6 in Bb" },
+      ])
+      expect(matchInstruments(["Part 6, B.C. - 2"]).entries).toMatchObject([
+        { name: "part 6", key: "", clef: "bass", label: "Part 6 B.C.", pageIndex: 2 },
+      ])
       expect(matchInstruments(["Part 7a in C"]).entries).toMatchObject([{ name: "part 7a", key: "C", label: "Part 7a in C" }])
       // OCR's "l" for 1 and "h" for a flat; a later page without its key, with a page marker.
       expect(matchInstruments(["Part l in Bh"]).entries).toMatchObject([{ name: "part 1", key: "Bb" }])

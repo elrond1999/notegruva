@@ -112,19 +112,19 @@ export const DEFAULT_KEY: Readonly<Record<string, string>> = {
 }
 
 /**
- * A flex part's number and key: "Part 3 in Eb", "PART 7a in c", and the bare
- * "3 in Eb" some editions print. Returns the one name such a voice has in the
- * band's list ("Part 3 in Eb"), or null for anything else. A number alone is
- * not one.
+ * A flex part's number with an optional key or clef. Accepts printed forms
+ * like "Part 3, Eb" and "Part 3, B.C." and returns the canonical label.
+ * A number alone is not a flex part.
  */
 export function flexPartName(label: string): string | null {
   const m = label
     .trim()
     .replace(/♭/g, "b")
-    .match(/^(part\s*)?(\d[a-c]?)(?:\s+in\s+([a-g]b?))?$/i)
-  if (!m || (!m[1] && !m[3])) return null
+    .match(/^(part\s*)?(\d[a-c]?)(?:(?:\s+in\s+|\s*,\s*)([a-g]b?)|(?:\s+|\s*,\s*)([bt])\.?\s*c\.?)?$/i)
+  if (!m || (!m[1] && !m[3] && !m[4])) return null
   const key = m[3] ? ` in ${m[3].charAt(0).toUpperCase()}${m[3].slice(1).toLowerCase()}` : ""
-  return `Part ${m[2].toLowerCase()}${key}`
+  const clef = m[4] ? ` ${m[4].toUpperCase()}.C.` : ""
+  return `Part ${m[2].toLowerCase()}${key}${clef}`
 }
 
 /** True when voices of the instrument are told apart by key in a band's list
@@ -191,8 +191,8 @@ export function matchVoice(wanted: string, panel: ReadonlyArray<string>): string
   let m = panel.find((p) => p.toLowerCase() === lc)
   if (m) return m
 
-  // A flex part is its number and its key, nothing looser: "Part 3 in Eb" is
-  // not "Part 3", and finds the "3 in Eb" an earlier sync made.
+  // A flex part matches only the same number and edition. "Part 3 in Eb"
+  // finds "3 in Eb" and leaves the B.C. edition on its own voice.
   const flex = flexPartName(wanted)
   if (flex) return panel.find((p) => flexPartName(p) === flex) ?? null
 

@@ -1,9 +1,16 @@
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import sharp from "sharp"
+import { detectWithTesseract } from "@notegruva/ocr"
 import { detectScanCut, findScanCut } from "./scan-cut.js"
+
+vi.mock("@notegruva/ocr", () => ({ detectWithTesseract: vi.fn() }))
 
 const W = 1000
 const H = 1300
+const copyrightLines = [
+  { x: 205, y: 1248, w: 390, h: 9, text: "Copyright © 2001 Example Music" },
+  { x: 190, y: 1278, w: 420, h: 9, text: "Published by Example Music Press" },
+]
 
 /** A white page with black boxes on it. */
 function page(boxes: Array<{ x: number; y: number; w: number; h: number }>): Uint8Array {
@@ -51,6 +58,44 @@ describe("findScanCut", () => {
 })
 
 describe("detectScanCut", () => {
+  beforeEach(() => {
+    vi.mocked(detectWithTesseract).mockReset().mockResolvedValue([])
+  })
+
+  function readCopyrightLines() {
+    vi.mocked(detectWithTesseract).mockImplementationOnce(async (strip) => {
+      const { height = 0 } = await sharp(strip).metadata()
+      const offset = H - height
+      return copyrightLines.map(({ x, y, w, h, text }) => ({
+        text,
+        mean: 1,
+        box: [[x, y - offset], [x + w, y - offset], [x + w, y + h - offset], [x, y + h - offset]],
+      }))
+    })
+  }
+
+  it("ignores a copyright footer at the scan's left edge on a sideways page", async () => {
+    const gray = page(copyrightLines)
+    expect(findScanCut(gray, W, H)?.edge).toBe("bottom")
+    const rotated = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).rotate(90).png().toBuffer()
+    readCopyrightLines()
+    expect(await detectScanCut(rotated)).toBeNull()
+  })
+
+  it("keeps a cut on the same edge outside the copyright text boxes", async () => {
+    const gray = page([...copyrightLines, { x: 650, y: 1220, w: 210, h: 66 }])
+    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
+    readCopyrightLines()
+    expect(await detectScanCut(png)).toEqual({ edge: "bottom", gap: 14 / H })
+  })
+
+  it("keeps the warning if footer OCR fails", async () => {
+    const gray = page(copyrightLines)
+    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
+    vi.mocked(detectWithTesseract).mockRejectedValueOnce(new Error("Tesseract unavailable"))
+    expect(await detectScanCut(png)).toEqual(findScanCut(gray, W, H))
+  })
+
   it("reads a real image, transparency included", async () => {
     const png = await sharp({ create: { width: 3400, height: 4400, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
       .composite([
@@ -65,5 +110,6 @@ describe("detectScanCut", () => {
     const cut = await detectScanCut(png)
     expect(cut?.edge).toBe("bottom")
     expect(cut?.gap).toBeLessThan(0.014)
+    expect(detectWithTesseract).not.toHaveBeenCalled()
   })
 })

@@ -109,6 +109,20 @@ describe("planNotefils", () => {
     expect(plans.map((p) => [p.key, p.files.map((f) => f.fileId)])).toEqual([["tenor sax 1", ["p", "t"]]])
   })
 
+  it("keeps separately printed flex editions in separate notefils", () => {
+    const bb = { name: "part 6", key: "Bb", voice: 1, label: "Part 6 in Bb" }
+    const bc = { ...bb, key: "", clef: "bass", label: "Part 6 B.C." }
+    const plans = planNotefils([
+      page("bb1", 1, bb),
+      page("bc", 2, bc),
+      page("bb2", 3, { ...bb, label: "Part 6, B♭" }),
+    ])
+    expect(plans.map((p) => [p.key, p.filename, p.files.map((f) => f.fileId)])).toEqual([
+      ["Part 6 in Bb", "Part 6 in Bb", ["bb1", "bb2"]],
+      ["Part 6 B.C.", "Part 6 B.C.", ["bc"]],
+    ])
+  })
+
   it("still splits by clef when two clefs were read, with an unread page on the plain label", () => {
     const bc = { group: "baryton-euphonium", name: "euphonium", key: "", voice: 0, clef: "bass" }
     const tc = { ...bc, clef: "treble" }

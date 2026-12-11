@@ -169,6 +169,8 @@ describe("matchVoice", () => {
     expect(flexPartName("Part 3 in Eb")).toBe("Part 3 in Eb")
     expect(flexPartName("3 in eb")).toBe("Part 3 in Eb")
     expect(flexPartName("PART 7a in C")).toBe("Part 7a in C")
+    expect(flexPartName("Part 3, Eb")).toBe("Part 3 in Eb")
+    expect(flexPartName("Part 3, B.C.")).toBe("Part 3 B.C.")
     expect(flexPartName("Part 3")).toBe("Part 3")
     expect(flexPartName("1 in B♭")).toBe("Part 1 in Bb")
     expect(flexPartName("3")).toBeNull()
@@ -184,6 +186,8 @@ describe("matchVoice", () => {
     expect(matchVoice("Part 3", band)).toBe("Part 3")
     expect(matchVoice("Part 3 in Bb", band)).toBeNull()
     expect(matchVoice("Part 4", band)).toBeNull()
+    expect(matchVoice("Part 3 B.C.", [...band, "Part 3, B.C."])).toBe("Part 3, B.C.")
+    expect(matchVoice("Part 3 B.C.", ["Part 3 in C", "Part 3"])).toBeNull()
   })
 
   it("keeps low brass in C in the plain voice", () => {

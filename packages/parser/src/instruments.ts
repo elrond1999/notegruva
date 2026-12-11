@@ -118,7 +118,7 @@ const INSTRUMENTS: InstrumentDef[] = [
   // Rhythm-section electric bass. The "el. bass" forms are deliberately longer
   // than the bare "bass" tuba alias so they win under longest-first matching —
   // a brass-band "El. Bass/Guitar/Keyboards" part is the rhythm bass, not a tuba.
-  { canonical: "electric bass", aliases: ["electric bass", "el. bass", "el.bass", "el-bass"] },
+  { canonical: "electric bass", aliases: ["electric bass", "bass guitar", "el. bass", "el.bass", "el-bass"] },
   { canonical: "electric guitar", aliases: ["electric guitar", "el-gitar", "el.gitar"] },
 
   // Percussion
@@ -2116,11 +2116,11 @@ export function matchInstruments(
   return { entries, matchedIndices, distinctNames: named.size }
 }
 
-/** "Part 6 in Eb", "Part 7a in C", "PART 3", "Part 7 - 2": a flex part's
- *  number and key with no instrument name. OCR reads the number 1 as "l" or
- *  "I", and a flat as "h". A page marker may follow. */
+/** A flex part's number, optionally followed by a key ("Part 6 in Eb",
+ *  "Part 6, Eb") or clef ("Part 6, B.C."). OCR reads 1 as "l" or "I"
+ *  and a flat as "h". A page marker may follow. */
 const FLEX_PART_LABEL =
-  /^\s*part\s*([1-9lI])([a-c])?(?:\s*in\s*([A-G](?:b|♭|h)?))?(?![A-Za-zæøå♭])\s*(?:[-–]\s*(\d{1,2}))?\s*$/i
+  /^\s*part\s*([1-9lI])([a-c])?(?:(?:\s*in\s*|\s*,\s*)([A-G](?:b|♭|h)?)|(?:\s*,\s*|\s+)([bt])\.?\s*c\.?)?\s*(?:[-–]\s*(\d{1,2}))?\s*$/i
 
 /**
  * A flex part that prints only its number and key ("Part 6 in Eb") and no
@@ -2147,14 +2147,17 @@ function flexPartLabel(
   const number = m[1].replace(/[lI]/, "1") + (m[2] ?? "").toLowerCase()
   const key = m[3] ? (KEY_PATTERNS.find(({ aliases }) => aliases.includes(m[3].toLowerCase()))?.canonical ?? "") : ""
   if (m[3] && !key) return undefined
+  const clef = m[4] ? (m[4].toLowerCase() === "b" ? "bass" : "treble") : undefined
+  const edition = key ? ` in ${key}` : clef ? ` ${m[4].toUpperCase()}.C.` : ""
   const entry: InstrumentEntry = {
     name: `part ${number}`,
     key,
     voice: 1,
     raw: lines[lineIdx],
-    label: `Part ${number}${key ? ` in ${key}` : ""}`,
+    label: `Part ${number}${edition}`,
+    ...(clef ? { clef } : {}),
     ...(yPositions ? { score: 1.0 - 0.7 * yPositions[lineIdx] } : {}),
-    ...(m[4] ? { pageIndex: Number(m[4]) } : {}),
+    ...(m[5] ? { pageIndex: Number(m[5]) } : {}),
   }
   return { lineIdx, entry }
 }

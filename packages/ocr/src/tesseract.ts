@@ -27,11 +27,13 @@ export async function recognizeWithTesseract(
     throw new Error("Tesseract binary not found")
   }
 
-  return runTesseract(pngBuffer, ["-l", "eng+nor", "--psm", "11"], opts)
+  return runTesseract(pngBuffer, ["-l", "eng+nor", "--psm", String(opts.pageSegMode ?? 11)], opts)
 }
 
 /** Tuning knobs shared by the Tesseract entry points. */
 export interface TesseractOptions {
+  /** Use one block for an isolated strip, or sparse text for a full page. */
+  pageSegMode?: 6 | 11
   /**
    * Kill the tesseract child and reject after this many milliseconds. `--psm 11`
    * is pathologically slow on dense graphical pages (sheet music can take
@@ -55,7 +57,7 @@ export async function detectWithTesseract(
     throw new Error("Tesseract binary not found")
   }
 
-  const tsv = await runTesseract(pngBuffer, ["-l", "eng+nor", "--psm", "11", "tsv"], opts)
+  const tsv = await runTesseract(pngBuffer, ["-l", "eng+nor", "--psm", String(opts.pageSegMode ?? 11), "tsv"], opts)
   return parseTsvToLines(tsv)
 }
 
