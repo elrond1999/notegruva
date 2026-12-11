@@ -11,7 +11,8 @@ Tick each task when it is done and checked.
 - [ ] Web: a page put on a voice by hand takes that voice's part, and one taken off it loses it
 - [ ] Web: missing parts, the status and the "Ingen oversiktsside" warning (proof: `voice-validation-summary.test.ts`)
 - [ ] Web: the voice table and the page viewer grouped by part (proof: Ladle stories and screenshots with `preview-ui`)
-- [ ] Archive: the part in the label of two voices that would clash (proof: `voice-label` and `notefil-plan` tests; a set already in the archive plans no new files)
+- [ ] Archive: flex sheets go under "Part N in key" with the instrument in the file name (proof: `voice-label`, `voice-match`, `voice-plan` and `notefil-plan` tests; *Carol Of The Bells*, already in the archive, plans no new files)
+- [ ] Archive: two files under one part voice are both found again on the next sync (proof: `notefil-plan.test.ts`, then one live upload the owner approves)
 - [ ] Replay on every stored set, old code against new: only the 12 flex sets change, and the 10 mixed voices are split
 - [ ] The diagnose skill's list of weak spots is updated (rows D, AE and AH)
 

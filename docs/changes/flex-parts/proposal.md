@@ -31,8 +31,10 @@ the instrument and throws the number away. Many more of these sets are coming, a
   Super Part and soloists are extras and are never missing.
 - **A real instrument list still wins.** When the set has one, it decides what is missing,
   as today.
-- **The archive gets no new voices.** A sheet still goes under its instrument ("Horn in F").
-  The part is added to the file name only when two sheets would get the same name.
+- **The archive gets voices for the parts.** In a flex set a sheet goes under "Part 4 in F",
+  and its instrument is in the file name: "Part 4 in F (Horn)". The director confirms new
+  voices before they are made, as today. All flex sets share them. Sheets with no part
+  (percussion, timpani) go under their instrument.
 
 A set is a flex set when at least half of its voices carry a part, and it has either two
 different part numbers or one part number and a flex score or info sheet. Other sets work
@@ -45,6 +47,7 @@ as before.
 | Sets seen as flex | 12, and all 12 are flexible music |
 | Voices that hold two different parts | 10 today, 0 with the number kept |
 | Pages in those sets that print no number | 101 of 248. 80 are later pages of a part and can take its number. 21 stay without one |
+| Archive voices needed | 33 for all 12 sets together: 25 parts with a key, 4 Super Part, 4 soloist |
 | Parts reported missing | 3 sets: *Carol Of The Bells* (5), *12 Easy Christmas Songs* (2), and a set titled *Org.* that holds one part of five |
 
 This was a trial script, not finished code. It left out two sets that hold flexible music but
@@ -60,7 +63,12 @@ also has pages of another piece in it.
 
 ## Decisions
 
-None yet.
+- 2026-12-11: in Styreportalen a flex sheet goes under its part and key, not its instrument
+  (owner). The part is what a band hands out, and who plays it changes. The key stays in the
+  name because a horn player can only use the sheet in F. It is also what a flex part that
+  names no instrument already gets, so all flex sets end up the same.
+- 2026-12-11: two sheets of the same part and key ("Part 7 in Bb" for tuba and for bass
+  clarinet) share the voice and stay two files, since the sheets can differ in clef and octave.
 
 ## Open questions
 

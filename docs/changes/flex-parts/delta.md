@@ -11,7 +11,17 @@ Flexible music is printed for bands of any size. It has numbered parts, and each
 - **A voice is an instrument and its part.** "F Horn, Part 3" and "F Horn, Part 4" are two voices. The beginners' sheet ("Super Part") and "Soloist 1" and "Soloist 2" are parts of their own too.
 - **On the set's page** the voice table is grouped by part ("Part 1", "Part 2", ...) instead of by instrument family, with Super Part and the soloists last and voices with no part after them.
 - **What is missing** is a part, not an instrument: a part number with no sheet at all shows as "Part 5: Mangler", and the set is *Mangler stemmer*. One sheet is enough. How many parts there are comes from the score, the info sheet of the series, or the highest number found. Super Part and soloists are never missing. When the set has an instrument list, the list decides instead, as for any set.
-- **In the archive** a sheet goes under the voice of its instrument. The part is in the file name only when two sheets would otherwise get the same name.
+- **In the archive** a sheet goes under its part and key, "Part 4 in F", with the instrument in the file name: "Part 4 in F (Horn)". These voices are shared by all flex sets. A sheet with no part (percussion) goes under its instrument.
+
+### Changed: *5. Synchronize to the archive*
+
+Was:
+
+> A flex part that names no instrument is always "Part 3 in Eb".
+
+Becomes:
+
+> A sheet of a flex set goes under its part and key, "Part 3 in Eb", whether or not it names an instrument (decided 2026-12-11): the band hands out parts, and who plays them changes. The instrument is in the file name.
 
 ## docs/spec/ocr-and-images.md
 
@@ -53,6 +63,12 @@ Becomes:
 
 ## docs/specs/third-party-ingest-styreportalen.md
 
-### Added: after *Voices that differ only by clef*
+### Changed: *A flex part is "Part N in key"*
 
-**Voices that differ only by part** (a flex set's "F Horn, Part 3" and "F Horn, Part 4") are treated the same way: `voiceLabeler` adds the part to exactly those ("horn F 1 (Part 3)"), and every other voice keeps the plain label, so part keys of earlier syncs do not change. Both files go under the same voice of the band, so the part never makes a new voice in the band's list. The new file's id is found as for the files under "Annet".
+Was:
+
+> A flex part with no instrument name (`docs/spec.md`, *Flex parts with no instrument name*) is offered as "Part 6 in Eb" (`flexPartName`), also when a person typed it as "6 in Eb" with "Ny stemme".
+
+Becomes:
+
+> Every voice of a flex set that has a `part` (`docs/spec/processing-pipeline.md`, *Flex sets*) is offered as its part and key: "Part 6 in Eb", "Super Part in F", "Soloist 1 in C" (`flexPartName`), also when a person typed it as "6 in Eb" with "Ny stemme". A part with no known key is "Part 6". It is never also tagged with the instrument's voice. The file name is the voice with the instrument after it, "Part 4 in F (Horn)", and for a part that names no instrument just the voice. Two sheets of one part and key ("Part 7 in Bb" for tuba and for bass clarinet) are two files under one voice, and the new file's id is found as for the files under "Annet". The part key is the file name, so a part that names no instrument keeps the key earlier syncs recorded.
