@@ -830,6 +830,18 @@ After the production re-run, `npx tsx $X check $R/new.json <noteSetId> [...]` co
 with the rehearsal, page by page and field by field. Run it before the reset too: it then shows what
 the re-run is expected to change (0 for a set the rehearsal left alone).
 
+### Rehearse the music pass (added 2026-12-11)
+
+`rehearse-reanalyze.mts export` also copies `omr_jobs`, `music_matches` and `manual_actions`. Bar facts live in
+storage, not the database: copy them to a local blob dir first (read only, `readBarFacts` then `storeBarFacts` into
+`getStorage("local")`, with `LOCAL_BLOB_DIR=<dir>`; the local provider writes under `BLOB_PATH_PREFIX`, `development`
+when unset, so run the pass with the same prefix the copy used). Then call `finishMusicPass` for each grouped batch
+against the local copy, with `@/lib/auth` (flag `music`), `@/lib/omr-machine`, `@/lib/reprocess` and `@/lib/ingest-kick`
+mocked. Run it as a plain vitest file in the `unit` project: the `db` project's global setup migrates the database and
+fails on a loaded copy. To see what the pass would have done before a person sorted by hand, load an older backup of
+the org (the sort-plan backups) with the music tables of today. A replay of the levels says what the rules do; the
+rehearsal also finds what the data does (a page credited to another arranger of the same carol, in December 2026).
+
 ### Rehearse moves and merges (added 2026-12-11)
 
 `pnpm ops apply-sort-plan` applies a list of page moves and set merges. Before `--execute` on production, run it on
@@ -865,6 +877,15 @@ printed text (2026-12-11: 2,962 pairs, 151 under 70% of the rhythm, 11 pages rea
 - A page behind the wrong part whose true twin is visible: nothing is missing. Compare the hidden page with every shown
   page of its set (`copies --pairs`) before calling it lost.
 - High rhythm with low pitch (under 0.5) finds trombone 1 behind trombone 2, which the rhythm alone passes.
+
+To try other levels or other candidate sets for the music pass without reading bar facts again, score every pair of
+shown pages once: `music-matrix.mts <outDir> --org <orgId>` (from `apps/web`, about 20 minutes for 2,618 pages, 27 MB).
+It writes `pages.json` and an n x n float32 `matrix.f32` of `barScore`, scores only. The replay that set the levels of
+`docs/changes/music-sorts-more/` (2026-12-11) treats every sorted page as unsorted, with the pass's own rules, and once
+more with the page's own set taken away (its song has no set, so every placement is wrong). Two lessons from it:
+reference pages must be named pages (with every page of a set as a reference, two *Musikk fra Snøfall* strays in
+*Highlights from FROZEN* pulled seven more Snøfall pages there at 28 to 47), and only 869 of 2,487 sorted pages had a
+stored staff width, so a replay that needs it covers a third of the library.
 
 A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
 credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not

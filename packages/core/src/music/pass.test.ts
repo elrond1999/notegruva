@@ -5,11 +5,16 @@ import {
   MUSIC_CLOSE,
   MUSIC_PLACE,
   MUSIC_SUGGEST,
+  MUSIC_SUGGEST_OTHER,
   judgeMusic,
   namedPages,
+  otherSetReads,
   pagesToRead,
+  pagesToScore,
+  pairKey,
   planMusicPass,
   scoreMusicPlan,
+  sharedMusic,
   suggestedSets,
   type MusicPage,
 } from "./pass.js"
@@ -75,37 +80,130 @@ describe("planMusicPass", () => {
   })
 })
 
+describe("planMusicPass with other sets and pages in a set", () => {
+  it("takes another set without staff width, the same printed page first, for a page with no width too", () => {
+    const other = { id: "O", kind: "other" as const, namedPages: [p("o1", 0.5, 1), p("o2", 0.9, 2), p("o3", null, 2)] }
+    const plan = planMusicPass([p("u", null, 2)], [other])
+    expect(plan).toEqual([{ pageId: "u", candidates: [{ setId: "O", kind: "other", referenceIds: ["o2", "o3", "o1"], samePage: 2 }] }])
+    expect(pagesToRead(plan)).toEqual(["u"])
+    expect(pagesToScore(plan).sort()).toEqual(["o1", "o2", "o3", "u"])
+  })
+
+  it("keeps the page's own set as a candidate whatever its staff width, and needs another set beside it", () => {
+    const own = { id: "OWN", namedPages: [p("n1", 0.6)] }
+    const near = { id: "A", namedPages: [p("a1", 0.8)] }
+    const page = { ...p("u", 0.8), inSetId: "OWN" }
+    expect(planMusicPass([page], [own, near])).toEqual([
+      {
+        pageId: "u",
+        inSetId: "OWN",
+        candidates: [
+          { setId: "OWN", referenceIds: ["n1"] },
+          { setId: "A", referenceIds: ["a1"] },
+        ],
+      },
+    ])
+    expect(planMusicPass([page], [own])).toEqual([])
+  })
+
+  it("leaves out a set whose arranger the page contradicts: another arrangement of the same tune", () => {
+    const sets = [
+      { id: "A", arrangers: ["Kari Holm"], namedPages: [p("a1", 0.8)] },
+      { id: "B", arrangers: ["Berg"], namedPages: [p("b1", 0.8)] },
+      { id: "C", namedPages: [p("c1", 0.8)] },
+    ]
+    const plan = planMusicPass([{ ...p("u", 0.8), arrangers: ["J. Berg"] }], sets)
+    expect(plan[0].candidates.map((c) => c.setId)).toEqual(["B", "C"])
+  })
+
+  it("reads up to three named pages of another set no pass has read enough of, first pages first", () => {
+    const sets = [
+      { id: "O", kind: "other" as const, namedPages: [p("o3", null, 3), p("o1", null, 1), p("ox", null), p("o2", null, 2)] },
+      { id: "R", kind: "other" as const, namedPages: [p("r1", null), p("r2", null), p("r3", null), p("r4", null)] },
+      { id: "B", namedPages: [p("b1", 0.8)] },
+    ]
+    expect(otherSetReads(sets, new Set(["o2", "r1", "r2", "r3"]))).toEqual(["o1", "o3"])
+  })
+})
+
 describe("judgeMusic", () => {
   it("says nothing under the level for a suggestion", () => {
     expect(judgeMusic([])).toBeNull()
     expect(judgeMusic([{ setId: "A", score: MUSIC_SUGGEST - 0.1 }])).toBeNull()
   })
 
-  it("is a suggestion from 8", () => {
-    expect(judgeMusic([{ setId: "A", score: MUSIC_SUGGEST }])).toEqual({ setId: "A", score: 8, nextSetId: null, nextScore: null, clear: false })
+  it("is a suggestion from 15", () => {
+    expect(judgeMusic([{ setId: "A", score: MUSIC_SUGGEST }])).toEqual({ setId: "A", score: 15, nextSetId: null, nextScore: null, clear: false })
   })
 
-  it("is clear at 30 with no other set", () => {
+  it("needs 20 for a suggestion of another set", () => {
+    const kinds = new Map([["A", "other" as const]])
+    expect(judgeMusic([{ setId: "A", score: MUSIC_SUGGEST_OTHER - 0.1 }], { kinds })).toBeNull()
+    expect(judgeMusic([{ setId: "A", score: MUSIC_SUGGEST_OTHER }], { kinds })?.setId).toBe("A")
+  })
+
+  it("is clear at 25 with no other set", () => {
     expect(judgeMusic([{ setId: "A", score: MUSIC_PLACE.score }])?.clear).toBe(true)
     expect(judgeMusic([{ setId: "A", score: MUSIC_PLACE.score - 0.1 }])?.clear).toBe(false)
   })
 
-  it("is clear only 10 ahead of the next set", () => {
+  it("is clear only 15 ahead of the next set", () => {
     const ahead = judgeMusic([
-      { setId: "B", score: 25 },
+      { setId: "B", score: 20 },
       { setId: "A", score: 35 },
     ])
-    expect(ahead).toEqual({ setId: "A", score: 35, nextSetId: "B", nextScore: 25, clear: true })
+    expect(ahead).toEqual({ setId: "A", score: 35, nextSetId: "B", nextScore: 20, clear: true })
     const close = judgeMusic([
       { setId: "A", score: 60 },
-      { setId: "B", score: 50.5 },
+      { setId: "B", score: 45.5 },
     ])
     expect(close?.clear).toBe(false)
   })
 
-  it("keeps the next set even when it scores under 8", () => {
+  it("is never clear between two batch sets that share music", () => {
+    const scores = [
+      { setId: "A", score: 40 },
+      { setId: "B", score: 5 },
+    ]
+    expect(judgeMusic(scores, { shared: new Set([pairKey("B", "A")]) })).toMatchObject({ setId: "A", clear: false })
+    expect(judgeMusic(scores, { shared: new Set([pairKey("A", "C")]) })?.clear).toBe(true)
+  })
+
+  it("moves a page in a set by scan order only when another set is clearly ahead of its own", () => {
+    const moved = judgeMusic(
+      [
+        { setId: "OWN", score: 9 },
+        { setId: "A", score: 30 },
+      ],
+      { inSetId: "OWN" },
+    )
+    expect(moved).toEqual({ setId: "A", score: 30, nextSetId: "OWN", nextScore: 9, clear: true })
+    const ownClose = judgeMusic(
+      [
+        { setId: "OWN", score: 20 },
+        { setId: "A", score: 30 },
+      ],
+      { inSetId: "OWN" },
+    )
+    expect(ownClose).toBeNull()
+  })
+
+  it("gives a page in a set by scan order no suggestion, and never moves it to its own set", () => {
+    expect(judgeMusic([{ setId: "A", score: 22 }], { inSetId: "OWN" })).toBeNull()
+    expect(judgeMusic([{ setId: "OWN", score: 80 }], { inSetId: "OWN" })).toBeNull()
+  })
+
+  it("does not move a page out of a set that shares music with the better one", () => {
+    const scores = [
+      { setId: "OWN", score: 5 },
+      { setId: "A", score: 40 },
+    ]
+    expect(judgeMusic(scores, { inSetId: "OWN", shared: new Set([pairKey("OWN", "A")]) })).toBeNull()
+  })
+
+  it("keeps the next set even when it scores under the level for a suggestion", () => {
     const verdict = judgeMusic([
-      { setId: "A", score: 12 },
+      { setId: "A", score: 16 },
       { setId: "B", score: 3 },
       { setId: "C", score: 1 },
     ])
@@ -114,8 +212,8 @@ describe("judgeMusic", () => {
 
   it("breaks a tie the same way every time", () => {
     const one = judgeMusic([
-      { setId: "B", score: 12 },
-      { setId: "A", score: 12 },
+      { setId: "B", score: 16 },
+      { setId: "A", score: 16 },
     ])
     expect(one?.setId).toBe("A")
   })
@@ -208,5 +306,23 @@ describe("scoreMusicPlan", () => {
 
   it("gives no score to a page that was not read", () => {
     expect(scoreMusicPlan({ ...entry, pageId: "unread" }, features, pile)).toEqual([])
+  })
+
+  it("scores another set against its read pages that fit the page best, at most six", () => {
+    const short = musicFeatures({ version: 1, bars: Array.from({ length: 6 }, (_, i) => bar(i, 3)) })
+    const more = new Map([...features, ["o-short", short], ["o1", tune(0)]])
+    const other = { pageId: "u", candidates: [{ setId: "O", kind: "other" as const, referenceIds: ["o-short", "o-unread", "o1"], samePage: 1 }] }
+    const [score] = scoreMusicPlan(other, more, pile)
+    expect(score.setId).toBe("O")
+    expect(score.score).toBeGreaterThan(0)
+  })
+
+  it("finds batch sets that share music by their read reference pages", () => {
+    const plan = [
+      { pageId: "u", candidates: [{ setId: "A", referenceIds: ["a1"] }, { setId: "A2", referenceIds: ["a2"] }, { setId: "B", referenceIds: ["b1"] }] },
+    ]
+    const pairs = sharedMusic(plan, features, pile)
+    expect(pairs.has(pairKey("A", "A2"))).toBe(true)
+    expect(pairs.has(pairKey("A", "B"))).toBe(false)
   })
 })

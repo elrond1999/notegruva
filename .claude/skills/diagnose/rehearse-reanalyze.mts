@@ -67,6 +67,10 @@ const TABLES: Array<[table: string, where: (org: string) => string]> = [
   ["ingest_batch_documents", (org) => `t.batch_id in (select id from ingest_batches where org_id = ${org})`],
   ["files", (org) => `t.note_set_id in (select id from note_sets where org_id = ${org})`],
   ["stage_runs", (org) => `t.note_set_id in (select id from note_sets where org_id = ${org})`],
+  // The music pass's own rows, for rehearsing it (bar facts stay in storage).
+  ["omr_jobs", (org) => `t.file_id in (select f.id from files f join note_sets n on n.id = f.note_set_id where n.org_id = ${org})`],
+  ["music_matches", (org) => `t.org_id = ${org}`],
+  ["manual_actions", (org) => `t.org_id = ${org}`],
 ]
 
 /** One jsonb column per row, read from production. Each CSV line is one quoted value (jsonb text has no raw newline). */
