@@ -29,6 +29,8 @@ export interface VlmReply {
   text: string | null
   /** The model id that answered, as the provider names it. */
   model?: string
+  /** Effective service tier, as reported by the API. */
+  serviceTier?: string
   /** Absent when the provider reports no usage; the call still counts. */
   usage?: VlmUsage
 }

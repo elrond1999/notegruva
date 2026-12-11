@@ -27,7 +27,7 @@ function useFake(transcribe: (req: VlmRequest) => Promise<string | null>): VlmRe
     available: () => true,
     transcribe: async (req) => {
       seen.push(req)
-      return { text: await transcribe(req), model: "fake-1", usage: { inputTokens: 1500, outputTokens: 20 } }
+      return { text: await transcribe(req), model: "fake-1", serviceTier: "flex", usage: { inputTokens: 1500, outputTokens: 20 } }
     },
   }
   registerVlmProvider("fake-test", () => fake)
@@ -141,7 +141,7 @@ describe("every VLM call is recorded as an llm.call timing event", () => {
     return events
   }
 
-  it("records task, provider, model, usage and the caller's context", async () => {
+  it("records task, provider, model, tier, usage and the caller's context", async () => {
     const events = captureEvents()
     useFake(async () => '["A"]')
     await detectRehearsalMarksWithVision(Buffer.from("img"), undefined, {
@@ -160,8 +160,21 @@ describe("every VLM call is recorded as an llm.call timing event", () => {
         task: "rehearsal-marks",
         provider: "fake",
         model: "fake-1",
+        serviceTier: "flex",
         usage: { inputTokens: 1500, outputTokens: 20 },
       },
+    })
+  })
+
+  it("records an unusable rehearsal reply as a failed call with usage and unknown letters", async () => {
+    const events = captureEvents()
+    useFake(async () => null)
+
+    expect(await detectRehearsalMarksWithVision(Buffer.from("img"))).toBeNull()
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      success: false,
+      detail: { serviceTier: "flex", usage: { inputTokens: 1500, outputTokens: 20 } },
     })
   })
 

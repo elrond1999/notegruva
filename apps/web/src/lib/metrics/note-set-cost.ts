@@ -67,6 +67,7 @@ interface LlmRow {
   task: string
   provider: string
   model: string | null
+  service_tier: string | null
   calls: number
   failed: number
   input: number
@@ -226,7 +227,7 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
   const llmRows = rowsOf<LlmRow>(
     await db.execute(sql`
       select ${setExpr} as set_id, st.detail->>'task' as task, st.detail->>'provider' as provider,
-             st.detail->>'model' as model,
+             st.detail->>'model' as model, st.detail->>'serviceTier' as service_tier,
              count(*) as calls, count(*) filter (where not st.success) as failed,
              coalesce(sum((st.detail->'usage'->>'inputTokens')::bigint), 0) as input,
              coalesce(sum((st.detail->'usage'->>'outputTokens')::bigint), 0) as output,
@@ -234,7 +235,7 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
              coalesce(sum((st.detail->'usage'->>'cacheWriteTokens')::bigint), 0) as cache_write
       from stage_timings st left join files f on f.id = st.file_id
       where st.stage = 'llm.call' and ${scope}
-      group by 1, 2, 3, 4
+      group by 1, 2, 3, 4, 5
     `),
   )
 
@@ -328,7 +329,7 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
         output: num(r.output),
         cacheRead: num(r.cache_read),
         cacheWrite: num(r.cache_write),
-      })
+      }, r.service_tier ?? undefined)
       if (usd === null) llmUnpriced += num(r.calls)
       else llmUsd += usd
     }
@@ -375,7 +376,7 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
       output: num(r.output),
       cacheRead: num(r.cache_read),
       cacheWrite: num(r.cache_write),
-    })
+    }, r.service_tier ?? undefined)
     return a + (usd ?? 0)
   }, 0)
   const orphanSync = syncCost([...syncRows, ...voicesRows].filter((r) => !known.has(r.set_id)))
@@ -389,10 +390,10 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
   }
   const orphansUsd = orphans.computeUsd + orphans.llmUsd + orphans.syncUsd
 
-  // Per task and model, over the whole scope: the lever list for tuning.
+  // Per task, model and tier, over the whole scope: the lever list for tuning.
   const byTask = new Map<string, { calls: number; failed: number; tokens: Tokens; usd: number | null }>()
   for (const r of llmRows) {
-    const key = `${r.task} · ${r.provider} · ${r.model ?? "?"}`
+    const key = [r.task, r.provider, r.model ?? "?", r.service_tier].filter(Boolean).join(" · ")
     const cur = byTask.get(key) ?? { calls: 0, failed: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 0 }
     cur.calls += num(r.calls)
     cur.failed += num(r.failed)
@@ -400,7 +401,7 @@ export async function readNoteSetCosts(window: CostWindow, setIds: string[] | nu
     cur.tokens.output += num(r.output)
     cur.tokens.cacheRead += num(r.cache_read)
     cur.tokens.cacheWrite += num(r.cache_write)
-    const usd = tokensUsd(r.model ?? undefined, cur.tokens)
+    const usd = tokensUsd(r.model ?? undefined, cur.tokens, r.service_tier ?? undefined)
     cur.usd = usd
     byTask.set(key, cur)
   }
