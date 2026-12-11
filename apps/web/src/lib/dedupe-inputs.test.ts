@@ -41,6 +41,16 @@ describe("buildDedupeInputs", () => {
     expect(inputs[0].instruments?.map((i) => i.name)).toEqual(["oboe"])
   })
 
+  it("passes every line of the page, which the stage reads numbered titles and part lines from", () => {
+    const inputs = buildDedupeInputs([page("a"), page("b")], (id) =>
+      id === "a"
+        ? { ocrText: "Part 1 in C", imageHash: "00ff00ff00ff00ff", rawLines: [{ text: "Part 1 in C" }, { text: "11. O Holy Night", centerY: 40, height: 12 }] }
+        : TEXT,
+    )
+    expect(inputs.find((i) => i.fileId === "a")?.rawLines).toEqual(["Part 1 in C", "11. O Holy Night"])
+    expect(inputs.find((i) => i.fileId === "b")?.rawLines).toBeUndefined()
+  })
+
   it("leaves out a copy whose link the reset kept, and a page with no extract result", () => {
     expect(buildDedupeInputs([page("a"), page("b", { duplicateOfId: "a" })], () => TEXT).map((i) => i.fileId)).toEqual(["a"])
     expect(buildDedupeInputs([page("a")], () => undefined)).toEqual([])

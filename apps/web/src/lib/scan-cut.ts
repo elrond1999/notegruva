@@ -136,16 +136,18 @@ export async function maybeWarnScanCut(fileId: string, deps: ScanCutMailDeps = d
 }
 
 /**
- * Check a page as it came in and remember what it found. Never throws: this is
+ * Check a page as it came in, on a frame whose longer side is `longSideMm`, and
+ * remember what it found. Never throws: this is
  * advice, and a page must not fail over it.
  */
 export async function checkScanCut(
   fileId: string,
   image: Buffer,
+  longSideMm: number,
   deps: ScanCutMailDeps = defaultDeps,
 ): Promise<ScanCut | null> {
   try {
-    const cut = await detectScanCut(image)
+    const cut = await detectScanCut(image, longSideMm)
     if (!cut) return null
     await db.update(files).set({ scanCut: cut }).where(eq(files.id, fileId))
     await maybeWarnScanCut(fileId, deps)

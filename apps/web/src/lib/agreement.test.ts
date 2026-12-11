@@ -12,6 +12,11 @@ describe("agreement", () => {
     expect(SUB_PROCESSORS.map((s) => s.name).join(" ")).not.toMatch(/anthropic|google|gemini|openai/i)
   })
 
+  it("promises deletion 3 months after the end, as the marketing page does", () => {
+    expect(agreementText()).toContain("innen 3 måneder")
+    expect(agreementText()).not.toContain("innen 30 dager")
+  })
+
   it("hashes the text with SHA-256", () => {
     expect(agreementHash()).toMatch(/^[0-9a-f]{64}$/)
     expect(agreementHash()).toBe(agreementHash())

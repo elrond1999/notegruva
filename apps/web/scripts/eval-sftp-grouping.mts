@@ -10,7 +10,7 @@
 //
 // Run: cd apps/web && npx tsx --env-file=.env.local scripts/eval-sftp-grouping.mts [sets=40] [pagesPerFile=4] [batchSize=5]
 
-import { groupPages, type DocumentEvidence } from "@notegruva/core/pipeline"
+import { groupPages, runningTitles, type DocumentEvidence } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import { executeParseStage } from "@notegruva/core/pipeline/stages/parse-stage"
 
@@ -63,6 +63,12 @@ for (const set of sets) {
     }),
   })
   const byFile = new Map(parsed.results.map((p) => [p.fileId, p.parseResult]))
+  const running = new Map(
+    runs.map((run) => {
+      const r = run.result as { rawLines?: OcrLine[]; pageHeight?: number } | null
+      return [run.fileId, runningTitles(r?.rawLines ?? [], r?.pageHeight ?? 0)]
+    }),
+  )
   const documents: DocumentEvidence[] = []
   for (let i = 0; i < rows.length; i += PAGES_PER_FILE) {
     documents.push({
@@ -74,6 +80,7 @@ for (const set of sets) {
           title: p?.title ?? "",
           pageType: p?.pageType ?? null,
           arrangers: p?.credits.arrangers ?? [],
+          runningTitles: running.get(row.id) ?? [],
         }
       }),
     })

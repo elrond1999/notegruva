@@ -42,7 +42,7 @@ export async function disconnectTestDb(): Promise<void> {
 export async function resetDb(): Promise<void> {
   const db = connectTestDb()
   await db.execute(
-    sql`TRUNCATE TABLE "stage_runs", "files", "note_sets", "ingest_batches", "ingest_batch_documents", "sftp_accounts", "org_usage", "external_sessions", "external_bulk_syncs", "voice_name_corrections", "manual_actions", "staging_suggestion_dismissals", "storage_usage", "stage_timings" RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE TABLE "stage_runs", "files", "note_sets", "ingest_batches", "ingest_batch_documents", "sftp_accounts", "org_usage", "external_sessions", "external_bulk_syncs", "voice_name_corrections", "manual_actions", "staging_suggestion_dismissals", "omr_jobs", "music_matches", "storage_usage", "stage_timings" RESTART IDENTITY CASCADE`,
   )
 }
 

@@ -10,8 +10,8 @@
 #   CLOUDFLARE_ACCOUNT_ID — the account that owns notegruva-marketing
 #
 # Path-filtered to marketing changes so unrelated PRs don't burn a deploy. Note:
-# pull_request from a fork has no access to repo secrets, so preview deploys only
-# run for branches pushed to this repo (the normal flow here); fork PRs skip it.
+# The build runs for every matching PR. Only publish from a branch in this repo
+# when both Cloudflare secrets are available.
 name: Marketing Preview
 
 on:
@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   deploy-preview:
-    name: Deploy preview
+    name: Build marketing preview
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,11 +50,25 @@ jobs:
 
       - run: pnpm --filter @notegruva/marketing build
 
+      - name: Check Cloudflare preview configuration
+        id: preview
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Marketing build passed. Publishing requires Cloudflare credentials.'
+          fi
+
       # wrangler-action runs the same `pages deploy` (reading project name + dist
       # from apps/marketing/wrangler.toml) but exposes the resulting URLs as
       # outputs. `--branch pr-N` lands it as a preview with a stable alias.
       - name: Deploy preview to Cloudflare Pages
         id: deploy
+        if: steps.preview.outputs.enabled == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -65,6 +79,7 @@ jobs:
       # Sticky comment: find our marker and edit it in place so re-pushes update
       # one comment instead of spamming the thread.
       - name: Comment preview URL on PR
+        if: steps.deploy.outcome == 'success'
         uses: actions/github-script@v7
         env:
           # Prefer the stable per-branch alias; fall back to the per-deploy URL.

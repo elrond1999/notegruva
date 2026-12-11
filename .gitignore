@@ -27,3 +27,7 @@ storybook-static/
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Python byte code (the study scripts, apps/omr)
+__pycache__/
+*.pyc

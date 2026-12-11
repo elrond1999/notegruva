@@ -6,6 +6,7 @@
 > module, is the destination built and supported today.
 > Site: https://notegruva.no · App: https://app.notegruva.no ·
 > Contact: hei@notegruva.no · Visible site language: Norwegian (bokmål).
+> Open source (AGPL-3.0): https://github.com/hakonkrogh/notegruva
 
 ## What it does
 
@@ -48,15 +49,28 @@ is the tool that fills it.
 Ensembles that keep a sheet-music archive: marching bands and wind/concert bands
 (korps, janitsjar), brass bands, symphony and chamber orchestras, choirs, music
 and culture schools (musikk- og kulturskoler), and church music programs
-(kirkemusikk). The day-to-day user is the music librarian — the conductor, the
-band manager, or whoever maintains the archive.
+(kirkemusikk). The day-to-day user is whoever looks after the sheet music:
+someone on the board, in a committee, or another member.
 
 ## Access
 
 Free demo: sign in at https://app.notegruva.no/login and start a demo with room
 for three note sets (browser upload). For full access, including upload by email
 and from a network scanner (SFTP), email hei@notegruva.no. Members of an
-ensemble that already uses Notegruva ask their director for an invite.
+ensemble that already uses Notegruva ask their admin for an invite.
+
+## Price and hosting
+
+On the hosted service at app.notegruva.no, an ensemble pays for what the
+machines and the database use, plus a 10 % markup. A low minimum price applies
+only in months when the ensemble uploads sheet music or sends it to its archive;
+in other months it pays for storage only, with the same markup. The admin can
+see the cost in the app, in a cost tab. Run by one person: best effort, no
+uptime guarantee. 3 months notice before the margin or the minimum price
+changes. When an ensemble stops, its data is deleted after 3 months; until then
+it pays for storage only, with the same markup. Self-hosting is free: the whole
+product is open source (AGPL-3.0), and a self-hosted ensemble pays only its own
+machine and storage bills.
 
 ## Norsk sammendrag
 

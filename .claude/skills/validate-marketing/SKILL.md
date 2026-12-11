@@ -55,6 +55,10 @@ Flags: `--dist <dir>` (default `../marketing/dist`), `--page <path>`, `--out <di
 `--full`, `--width`/`--height`, `--port`. Exit 1 on a page error or a missing
 section; it also warns when the stylesheet didn't apply.
 
+`--section` crops the first `<section>` whose text contains the string. A section
+heading that is also a FAQ question (e.g. "Åpen kildekode") matches the FAQ first,
+so pass a phrase only that section has (its button text, say).
+
 **Gotcha it exists to avoid:** opening `dist/index.html` over `file://`, or through
 a server that serves everything as `octet-stream`, renders the page **unstyled** —
 Astro extracts `<style is:global>` to `/_astro/*.css`, and a browser silently drops

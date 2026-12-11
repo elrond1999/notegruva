@@ -11,10 +11,11 @@ export type {
 export { parse, toPageFiling } from "./parse.js"
 export type { PageFiling, InstrumentSource } from "./parse.js"
 
-export { isMovementTitle } from "./movement.js"
+export { isMovementTitle, movementNumber } from "./movement.js"
+export type { MovementNumber } from "./movement.js"
 export { extractCredits, splitNames } from "./credits.js"
 export type { LineGeometry, CutLabel } from "./instruments.js"
-export { matchInstruments, namedPartOf, readCutLabel, groupOverviewInstruments, getCanonicalInstrumentNames, getInstrumentAliases, hasVariableClef, isOptionalPart, SOLO_VOICE } from "./instruments.js"
+export { matchInstruments, namedPartOf, readCutLabel, groupOverviewInstruments, getCanonicalInstrumentNames, getInstrumentAliases, hasVariableClef, isOptionalPart, JUNIOR_VOICE, SOLO_VOICE, voiceWord } from "./instruments.js"
 export { classifyPage, hasScoreKeyword, SCORE_KEYWORDS } from "./classify.js"
 export { readScoreLayout, staffLabelEnd, NO_SCORE_LAYOUT } from "./score.js"
 export type { ScoreLayout } from "./score.js"

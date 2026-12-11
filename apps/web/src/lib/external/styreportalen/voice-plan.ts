@@ -5,7 +5,7 @@
  *
  * Pure: the caller reads the band's list (`VoicesPage.list()`) and passes it in.
  */
-import { getInstrumentGroup, isSharedPart, SOLO_VOICE } from "@notegruva/parser"
+import { getInstrumentGroup, isSharedPart, voiceWord } from "@notegruva/parser"
 import type { AssignedInstrument } from "@/app/_components/types"
 import { voiceGroupOf } from "@/lib/custom-voice"
 import type { IngestFile } from "../types"
@@ -209,9 +209,11 @@ function nameFromParts(
   }
 }
 
-/** "Clarinet" + 3 → "Clarinet 3"; the solo voice → "Solo clarinet". */
+/** "Clarinet" + 3 → "Clarinet 3"; the solo voice → "Solo clarinet", a junior part
+ *  → "Junior clarinet". */
 function withVoice(stem: string, voice: number): string {
-  if (voice === SOLO_VOICE) return `Solo ${stem.charAt(0).toLowerCase()}${stem.slice(1)}`
+  const word = voiceWord(voice)
+  if (word) return `${capitalize(word)} ${stem.charAt(0).toLowerCase()}${stem.slice(1)}`
   return `${stem} ${voice}`
 }
 

@@ -13,10 +13,11 @@ We refactored the service layers so VLM/OCR providers are swappable (`OcrProvide
 sometimes struggles on note sets in an unfamiliar "flavor" (publisher layouts/fonts
 we haven't tested), so fewer page variants get recognized. Since we now run in
 Docker on Fly.io (not serverless), a "runtime" can be more than an npm package —
-binaries, sidecars, or even a GPU machine are on the table. Constraint: stay within
-our existing **permissive-license** scope (see `spec.md` → Dependency policy: MIT/
-Apache/BSD/ISC/MPL/LGPL allowed; GPL/AGPL/SSPL/non-commercial forbidden because
-Pagium ships commercially).
+binaries, sidecars, or even a GPU machine are on the table. Constraint at the time:
+stay within the **permissive-license** scope the dependency policy had then (MIT/
+Apache/BSD/ISC/MPL/LGPL allowed; GPL/AGPL/SSPL/non-commercial forbidden, because the
+product was planned as closed source). The policy allows GPL-3.0 and AGPL-3.0 since
+2026-12-10 (`docs/spec/architecture.md`).
 
 ## Current state (baseline)
 
@@ -73,6 +74,9 @@ Four dimensions were surveyed against the licensing + CPU-feasibility constraint
   on GPU and does full transcription, not our metadata tasks.
 - No OMR tool does **rehearsal-letter spotting or header OCR** at all (two of our needs).
 - Keep template matching + projection-profile staff counting; send the rest to the VLM.
+- **Update 2026-12-09:** the repo itself is AGPL-3.0 since 2026-12-05, so the licence
+  point above no longer holds (the dependency policy allows AGPL since 2026-12-10). homr
+  was tried on one set and parked: `docs/ideas/musicxml-omr.md`.
 
 ### Newer Paddle versions
 - We are on the current classic generation; there is **no "PP-OCRv6"**. Version-bumping

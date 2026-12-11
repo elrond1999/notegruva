@@ -75,6 +75,67 @@ describe("suggestSetsForStagedPages", () => {
   })
 })
 
+describe("suggestSetsForStagedPages: running titles", () => {
+  // A part prints the song's name small beside the page number ("Mambo - 2").
+  const sets = [
+    set("frozen", "Highlights from Frozen"),
+    set("loch", "Loch Lomond", ["cat:BDM00030"], ["Frank Ticheli"]),
+    set("mambo", "Mambo", ["cat:EMR40049"]),
+  ]
+  const running = (id: string, runningTitles: string[], title = "", arrangers: string[] = []): StagedPageEvidence => ({
+    ...page(id, title, [], arrangers),
+    runningTitles,
+  })
+
+  it("suggests the set a running title names, and says what was read", () => {
+    expect(suggestSetsForStagedPages([running("a", ["Mambo"])], sets)).toEqual([
+      { pageId: "a", setIds: ["mambo"], reason: { kind: "title", title: "Mambo" } },
+    ])
+  })
+
+  it("reads past running titles that name no set", () => {
+    const [suggestion] = suggestSetsForStagedPages([running("a", ["Hal Leonard Corporation", "HIGHLIGHTS FROM FROZEN"])], sets)
+    expect(suggestion).toEqual({ pageId: "a", setIds: ["frozen"], reason: { kind: "title", title: "HIGHLIGHTS FROM FROZEN" } })
+  })
+
+  it("says nothing when the running titles match two sets", () => {
+    expect(suggestSetsForStagedPages([running("a", ["Mambo", "Loch Lomond"])], sets)).toEqual([])
+    // Two arrangements of one title: the parsed title would name both, the
+    // small line names neither.
+    const two = [set("one", "Loch Lomond"), set("two", "Loch Lomond")]
+    expect(suggestSetsForStagedPages([running("a", ["Loch Lomond"])], two)).toEqual([])
+  })
+
+  it("lets the page's own title go first", () => {
+    const [suggestion] = suggestSetsForStagedPages([running("a", ["Mambo"], "Highlights from Frozen")], sets)
+    expect(suggestion.setIds).toEqual(["frozen"])
+  })
+
+  it("lets a catalog number go first", () => {
+    const pages = [{ ...running("a", ["Mambo"]), fingerprints: ["cat:BDM00030"] }]
+    expect(suggestSetsForStagedPages(pages, sets)[0].setIds).toEqual(["loch"])
+  })
+
+  it("does not suggest a set that names another arranger", () => {
+    expect(suggestSetsForStagedPages([running("a", ["Loch Lomond"], "", ["Jay Bocook"])], sets)).toEqual([])
+  })
+
+  it("does not suggest a set a person said no to, nor fall back to another", () => {
+    const no = (pageId: string, setId: string) => pageId === "a" && setId === "mambo"
+    expect(suggestSetsForStagedPages([running("a", ["Mambo"])], sets, no)).toEqual([])
+  })
+
+  it("never suggests by a near running title", () => {
+    expect(suggestSetsForStagedPages([running("a", ["Highlights from Tangled"])], sets)).toEqual([])
+  })
+
+  it("does not take another number for a misread letter", () => {
+    const book = [set("one", "Flexibility 1")]
+    expect(suggestSetsForStagedPages([running("a", ["Flexibility 3"])], book)).toEqual([])
+    expect(suggestSetsForStagedPages([running("a", ["Flexibility 1"])], book)[0].setIds).toEqual(["one"])
+  })
+})
+
 describe("groupSuggestions", () => {
   it("puts the pages for one set together, catalog reasons first", () => {
     const groups = groupSuggestions([
@@ -93,6 +154,21 @@ describe("groupSuggestions", () => {
         ],
       },
       { setIds: ["frozen"], pageIds: ["b"], reasons: [{ kind: "title", title: "Frozen" }] },
+    ])
+  })
+
+  it("puts pages matched by their music with the set's other pages, the music reason once and last", () => {
+    const groups = groupSuggestions([
+      { pageId: "a", setIds: ["loch"], reason: { kind: "music" } },
+      { pageId: "b", setIds: ["loch"], reason: { kind: "title", title: "Loch Lomond" } },
+      { pageId: "c", setIds: ["loch"], reason: { kind: "music" } },
+    ])
+    expect(groups).toEqual([
+      {
+        setIds: ["loch"],
+        pageIds: ["a", "b", "c"],
+        reasons: [{ kind: "title", title: "Loch Lomond" }, { kind: "music" }],
+      },
     ])
   })
 

@@ -1518,3 +1518,215 @@ describe("two arrangements mixed in one file", () => {
     expect(grouped([doc("a", pile)])).toHaveLength(1)
   })
 })
+
+describe("groupPages: running titles", () => {
+  // Many parts print the song's name on every page in a small line beside
+  // the page number ("Mambo - 2"). The parser does not pick it as the title.
+  const ids = (groups: PageGroup[], title: string | null) => groups.filter((g) => g.title === title).flatMap((g) => g.pageIds)
+  /** A page that prints running titles (page number already removed). */
+  const running = <P extends ReturnType<typeof page>>(p: P, ...runningTitles: string[]) => ({ ...p, runningTitles })
+  const lochLomond = () => [page("Loch Lomond", "cover"), page("Loch Lomond")]
+  const amazingGrace = () => [page("Amazing Grace", "cover"), page("Amazing Grace")]
+  function earlier(id: string, ...pages: ReturnType<typeof page>[]): DocumentEvidence {
+    return { id, pages, earlier: true }
+  }
+
+  it("puts a loose page in the song its running title names", () => {
+    const a = lochLomond()
+    const b = amazingGrace()
+    const between = [running(page(""), "Amazing Grace"), page("")]
+    const groups = groupPages([doc("1", ...a, ...between, ...b)])
+    expect(ids(groups, "amazing grace")).toEqual(expect.arrayContaining([between[0].id]))
+    expect(ids(groups, "amazing grace")).toHaveLength(3)
+    expect(ids(groups, "loch lomond")).toEqual(a.map((p) => p.id))
+    expect(ids(groups, null)).toEqual([between[1].id])
+  })
+
+  it("reads the running title as loosely as a title: case and a misread letter", () => {
+    const stray = running(page(""), "LOCH LORNOND")
+    const groups = groupPages([doc("1", ...lochLomond(), stray, page(""), ...amazingGrace())])
+    expect(ids(groups, "loch lomond")).toContain(stray.id)
+  })
+
+  it("says nothing when the running titles name two songs, or none", () => {
+    const two = running(page(""), "Loch Lomond", "Amazing Grace")
+    const none = running(page(""), "Danny Boy")
+    const groups = groupPages([doc("1", ...lochLomond(), two, none, ...amazingGrace())])
+    expect(ids(groups, null)).toEqual([two.id, none.id])
+  })
+
+  it("takes a page that scan order alone put in a song to the song its running title names", () => {
+    // The file ends with an untitled page: it follows the song before it.
+    const a = lochLomond()
+    const b = amazingGrace()
+    const tail = running(page(""), "Loch Lomond")
+    const groups = groupPages([doc("1", ...a), doc("2", ...b, tail)])
+    expect(ids(groups, "loch lomond")).toEqual([...a.map((p) => p.id), tail.id])
+    expect(ids(groups, "amazing grace")).toEqual(b.map((p) => p.id))
+  })
+
+  it("takes a page out from between two pages of another song", () => {
+    const b = amazingGrace()
+    const inside = running(page(""), "Loch Lomond")
+    const groups = groupPages([doc("1", ...lochLomond()), doc("2", b[0], inside, b[1])])
+    expect(ids(groups, "loch lomond")).toContain(inside.id)
+    expect(ids(groups, "amazing grace")).toEqual(b.map((p) => p.id))
+  })
+
+  it("leaves a page where its own title put it", () => {
+    const titled = running(page("Amazing Grace"), "Loch Lomond")
+    const groups = groupPages([doc("1", ...lochLomond()), doc("2", ...amazingGrace(), titled)])
+    expect(ids(groups, "amazing grace")).toContain(titled.id)
+  })
+
+  it("leaves a page where its own footer put it", () => {
+    const b = amazingGrace().map((p) => printed(p, "cat:BDM00030"))
+    const footed = running(printed(page(""), "cat:BDM00030"), "Loch Lomond")
+    const groups = groupPages([doc("1", ...lochLomond()), doc("2", ...b, footed)])
+    expect(ids(groups, "amazing grace")).toContain(footed.id)
+  })
+
+  it("does not move a page whose footer says another piece than the song named", () => {
+    const a = lochLomond().map((p) => printed(p, "cat:AB1234"))
+    const stray = running(printed(page(""), "cat:ZZ9999"), "Loch Lomond")
+    const groups = groupPages([doc("1", ...a), doc("2", ...amazingGrace(), page(""), stray)])
+    expect(ids(groups, "loch lomond")).not.toContain(stray.id)
+  })
+
+  it("does not move a page that credits another arranger than the song named", () => {
+    const a = [page("Loch Lomond", "cover", ["Ralph Ford"]), page("Loch Lomond")]
+    const stray = running(page("", "instrument", ["John Moss"]), "Loch Lomond")
+    const groups = groupPages([doc("1", ...a, stray, page(""), ...amazingGrace())])
+    expect(ids(groups, "loch lomond")).not.toContain(stray.id)
+  })
+
+  it("does not move a page whose own title names another song", () => {
+    // Its title did not place it (a third song follows), and its running
+    // title names another song than its title does: nothing is sure.
+    const c = [page("Danny Boy", "cover"), page("Danny Boy")]
+    const torn = running(page("Danny Boy"), "Loch Lomond")
+    const groups = groupPages([doc("1", ...lochLomond()), doc("2", ...amazingGrace()), doc("3", ...c, torn)])
+    expect(ids(groups, "loch lomond")).not.toContain(torn.id)
+  })
+
+  it("does not take another number for a misread letter", () => {
+    // One letter in five may differ, and in a book of exercises that letter
+    // is the number: another piece.
+    const book = [page("Flexibility 1", "cover"), page("Flexibility 1")]
+    const other = running(page(""), "Flexibility 3")
+    const same = running(page(""), "Flexibility 1")
+    const groups = groupPages([doc("1", ...book, other, same, page(""), ...amazingGrace())])
+    expect(ids(groups, "flexibility 1")).toContain(same.id)
+    expect(ids(groups, "flexibility 1")).not.toContain(other.id)
+  })
+
+  it("does not follow pages of another piece that sit inside a song", () => {
+    // Two "Danny Boy" pages sit inside the Loch Lomond file, so the group
+    // answers to that title too. That can be a mistake, and a running title
+    // must not carry more pages along with it.
+    const file = [...lochLomond(), page("Danny Boy"), page("Danny Boy"), page("Loch Lomond"), page("Loch Lomond")]
+    const stray = running(page(""), "Danny Boy")
+    const groups = groupPages([doc("1", ...file), doc("2", ...amazingGrace(), page(""), stray)])
+    // The file's pages and no more: the stray stays where scan order put it.
+    expect(ids(groups, "loch lomond")).toEqual(file.map((p) => p.id))
+    expect(ids(groups, "amazing grace")).toContain(stray.id)
+  })
+
+  it("never starts a song: pages agreeing on a running title that no song has stay loose", () => {
+    const strays = [running(page(""), "Danny Boy"), running(page(""), "Danny Boy")]
+    const groups = groupPages([doc("1", ...lochLomond(), ...strays, ...amazingGrace())])
+    expect(titles(groups)).toEqual(["loch lomond", null, "amazing grace"])
+    expect(ids(groups, null)).toEqual(strays.map((p) => p.id))
+  })
+
+  it("never names a group: a file known only by running titles has no title", () => {
+    const groups = groupPages([doc("1", running(page(""), "Loch Lomond"), running(page(""), "Loch Lomond"))])
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({ title: null, unsure: "no-title", titles: [] })
+  })
+
+  it("never points at a group that is no song: one part page's weak title", () => {
+    // Two pages from earlier batches: one reads "Danny Boy" as its title, a
+    // weak title that names no song. The other's running title says the
+    // same, and still does not join it.
+    const weak = page("Danny Boy")
+    const stray = running(page(""), "Danny Boy")
+    const groups = groupPages([earlier("old", weak, stray), doc("new", ...lochLomond())])
+    expect(groups.find((g) => g.pageIds.includes(stray.id))?.pageIds).toEqual([stray.id])
+  })
+
+  it("never confirms a title page", () => {
+    // One title page alone names no song (2026-10-29), and a running title
+    // on another page does not change that.
+    const cover = page("Danny Boy", "cover")
+    const groups = groupPages([doc("1", cover, running(page(""), "Danny Boy"))])
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({ title: null, unsure: "unconfirmed-title" })
+  })
+
+  it("never cuts a file: two pages with another running title stay in their segment", () => {
+    const pages = [...lochLomond(), running(page(""), "Danny Boy"), running(page(""), "Danny Boy"), page("Loch Lomond")]
+    expect(splitSegments(doc("1", ...pages))).toHaveLength(1)
+    const groups = groupPages([doc("1", ...pages)])
+    expect(titles(groups)).toEqual(["loch lomond"])
+    expect(groups[0].pageIds).toHaveLength(5)
+  })
+
+  it("never widens the span a run is placed by", () => {
+    // The pages after the last titled page of Loch Lomond lie between two
+    // songs. One prints the running title and joins; the one after it has
+    // nothing and stays loose, though it lies before a page that joined.
+    const a = lochLomond()
+    const named = running(page(""), "Loch Lomond")
+    const groups = groupPages([doc("1", ...a, page(""), named, page(""), ...amazingGrace())])
+    expect(ids(groups, "loch lomond")).toEqual([...a.map((p) => p.id), named.id])
+    expect(ids(groups, null)).toHaveLength(2)
+  })
+
+  it("teaches the song nothing: the page's own title stays its own", () => {
+    // Two loose pages join Loch Lomond by running title. Both read "Danny
+    // Boy" as their title. An earlier batch's page reading "Danny Boy" must
+    // not follow them in: two pages that agree would else be a title the
+    // song is matched by.
+    const first = running(page("Danny Boy"), "Loch Lomond")
+    const second = running(page("Danny Boy"), "Loch Lomond")
+    const other = page("Danny Boy")
+    const groups = groupPages([
+      earlier("old", other),
+      doc("1", ...lochLomond(), first, page(""), ...amazingGrace()),
+      doc("2", page("Rail Riffs", "cover"), page("Rail Riffs"), second, page(""), page("Mambo", "cover"), page("Mambo")),
+    ])
+    expect(ids(groups, "loch lomond")).toEqual(expect.arrayContaining([first.id, second.id]))
+    expect(ids(groups, "loch lomond")).not.toContain(other.id)
+  })
+
+  it("puts an earlier batch's page in the song its running title names", () => {
+    const old = running(page(""), "Loch Lomond")
+    const other = page("")
+    const groups = groupPages([earlier("old", old, other), doc("new", ...lochLomond())])
+    expect(ids(groups, "loch lomond")).toContain(old.id)
+    expect(ids(groups, "loch lomond")).not.toContain(other.id)
+  })
+
+  it("leaves an earlier page whose own title names another group", () => {
+    const old = running(page("Amazing Grace"), "Loch Lomond")
+    const groups = groupPages([earlier("old", old), doc("1", ...lochLomond()), doc("2", ...amazingGrace())])
+    expect(ids(groups, "amazing grace")).toContain(old.id)
+  })
+
+  it("leaves an earlier page whose running titles name two groups", () => {
+    const old = running(page(""), "Loch Lomond", "Amazing Grace")
+    const groups = groupPages([earlier("old", old), doc("1", ...lochLomond()), doc("2", ...amazingGrace())])
+    expect(groups.find((g) => g.pageIds.includes(old.id))?.pageIds).toEqual([old.id])
+  })
+
+  it("groups a batch with no running titles exactly as before", () => {
+    const docs = () => {
+      pageCounter = 0
+      return [doc("1", ...lochLomond(), page(""), page(""), ...amazingGrace(), page(""))]
+    }
+    const plain = groupPages(docs())
+    const withEmpty = groupPages(docs().map((d) => ({ ...d, pages: d.pages.map((p) => ({ ...p, runningTitles: [] })) })))
+    expect(withEmpty).toEqual(plain)
+  })
+})

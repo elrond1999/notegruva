@@ -13,6 +13,7 @@ import { recordNoteSetsCreated } from "@/lib/org-usage"
 import { assertNotSyncLocked, requireEditableNoteSet } from "@/lib/note-set-access"
 import { SYNC_LOCKED_STATUSES } from "@/lib/sync-lock"
 import { getStorage, getDefaultStorageMode } from "@/lib/storage"
+import { barFactsUrls } from "@/lib/bar-facts-store"
 import { closeBatch, openBatch } from "@/lib/ingest-batch"
 import { mergeNoteSetInto } from "@/lib/note-set-merge"
 import { countPages, pickMergeTarget } from "@/lib/note-set-duplicates"
@@ -91,6 +92,11 @@ export async function deleteNoteSet(id: string) {
       ].filter((u): u is string => u != null),
     ),
     ...sourceUrls,
+    // What the OMR service read from the pages goes with them.
+    ...(await barFactsUrls(
+      fileRows.map((f) => f.id),
+      storage,
+    )),
   ]
   if (urls.length > 0) {
     await storage.deleteByUrls(urls)

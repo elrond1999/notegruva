@@ -94,7 +94,12 @@ export interface WorkerHours {
   alert: WorkerHoursAlert | null
 }
 
-/** Worker machine hours over the last 24 hours, alive and busy, alerting on waste. */
+/**
+ * Worker machine hours over the last 24 hours, alive and busy, alerting on
+ * waste. The OMR machine (group `omr`, reading music) counts with the
+ * workers: it stops itself in the same way, and costs money in the same way
+ * when that fails.
+ */
 export async function checkWorkerHours(now = Date.now()): Promise<WorkerHours> {
   const since = new Date(now - 24 * 60 * 60_000)
   // A page's wall time is machine time only when it had the machine alone, so
@@ -106,14 +111,14 @@ export async function checkWorkerHours(now = Date.now()): Promise<WorkerHours> {
       (count(*) FILTER (WHERE stage = 'machine.life'))::int AS lives,
       coalesce(
         sum(duration_ms / greatest(coalesce((detail->>'concurrency')::float8, 1), 1))
-          FILTER (WHERE stage = 'worker.page'),
+          FILTER (WHERE stage IN ('worker.page', 'omr.page')),
         0
       )::float8 / 3600000 AS busy_hours,
-      (count(*) FILTER (WHERE stage = 'worker.page'))::int AS pages
+      (count(*) FILTER (WHERE stage IN ('worker.page', 'omr.page')))::int AS pages
     FROM stage_timings
-    WHERE stage IN ('machine.life', 'worker.page')
+    WHERE stage IN ('machine.life', 'worker.page', 'omr.page')
       AND recorded_at > ${sql.param(since, stageTimings.recordedAt)}
-      AND detail->'machine'->>'group' = 'worker'
+      AND detail->'machine'->>'group' IN ('worker', 'omr')
   `)
   const row = rowsOf<Record<"hours" | "lives" | "busy_hours" | "pages", number | string>>(result)[0]
   const hours = Number(row?.hours ?? 0)

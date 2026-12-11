@@ -4,7 +4,8 @@
 # still works when the app's own alerts do not (docs/spec.md, *Cost alerts*).
 # A failed scheduled run is the alert: GitHub emails it to whoever last changed
 # the cron below.
-# Requires the FLY_API_TOKEN repo secret (the same Fly deploy token as deploys).
+# Requires the FLY_API_TOKEN repo secret (the same Fly deploy token as deploys),
+# and FLY_OMR_API_TOKEN (a deploy token of notegruva-omr) to watch that app too.
 name: Fly Cost Watch
 
 on:
@@ -32,6 +33,19 @@ jobs:
         run: .github/scripts/fly-long-running.sh notegruva 5
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # The OMR machine (reading music) is an app of its own, so it needs its
+      # own deploy token: the FLY_OMR_API_TOKEN repo secret. Without it the
+      # step warns and passes, so the watch works before that app exists.
+      - name: Check the OMR machine
+        if: always()
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::warning::FLY_OMR_API_TOKEN is not set: the OMR machine is not watched."
+            exit 0
+          fi
+          .github/scripts/fly-long-running.sh notegruva-omr 5
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_OMR_API_TOKEN }}
       - name: Check machine count
         if: always()
         run: .github/scripts/fly-machine-count.sh notegruva 20

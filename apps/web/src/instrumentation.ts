@@ -747,6 +747,35 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
       sql`CREATE INDEX IF NOT EXISTS "staging_suggestion_dismissals_org_idx" ON "staging_suggestion_dismissals" ("org_id")`,
     )
 
+    // Matching by music: the pages the OMR service is to read
+    // (lib/omr-jobs.ts) and what the music said (lib/music-pass.ts).
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS "omr_jobs" (
+      "file_id" text PRIMARY KEY NOT NULL REFERENCES "files"("id") ON DELETE CASCADE,
+      "batch_id" text NOT NULL,
+      "status" text DEFAULT 'pending' NOT NULL,
+      "claimed_at" timestamp with time zone,
+      "attempts" integer DEFAULT 0 NOT NULL,
+      "error" text,
+      "scored_at" timestamp with time zone,
+      "created_at" timestamp with time zone DEFAULT now() NOT NULL
+    )`)
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS "omr_jobs_batch_idx" ON "omr_jobs" ("batch_id")`)
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS "omr_jobs_status_idx" ON "omr_jobs" ("status")`)
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS "music_matches" (
+      "file_id" text PRIMARY KEY NOT NULL REFERENCES "files"("id") ON DELETE CASCADE,
+      "note_set_id" text NOT NULL REFERENCES "note_sets"("id") ON DELETE CASCADE,
+      "org_id" text NOT NULL,
+      "score" double precision NOT NULL,
+      "next_note_set_id" text REFERENCES "note_sets"("id") ON DELETE SET NULL,
+      "next_score" double precision,
+      "placed_at" timestamp with time zone,
+      "created_at" timestamp with time zone DEFAULT now() NOT NULL
+    )`)
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS "music_matches_org_idx" ON "music_matches" ("org_id")`)
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS "music_matches_note_set_idx" ON "music_matches" ("note_set_id")`,
+    )
+
     // "Godkjent" on a page (lib/page-verdict.ts): who approved it and when.
     await db.execute(
       sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "page_approved_at" timestamp with time zone`,

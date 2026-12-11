@@ -22,8 +22,9 @@ const FLY_USD_PER_MONTH = {
   sharedGbIncludedPerVcpu: 1,
   extraGb: 6.24,
 }
-/** Groups on dedicated CPUs (fly.toml `[[vm]]`); the rest are shared. */
-const PERFORMANCE_GROUPS = new Set(["worker", "sync"])
+/** Groups on dedicated CPUs (fly.toml `[[vm]]`); the rest are shared. `omr`
+ *  is the OMR app's one machine (`apps/omr/fly.toml`, performance-2x). */
+const PERFORMANCE_GROUPS = new Set(["worker", "sync", "omr"])
 
 export interface MonthlyCost {
   /** Shown to the org's directors, so in Norwegian. */
@@ -95,6 +96,8 @@ export function flyUsdPerSecond(machine: PricedMachine): number {
 
 /** The worker tier's price, for rows that carry no machine (legacy, Phase 2). */
 export const WORKER_USD_PER_SECOND = flyUsdPerSecond({ group: "worker", cpus: 4, memoryMb: 8192 })
+/** The OMR machine's price (performance-2x, 4 GB), for rows that name no machine. */
+export const OMR_USD_PER_SECOND = flyUsdPerSecond({ group: "omr", cpus: 2, memoryMb: 4096 })
 /** The web tier's price (shared-cpu-1x, 2 GB), for sync rows that name no machine. */
 export const WEB_USD_PER_SECOND = flyUsdPerSecond({ group: "web", cpus: 1, memoryMb: 2048 })
 

@@ -1,9 +1,9 @@
 /**
  * Per-organization feature flags (docs/spec.md, *Organization feature flags*).
  *
- * A flag is a key in the org's WorkOS metadata. The org has the feature when
- * the value is exactly `enabled`; no key, or any other value, means it does
- * not. The owner sets it in the WorkOS dashboard.
+ * A flag is set on WorkOS's own Feature Flags page, and its slug is the key
+ * here. The org has the feature when WorkOS lists the flag as enabled for it.
+ * The org's WorkOS metadata holds the plan, never a flag.
  *
  * `orgHasFeature` answers the question. `withOrgFeature` runs a piece of work
  * with the answer applied, for a flag that code below the web app asks about
@@ -17,11 +17,8 @@ import { logger } from "@/lib/log"
 
 const log = logger("pipeline")
 
-/** The metadata value that enables a feature. */
-export const FEATURE_ENABLED_VALUE = "enabled"
-
 export interface OrgFeature {
-  /** The WorkOS org metadata key. Also the flag's name in logs. */
+  /** The slug of the WorkOS Feature Flag. Also the flag's name in logs. */
   key: string
   /**
    * Applies the answer to a piece of work, for a feature the packages ask
@@ -35,7 +32,8 @@ export const ORG_FEATURES = {
   /**
    * The org's pages and OCR text may go to an AI model vendor. Sheet music is
    * licensed, so this is opt-in (docs/spec.md, *AI is opt-in per
-   * organization*). The scope is the packages' AI policy: outside it, the web
+   * organization*): in WorkOS it is served to one org at a time, never to
+   * "Everyone else". The scope is the packages' AI policy: outside it, the web
    * app allows no model call at all (`instrumentation.ts`).
    */
   ai: { key: "ai", scope: runWithAi },
@@ -45,6 +43,14 @@ export const ORG_FEATURES = {
    * that pays a margin must not have it: the tab knows no margin.
    */
   costs: { key: "costs" },
+  /**
+   * The music on the org's pages may be read (by homr, on our own machine)
+   * to place pages that print nothing about their song (docs/spec,
+   * *Music reading is opt-in per organization*). It costs machine time, so
+   * the owner enables it. No scope: only the music pass and the staging
+   * area ask, with `orgHasFeature`.
+   */
+  music: { key: "music" },
 } satisfies Record<string, OrgFeature>
 
 export type OrgFeatureKey = keyof typeof ORG_FEATURES
@@ -53,17 +59,9 @@ function resolve(feature: OrgFeature | OrgFeatureKey): OrgFeature {
   return typeof feature === "string" ? ORG_FEATURES[feature] : feature
 }
 
-/** Does this metadata enable the feature? Pure, so it is testable. */
-export function featureEnabledIn(
-  metadata: Record<string, string> | undefined,
-  feature: OrgFeature | OrgFeatureKey,
-): boolean {
-  return metadata?.[resolve(feature).key] === FEATURE_ENABLED_VALUE
-}
-
 /**
  * Does the org have the feature? "No" when WorkOS cannot say: every flag is
- * opt-in, so off is the safe side, and the warning tells the operator why.
+ * opt-in, so disabled is the safe side, and the warning tells the operator why.
  */
 export async function orgHasFeature(
   orgId: string,
@@ -73,8 +71,8 @@ export async function orgHasFeature(
     // Loaded here, not at the top: `lib/auth` pulls in the WorkOS Next.js
     // package, which the page workers' own modules (and their tests) must not
     // need just to be imported.
-    const { getOrgMetadata } = await import("@/lib/auth")
-    return featureEnabledIn(await getOrgMetadata(orgId), feature)
+    const { getOrgFeatureFlags } = await import("@/lib/auth")
+    return (await getOrgFeatureFlags(orgId)).has(resolve(feature).key)
   } catch (err) {
     log.warn("could not read an org feature flag, treating it as disabled", {
       orgId,

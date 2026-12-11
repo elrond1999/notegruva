@@ -20,6 +20,7 @@ pnpm monorepo:
 - `apps/web` — the Next.js app on `app.notegruva.no` (auth'd, dynamic; also owns the external-archive sync under `src/lib/external/`).
 - `apps/email-worker` — the Cloudflare Email Worker for the email ingestion channel. Parses inbound mail and POSTs it to the web app's `/api/ingest/email`; holds no policy of its own.
 - `apps/sftp-gateway`: the SFTP server printers upload scans to (own Fly app, `notegruva-sftp`). Checks logins and posts each file to the web app's `/api/ingest/sftp/*`; holds no policy of its own.
+- `apps/omr`: the Python service that reads the music on a page with homr (own Fly app, `notegruva-omr`). Asks the web app's `/api/omr/*` for a page and posts back its bar facts; holds no policy of its own. Its tests need Python only: `cd apps/omr && python3 -m unittest test_bar_facts test_service`. They use a stand-in for homr; the `validate-omr` skill runs the real reader.
 - `apps/marketing` — the static Astro landing page on the apex `notegruva.no`, served from Cloudflare Pages. It is the product's public SEO / LLM-discoverability surface and is where the value proposition is stated publicly; validate changes with the `validate-marketing` skill.
 
 Dependency direction is acyclic: `image` is the leaf; `ocr` and `vlm` depend only on `image`; `core` depends on all of them; `apps/web` and `cli` import only from `@notegruva/core` / `@notegruva/parser` (plus the standalone leaves `@notegruva/telemetry` and `@notegruva/log`).
@@ -55,5 +56,6 @@ Deeper guidance for writing code lives in skill files. Read the relevant skill b
 - `.claude/skills/preview-ui/SKILL.md` — seeing UI states for real (Storybook + headless screenshots)
 - `.claude/skills/brand/SKILL.md` — palette, wordmark, favicon state and the pixel-art logo pipeline
 - `.claude/skills/privacy-docs/SKILL.md`: where personal data lives, which vendors receive it, and the decisions for the data processing agreement. Read before adding a log, column or vendor that touches member or sender data
+- `.claude/skills/ops-cli/SKILL.md`: operator commands (`pnpm ops <command>`): typed flags, dry run by default, `--execute` to write. Read before adding or running a script against production
 
 When you notice a change in coding preferences, conventions, or patterns during a conversation, silently update the relevant skill file(s) to reflect the change. Keep skills accurate and current.
