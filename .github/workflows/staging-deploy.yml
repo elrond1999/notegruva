@@ -1,0 +1,93 @@
+name: Staging Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/staging-deploy.yml'
+      - '.dockerignore'
+      - 'Dockerfile'
+      - 'fly.staging.toml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - 'turbo.json'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'test-support/**'
+      - '!**/*.md'
+  pull_request:
+    paths:
+      - '.github/workflows/staging-deploy.yml'
+      - 'fly.staging.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Fly staging config
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the staging TOML and deployment target
+        run: |
+          python3 - <<'PY'
+          import tomllib
+
+          with open('fly.staging.toml', 'rb') as config_file:
+              config = tomllib.load(config_file)
+          if config['app'] != 'notegruva-elrond1999':
+              raise SystemExit('fly.staging.toml must target the staging app')
+          if config['http_service']['processes'] != ['app'] or 'app' not in config['processes']:
+              raise SystemExit('fly.staging.toml must route HTTP to the staging web process')
+          PY
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+        with:
+          version: '0.5.31'
+      - name: Run strict Fly configuration validation
+        # The CLI asks for a token at startup even when validation uses a local
+        # file. This placeholder is public and cannot authenticate to Fly.
+        env:
+          FLY_API_TOKEN: local-config-validation
+        run: flyctl config validate --strict --config fly.staging.toml
+
+  deploy:
+    name: Deploy staging
+    if: github.repository == 'elrond1999/notegruva' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-24.04
+    environment:
+      name: staging
+      url: https://notegruva-elrond1999.fly.dev
+    concurrency:
+      group: staging-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+        with:
+          version: '0.5.31'
+      - name: Deploy staging web app
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_API_TOKEN }}
+          ACTIONS_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo '::error::Set FLY_STAGING_API_TOKEN in the GitHub staging environment.'
+            exit 1
+          fi
+          args=()
+          if [ -n "$ACTIONS_KEY" ]; then
+            args+=(--build-secret "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$ACTIONS_KEY")
+          fi
+          flyctl config validate --strict --config fly.staging.toml
+          flyctl deploy --app notegruva-elrond1999 --config fly.staging.toml \
+            --remote-only --depot=false --process-groups app --strategy rolling \
+            --max-concurrent 1 --ha=false "${args[@]}"
+      - name: Check staging database
+        run: |
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --max-time 20 \
+            https://notegruva-elrond1999.fly.dev/api/health/db

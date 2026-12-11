@@ -1,7 +1,7 @@
 "use server"
 
 import { withAuth, switchToOrganization } from "@workos-inc/authkit-nextjs"
-import { createDemoOrganization, forgetMemberships, listMemberships } from "@/lib/auth"
+import { createDemoOrganization, forgetMemberships, getApprovedOrganizationId, listMemberships } from "@/lib/auth"
 import { notifyDemoSignup } from "@/lib/demo-signup-notify"
 
 /**
@@ -38,6 +38,8 @@ const MAX_ORG_NAME = 80
  * See lib/org-plan.ts for what a demo org may do.
  */
 export async function startDemo(orgName: string): Promise<void> {
+  if (getApprovedOrganizationId()) throw new Error("Demo er slått av")
+
   const { user } = await withAuth()
   if (!user) throw new Error("Ikke innlogget")
 

@@ -196,12 +196,12 @@ Auth is enforced everywhere including local dev — there is no escape hatch —
 |---|---|---|
 | `ci.yml` | PRs that touch `apps/**` or `packages/**` (not marketing, email-worker or `*.md`) or root build config | one job on `ubuntu-24.04`: the fast tests (every test file without `.pixel.` in its name) with `turbo run test --affected` (changed packages plus their dependents; every package when `ci.yml` itself changes), then the web type check. No OCR tools: it fails when a fast test uses one |
 | `ci-pixel.yml` | PRs that touch a path in its `paths` list (image and OCR code, the web page flow, the lockfile, any `*.pixel.*` file); by hand with `gh workflow run ci-pixel.yml --ref <branch>`; a push to `main` that changes the lockfile only saves the caches | 2 jobs on `ubuntu-24.04` (pinned, see below): installs the prod OCR native deps (tesseract 5.5.x from the PPA, poppler) and runs `turbo run test:pixel` (the `*.pixel.test.ts` files in core, ocr and web) |
-| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, `flyctl deploy --remote-only` (the app), guard again |
+| `staging-deploy.yml` | App or staging configuration changes on `main`, or `workflow_dispatch` on `main`. PRs check the Fly configuration. | Builds and rolls the staging web app using `fly.staging.toml`, then checks database health. |
 | `pages-deploy.yml` | push to `main`, path `apps/marketing/**` | `pnpm deploy:www` |
 | `worker-deploy.yml` | push to `main`, path `apps/email-worker/**`; PRs check-only | `pnpm deploy:email`; on PRs typecheck + `wrangler deploy --dry-run` |
 
 **`ci.yml` never runs `next build`, so a green PR can still break the deploy.**
-Only `fly-deploy.yml` builds (the `Dockerfile`'s `RUN pnpm build`), after the
+`staging-deploy.yml` builds (the `Dockerfile`'s `RUN pnpm build`), after the
 merge. Errors that only the bundler sees (e.g. "Module not found" for a
 `./x.js` import of a `.ts` file, 2026-11-02) pass tests and `tsc` and first
 fail on main. Reproduce a failed deploy with `pnpm build` from the repo root,
@@ -217,18 +217,18 @@ grew the app from ~12 to 100 machines (64 worker, 24 sync, 12 web, almost all
 stopped) and every deploy after failed. Intended: 8 worker, 1 sync, 1-2 web.
 None have volumes, so extra stopped ones are safe to destroy (ask first: prod;
 auto mode blocks a bulk `fly machine destroy`, so hand the user a script with
-the explicit IDs). Since then `fly-deploy.yml` never cancels a running deploy
-and runs `.github/scripts/fly-machine-count.sh notegruva 20` before and after
+the explicit IDs). The former `fly-deploy.yml` workflow then stopped cancelling a running deploy
+and ran `.github/scripts/fly-machine-count.sh notegruva 20` before and after
 `flyctl deploy`, so a pile-up fails the first run with the per-group counts.
 Count them:
 
 ```sh
 fly machines list -a notegruva --json | jq -r 'group_by(.config.metadata.fly_process_group) | .[] | "\(.[0].config.metadata.fly_process_group): \(length) (\([.[].state]|group_by(.)|map("\(.[0])=\(length)")|join(",")))"'
 fly releases -a notegruva | head
-gh run list --workflow fly-deploy.yml --limit 10 --json databaseId,createdAt,conclusion --jq '.[] | "\(.databaseId) \(.createdAt) \(.conclusion)"'
+gh run list --workflow staging-deploy.yml --limit 10 --json databaseId,createdAt,conclusion --jq '.[] | "\(.databaseId) \(.createdAt) \(.conclusion)"'
 ```
 
-**A green CI does not mean it deployed.** CI runs `tsc` and vitest, which accept a relative `./x.js` import of a `.ts` file; only `next build` in the Fly Deploy job rejects it. The merge of PR 161 (2026-11-09, `./headroom.js` in `lib/metrics/machine.ts`) passed CI and failed every deploy after it, found the next day only because a local `pnpm -r build` failed. Before telling the user a merged fix is live or asking them to re-run a set, read the last `fly-deploy.yml` run with the command above (`gh run view <id> --log-failed` for the reason), and run `pnpm -r build` before every PR.
+**A green CI does not mean it deployed.** CI runs `tsc` and vitest, which accept a relative `./x.js` import of a `.ts` file; only `next build` in the Fly Deploy job rejects it. The merge of PR 161 (2026-11-09, `./headroom.js` in `lib/metrics/machine.ts`) passed CI and failed every deploy after it, found the next day only because a local `pnpm -r build` failed. Before telling the user a merged fix is live or asking them to re-run a set, read the last `staging-deploy.yml` run with the command above (`gh run view <id> --log-failed` for the reason), and run `pnpm -r build` before every PR.
 
 **A package with no `test` script contributes nothing to CI, silently.** `turbo
 run test` still lists it in the task graph, but with the command
@@ -308,24 +308,9 @@ shows a WorkOS authorize URL with `redirect_uri=http://localhost:3000/callback`,
 production WorkOS environment has that localhost callback registered, so prod
 credentials pulled from Fly log in locally.
 
-## There is no staging environment (as of 2026-10-16)
+## Staging
 
-Fly has exactly one app, `notegruva` (plus `notegruva-sftp` once created), and every
-secret on it is production. Nothing in the repo, the docs, or the Neon host names
-describes a staging stack, and there is no WorkOS staging key stored anywhere an
-agent can reach. "Pull the staging vars" therefore cannot be answered by
-`env-pull.sh`; it would mean building a staging profile (a WorkOS Staging
-environment, a Neon branch, a blob prefix) and the user supplying its keys. Local
-dev runs against production credentials and production data; the WorkOS production
-environment has `http://localhost:3000/callback` registered, which is why that works.
-
-One consequence: **flows that create WorkOS objects can't be tried locally without
-touching production.** The demo signup (`startDemo`, docs/spec.md *Demo orgs*) needs
-a signed-in user with no org, and clicking it creates a real org in production
-WorkOS and mails `hei@`. Until a staging WorkOS exists, validate it in parts: the
-screens in Storybook (`demo-offer--*`, `demo-notice--*`, `plan-gate--*`), the counter in
-`ingest-queue.db.test.ts`, the mail in `demo-signup-notify.test.ts`. Run it live only
-with the user's go-ahead, and delete the test org in the WorkOS dashboard afterwards.
+The staging Fly app `notegruva-elrond1999` has its own WorkOS setup, database and private Tigris bucket. Its committed Fly configuration is `fly.staging.toml`. The `staging` GitHub environment holds its deploy token. See `docs/spec/operations.md` for the deployment and secret names.
 
 ## Starting the SFTP gateway
 
@@ -357,30 +342,16 @@ background, or the command hangs until its timeout.
 
 ## Deploying the web app by hand (when CI cannot run)
 
-`fly-deploy.yml` runs on every push to `main`, with no `paths` filter. To do it
-locally: `git worktree add --detach <scratchpad>/deploy origin/main`, then from there
-`.github/scripts/fly-machine-count.sh notegruva 20` and `flyctl deploy --remote-only --max-concurrent 1`.
-After it: `curl -fsS https://app.notegruva.no/api/health/db`, the machine count again (exit 0 is no proof:
-on 2026-11-24 two deploys that ended OK took it from 11 to 15 to 25, all extras stopped: one machine
-that fails to be replaced cancels the updates in flight, up to 8, and the retries leave replacements
-behind. Count per group, 1 sync, 2 web, 8 worker. Ask, then destroy by id without `--force`; the owner
-said yes to that. `--max-concurrent 1` is meant to stop this; the first two deploys with it, v230 and v231, kept 11), and
-the "Resume unfinished work" POST to `/api/ingest/sweep` (needs the app's
-`SFTP_INGEST_TOKEN`; skip it and the gateway's minute sweep does the same). Remove the
-worktree after.
+Dispatch `gh workflow run staging-deploy.yml --ref main` to roll out a known
+`main` commit through GitHub. If Actions is unavailable and the owner requests a
+manual rollout, run the same Fly command from a checked-out `main` worktree:
 
-**Prove a style change is live without signing in**: the body of the app's own 307 links its
-stylesheets. Curl it *without* `-L` (`-L` follows to WorkOS's login page, whose CSS is not ours,
-2026-11-25) and grep them for a new class:
-`curl -s https://app.notegruva.no/notesett | grep -oE '/_next/static/[^"\\]+\.css' | sort -u`,
-then `curl -s https://app.notegruva.no<path> | grep -c <class>` for each.
-
-`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` is only a GitHub repo secret (not a Fly secret,
-not local), so a hand deploy builds without it. Every server action then gets a new ID
-once, and a tab opened before the deploy shows "Notegruva er oppdatert. Last inn siden
-på nytt" on its next click. The next CI deploy with the key renames them back. That
-is accepted (2026-11-19); do not try to read the key out of a running machine.
-`email-worker` and `marketing` deploy only when their `paths` changed.
+```sh
+fly deploy --app notegruva-elrond1999 --config fly.staging.toml \
+  --remote-only --depot=false --process-groups app --strategy rolling \
+  --max-concurrent 1 --ha=false
+curl -fsS https://notegruva-elrond1999.fly.dev/api/health/db
+```
 
 ## A throwaway database for a real run (`pnpm dev:db`)
 

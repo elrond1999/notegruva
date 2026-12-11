@@ -1438,7 +1438,7 @@ function PageCard({
       <OcrSheet
         open={ocrOpen}
         onClose={() => setOcrOpen(false)}
-        ocrText={activeVariant.extract?.ocrText}
+        ocrText={activeVariant.extract?.ocrText ?? activeVariant.ocrText}
       />
     </Flex>
   );

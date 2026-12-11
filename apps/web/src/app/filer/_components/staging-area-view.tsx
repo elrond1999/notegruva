@@ -29,7 +29,7 @@ export interface StagingLightboxProps {
   selection: LightboxSelection
 }
 
-function toEntry(page: StagingPage, ignored = false): PageEntry {
+function toEntry(page: StagingPage, ignored: boolean, ocrTextByPageId: StagingArea["ocrTextByPageId"]): PageEntry {
   return {
     // The thumbnail shows both the way a set's page does (lib/page-verdict.ts).
     ignoredAt: ignored ? "ignored" : null,
@@ -49,12 +49,14 @@ function toEntry(page: StagingPage, ignored = false): PageEntry {
     updatedAt: page.updatedAt ?? undefined,
     hasOriginal: page.hasOriginal,
     scanCut: page.scanCut ? true : null,
+    ocrText: ocrTextByPageId[page.id],
     duplicates: page.duplicateIds.map((id) => ({
       id,
       name: page.name,
       jobId: "",
       cleanStatus: "done",
       activeStage: null,
+      ocrText: ocrTextByPageId[id],
     })),
   }
 }
@@ -125,13 +127,13 @@ export function StagingAreaView({
   lightbox?: (props: StagingLightboxProps) => ReactNode
   LinkComponent?: LinkLike
 }) {
-  const { suggestions, sections } = area
+  const { suggestions, sections, ocrTextByPageId } = area
   const [showIgnored, setShowIgnored] = useState(false)
   const active = [...suggestions.flatMap((s) => s.pages), ...sections.flatMap((s) => s.pages)]
   const ignoredIds = new Set(area.ignored.map((p) => p.id))
   // Ignored pages join the selection only while their section is open.
   const pages = showIgnored ? [...active, ...area.ignored] : active
-  const entries = pages.map((p) => toEntry(p, ignoredIds.has(p.id)))
+  const entries = pages.map((p) => toEntry(p, ignoredIds.has(p.id), ocrTextByPageId))
   const ids = pages.map((p) => p.id)
   // The open page by id, not by place: pages leave the list while the
   // lightbox is open (the picker opens over it), and it goes on to the next.
@@ -271,7 +273,7 @@ export function StagingAreaView({
       {shown.map((page) => (
         <PageThumbnail
           key={page.id}
-          page={toEntry(page, ignoredIds.has(page.id))}
+          page={toEntry(page, ignoredIds.has(page.id), ocrTextByPageId)}
           onClick={() => undefined}
           showCategory={false}
           selection={{

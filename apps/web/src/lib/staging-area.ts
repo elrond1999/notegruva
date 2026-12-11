@@ -9,7 +9,7 @@
  * ingestion* → *Unsorted pages*.
  */
 import { db } from "@/db/index"
-import { files, ingestBatches, noteSets } from "@/db/schema"
+import { files, ingestBatches, noteSets, stageRuns } from "@/db/schema"
 import { hasLiveOriginal } from "@/lib/original-scan"
 import { confirmedScanCutPages, isScanCut } from "@/lib/scan-cut-rules"
 import { readPageEvidence, type ParsedPage } from "@/lib/staged-page-evidence"
@@ -81,6 +81,7 @@ export interface StagingArea {
   /** Pages a person ignored here ("Ignorer"): kept, shown apart at the
    *  bottom, never suggested, clustered or counted. */
   ignored: StagingPage[]
+  ocrTextByPageId: Record<string, string>
 }
 
 /** What a cluster's pages share, as printed. */
@@ -226,9 +227,15 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
 
 export async function loadStagingArea(orgId: string): Promise<StagingArea> {
   const staged = await loadStaged(orgId)
-  if (!staged) return { suggestions: [], sections: [], ignored: [] }
+  if (!staged) return { suggestions: [], sections: [], ignored: [], ocrTextByPageId: {} }
   const { holders, pageById, evidence } = staged
   const pagesOf = (ids: string[]) => ids.flatMap((id) => pageById.get(id) ?? [])
+  const pageIds = [...pageById.values(), ...staged.ignored].flatMap((p) => [p.id, ...p.duplicateIds])
+  const ocrRuns = pageIds.length === 0 ? [] : await db
+    .select({ fileId: stageRuns.fileId, text: sql<string | null>`${stageRuns.result}->>'ocrText'` })
+    .from(stageRuns)
+    .where(and(inArray(stageRuns.fileId, pageIds), eq(stageRuns.stage, "extract"), eq(stageRuns.status, "done")))
+  const ocrTextByPageId = Object.fromEntries(ocrRuns.flatMap((r) => r.fileId && r.text ? [[r.fileId, r.text]] : []))
 
   const suggestions = groupSuggestions(staged.suggestions).map((group) => ({
     setIds: group.setIds,
@@ -282,7 +289,7 @@ export async function loadStagingArea(orgId: string): Promise<StagingArea> {
       },
     ]
   })
-  return { suggestions, sections, ignored: staged.ignored }
+  return { suggestions, sections, ignored: staged.ignored, ocrTextByPageId }
 }
 
 /**

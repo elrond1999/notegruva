@@ -1,11 +1,11 @@
-import { Theme, Flex, IconButton } from "@radix-ui/themes";
+import { Theme, Flex, Heading, IconButton, Text } from "@radix-ui/themes";
 import { AuthKitProvider } from "@workos-inc/authkit-nextjs/components";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fraunces, Inter_Tight } from "next/font/google";
 import { AuthControls } from "./_components/auth-controls";
-import { resolveOrgContext, isDirector } from "../lib/auth";
+import { getApprovedOrganizationId, resolveOrgContext, isDirector } from "../lib/auth";
 import { OrgPicker } from "./_components/org-picker";
 import { DemoOffer } from "./_components/demo-offer";
 import { DEMO_NOTE_SET_LIMIT, SUPPORT_EMAIL } from "../lib/org-plan";
@@ -66,8 +66,8 @@ export default async function RootLayout({
 
   // Resolve which org the session is acting as. Every note set is org-scoped, so
   // the app only renders for an "ok" context; "select" shows a forced org picker
-  // and "none" the demo offer (lib/org-plan.ts). The header (with sign-out) renders
-  // in every signed-in state so users are never trapped.
+  // and "none" the invitation message or demo offer. The header (with sign-out)
+  // renders in every signed-in state so users are never trapped.
   const orgCtx = user ? await resolveOrgContext() : null;
   // Only directors may take a set out of the Styreportalen queue; members see it.
   const director = orgCtx?.status === "ok" ? await isDirector() : false;
@@ -127,7 +127,14 @@ export default async function RootLayout({
             {orgCtx?.status === "select" ? (
               <OrgPicker memberships={orgCtx.memberships} />
             ) : orgCtx?.status === "none" ? (
-              <DemoOffer limit={DEMO_NOTE_SET_LIMIT} supportEmail={SUPPORT_EMAIL} />
+              getApprovedOrganizationId() ? (
+                <Flex direction="column" gap="2" pt="8">
+                  <Heading as="h1" size="5">Invitasjon kreves</Heading>
+                  <Text as="p" color="gray">Be den som administrerer Notegruva om en invitasjon.</Text>
+                </Flex>
+              ) : (
+                <DemoOffer limit={DEMO_NOTE_SET_LIMIT} supportEmail={SUPPORT_EMAIL} />
+              )
             ) : (
               children
             )}
