@@ -623,6 +623,14 @@ body {
   }
 }
 
+/* The ring around the picked filter chip. An outline, not two stacked shadows
+   (a gap and a ring): those leave a faint line along the chip's own edge on a
+   screen that is not Retina. Keyboard focus keeps its own outline. */
+.filter-chip[aria-pressed="true"]:not(:focus-visible) {
+  outline: 2px solid var(--accent-11);
+  outline-offset: 3px;
+}
+
 /* Home page note set rows (note-set-row-view.tsx). One line on a wide
    screen. On a tablet or a phone two lines: the title with the full width,
    then counts, voices and status. The title is never cut, it wraps. */
