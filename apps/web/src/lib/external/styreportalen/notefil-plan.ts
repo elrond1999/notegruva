@@ -14,6 +14,7 @@ import {
   buildCoverFilename,
   buildNotefilFilename,
   buildScoreFilename,
+  flexVoiceName,
   hasNoStandardName,
   sharedMemberLabels,
   voiceLabeler,
@@ -42,7 +43,9 @@ export interface NotefilPlan<F extends PlanFile = PlanFile> {
   key: string
   filename: string
   gruppe: StyreportalenGruppe
-  /** The label we look for in the band's Stemmer panel. */
+  /** The label we look for in the band's Stemmer panel. The same as `key`,
+   *  but for a sheet of a flex set: "Part 4 in F", with the instrument only in
+   *  the key and the file name. Two parts of a set can share it there. */
   stemme: string
   /** A shared part only: the label of each instrument it names. The file
    *  goes under all of their voices when the band has them (`matchVoices`). */
@@ -125,7 +128,7 @@ export function planNotefils<F extends PlanFile>(
       key,
       filename,
       gruppe: mapGruppe(pages[0].assignedInstrument?.group),
-      stemme: key,
+      stemme: flexVoiceName(pages[0].assignedInstrument) ?? key,
       members: sharedMemberLabels(pages[0].assignedInstrument),
       ...(hasNoStandardName(pages[0].assignedInstrument) ? { other: true } : {}),
       files: pages,
@@ -252,6 +255,16 @@ export function summarizeChanges(
       planned.filter((p) => p.change !== "unchanged" && trimmed[p.plan.key]).map((p) => [p.plan.key, trimmed[p.plan.key]]),
     ),
   }
+}
+
+/**
+ * Whether the file an entry has under `voice` is one of ours that another part
+ * of the set put there. Only a flex set has two parts under one voice, so for
+ * any other part a file under its voice is the band's, and is kept.
+ */
+export function isSiblingFile(plan: NotefilPlan, voice: string, parts: ReadonlyArray<ExternalPart>): boolean {
+  if (plan.stemme === plan.key) return false
+  return parts.some((p) => !p.kept && p.key !== plan.key && p.label.toLowerCase() === voice.toLowerCase())
 }
 
 /** Record a part as uploaded, replacing any earlier record with its key. */

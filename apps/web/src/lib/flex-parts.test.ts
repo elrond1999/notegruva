@@ -41,6 +41,11 @@ describe("missingPageParts", () => {
   })
 })
 
+it("reads the part from the name of a voice made by hand", () => {
+  const found = missingPageParts([{ fileId: "a", voice: { name: "1 in bb", label: "1 in Bb" } }])
+  expect([...found]).toEqual([["a", "1"]])
+})
+
 describe("names and merges from before the parts were known", () => {
   it("follow the voice when one part has it", () => {
     const moved = voiceIdsWithPart([horn("3"), horn("3"), { name: "tuba" }])

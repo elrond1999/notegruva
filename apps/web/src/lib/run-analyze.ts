@@ -36,7 +36,7 @@ import {
 import type { Clef, InstrumentGroupKey, PageType } from "@notegruva/parser"
 import { voiceSlot } from "@/lib/voice-slot"
 import { missingPageParts, moveMergedIds, moveVoiceIds, voiceIdsWithPart } from "@/lib/flex-parts"
-import { readMergedVoices, readVoiceNames } from "@/lib/voice-names"
+import { parseVoiceNameId, readMergedVoices, readVoiceNames, voiceNameId } from "@/lib/voice-names"
 import { isFirstPage } from "@/lib/page-order"
 import { categoryRulesOutVoice } from "@/lib/voice-unassigned"
 
@@ -336,11 +336,18 @@ async function applyFlexPageParts(noteSetId: string, orgId: string, output: Anal
 
   const moved = voiceIdsWithPart(pages.map((p) => ({ ...p.voice, part: p.voice.part ?? found.get(p.fileId) })))
   const where = and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId))
-  const set = await db.query.noteSets.findFirst({ where, columns: { voiceNames: true, mergedVoices: true } })
+  const set = await db.query.noteSets.findFirst({ where, columns: { voiceNames: true, mergedVoices: true, expectedInstruments: true } })
   if (!set || moved.size === 0) return
+  // A voice made by hand has its own line in the list, so that gets the part
+  // too. The other lines are rebuilt from the pages (augmentExpectedWithScans).
+  const expected = ((set.expectedInstruments as ExpectedInstrument[] | null) ?? []).map((e) => {
+    const part = e.source === "manual" ? parseVoiceNameId(moved.get(voiceNameId(e)) ?? "")?.part : undefined
+    return part ? { ...e, part } : e
+  })
   await db
     .update(noteSets)
     .set({
+      ...(set.expectedInstruments ? { expectedInstruments: expected } : {}),
       ...(set.voiceNames ? { voiceNames: moveVoiceIds(readVoiceNames(set.voiceNames), moved) } : {}),
       ...(set.mergedVoices ? { mergedVoices: moveMergedIds(readMergedVoices(set.mergedVoices), moved) } : {}),
       updatedAt: new Date(),

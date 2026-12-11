@@ -3,7 +3,7 @@
  * to form a notefil filename. Per
  * `docs/specs/third-party-ingest-styreportalen.md#filename-convention-on-the-portal`.
  */
-import { getInstrumentGroup, isSharedPart, namedPartOf, sharedPartNames, voiceWord } from "@notegruva/parser"
+import { flexPartTitle, getInstrumentGroup, isSharedPart, namedPartOf, sharedPartNames, voiceWord } from "@notegruva/parser"
 import type { AssignedInstrument } from "@/app/_components/types"
 import { isCustomVoice } from "@/lib/custom-voice"
 import { clefLabel } from "@/lib/voice-heading"
@@ -26,6 +26,8 @@ export function formatVoiceLabel(
   opts: { withClef?: boolean } = {},
 ): string {
   if (!assigned) return "Ukjent"
+  const flexVoice = flexVoiceName(assigned)
+  if (flexVoice) return flexFileLabel(flexVoice, assigned, opts)
   if (isSharedPart(assigned.name)) return sharedVoiceLabel(assigned, opts)
   if (isHandMade(assigned)) return customVoiceLabel(assigned, opts)
   const parts: string[] = []
@@ -34,6 +36,29 @@ export function formatVoiceLabel(
   if (assigned.voice != null) parts.push(voiceWord(assigned.voice) ?? String(assigned.voice))
   if (opts.withClef && assigned.clef) parts.push(clefLabel(assigned.clef))
   return sanitiseFilename(parts.join(" "))
+}
+
+/**
+ * The voice a sheet of a flex set goes under: its part and key, "Part 4 in F",
+ * "Super Part in Eb", and just "Part 4" with no known key. The band hands out
+ * parts, and who plays them changes, so the instrument is not in it
+ * (docs/specs/third-party-ingest-styreportalen.md, *A flex part*). Null for
+ * every other voice, also for a part that names no instrument ("Part 6 in
+ * Eb"): its label is already this name.
+ */
+export function flexVoiceName(assigned: AssignedInstrument | null | undefined): string | null {
+  if (!assigned?.part || isHandMade(assigned)) return null
+  return `${flexPartTitle(assigned.part)}${assigned.key ? ` in ${assigned.key.replace(/♭/g, "b")}` : ""}`
+}
+
+/** The file of a flex sheet: its voice with the instrument after it, "Part 4 in
+ *  F (Horn)", since several instruments can share the voice. */
+function flexFileLabel(voice: string, assigned: AssignedInstrument, opts: { withClef?: boolean }): string {
+  const names = sharedPartNames(assigned.name).join(", ")
+  const number = voiceWord(assigned.voice) ?? (assigned.voice > 1 ? String(assigned.voice) : "")
+  const clef = opts.withClef && assigned.clef ? clefLabel(assigned.clef) : ""
+  const instrument = [names.charAt(0).toUpperCase() + names.slice(1), number, clef].filter(Boolean).join(" ")
+  return sanitiseFilename(`${voice} (${instrument})`)
 }
 
 /**
@@ -60,10 +85,11 @@ function sharedVoiceLabel(assigned: AssignedInstrument, opts: { withClef?: boole
 /**
  * Each instrument a shared part names as a plain voice, with the part's key
  * and voice number: "1st Bb Cornet/Trumpet" → cornet Bb 1 and trumpet Bb 1.
- * Empty for a part that is not shared.
+ * Empty for a part that is not shared, and in a flex set, where the sheet goes
+ * under its part alone.
  */
 export function sharedMembers(assigned: AssignedInstrument | null | undefined): AssignedInstrument[] {
-  if (!assigned || !isSharedPart(assigned.name)) return []
+  if (!assigned || assigned.part || !isSharedPart(assigned.name)) return []
   return sharedPartNames(assigned.name).map((name) => ({
     name,
     key: assigned.key,

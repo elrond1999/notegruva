@@ -3,13 +3,14 @@
  * does with the part number the analyze stage found on a sheet. Pure; the
  * database side is in run-analyze.ts.
  */
-import { flexPartNumber } from "@notegruva/parser"
+import { flexPartNumber, readFlexPart } from "@notegruva/parser"
 import { parseVoiceNameId, voiceNameId, type VoiceIdentity } from "@/lib/voice-names"
 
 /** A page with the voice it is on. */
 export interface PartPage {
   fileId: string
-  voice: VoiceIdentity
+  /** `label` is the printed or typed name of a voice made by hand. */
+  voice: VoiceIdentity & { label?: string }
   /** What analysis read on the page itself. Only needed on a page a person
    *  placed, whose voice was stored before parts were. */
   read?: { name: string; part?: string }
@@ -20,7 +21,8 @@ const withoutPart = ({ name, key, voice, clef }: VoiceIdentity): string => voice
 /**
  * The part of each page that has none, as `{ fileId: part }`.
  *
- * A page a person placed takes the part printed on it, when they put it on the
+ * A page a person placed takes the part in the voice's own name ("1 in Bb",
+ * typed with "Ny stemme"), else the part printed on it, when they put it on the
  * instrument the page names. The later pages of a part often leave the number
  * out: such a page takes the part of the other pages with the same voice, when
  * those all have the same one.
@@ -28,7 +30,9 @@ const withoutPart = ({ name, key, voice, clef }: VoiceIdentity): string => voice
 export function missingPageParts(pages: readonly PartPage[]): Map<string, string> {
   const found = new Map<string, string>()
   for (const { fileId, voice, read } of pages) {
-    if (!voice.part && read?.part && read.name === voice.name) found.set(fileId, read.part)
+    if (voice.part) continue
+    const part = readFlexPart([voice.label ?? ""]) ?? (read?.name === voice.name ? read.part : undefined)
+    if (part) found.set(fileId, part)
   }
   const partsOf = new Map<string, Set<string>>()
   for (const { fileId, voice } of pages) {
