@@ -866,6 +866,15 @@ printed text (2026-12-11: 2,962 pairs, 151 under 70% of the rhythm, 11 pages rea
   page of its set (`copies --pairs`) before calling it lost.
 - High rhythm with low pitch (under 0.5) finds trombone 1 behind trombone 2, which the rhythm alone passes.
 
+To try other levels or other candidate sets for the music pass without reading bar facts again, score every pair of
+shown pages once: `music-matrix.mts <outDir> --org <orgId>` (from `apps/web`, about 20 minutes for 2,618 pages, 27 MB).
+It writes `pages.json` and an n x n float32 `matrix.f32` of `barScore`, scores only. The replay that set the levels of
+`docs/changes/music-sorts-more/` (2026-12-11) treats every sorted page as unsorted, with the pass's own rules, and once
+more with the page's own set taken away (its song has no set, so every placement is wrong). Two lessons from it:
+reference pages must be named pages (with every page of a set as a reference, two *Musikk fra Snøfall* strays in
+*Highlights from FROZEN* pulled seven more Snøfall pages there at 28 to 47), and only 869 of 2,487 sorted pages had a
+stored staff width, so a replay that needs it covers a third of the library.
+
 A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
 credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
 proven: `runAnalyze` reads the set's pages with no `order by`, and `deduplicateNames` takes the first spelling
