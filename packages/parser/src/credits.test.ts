@@ -222,3 +222,25 @@ describe("extractCredits: arranged for an ensemble", () => {
     expect(extractCredits(["Arr: for korps av Idar Torskangerpoll"]).credits.arrangers).toEqual(["Idar Torskangerpoll"])
   })
 })
+
+describe("extractCredits: a colon next to the name", () => {
+  it.each([
+    ["arr. : Roland Smeets", "Roland Smeets"],
+    ["Arr.: Haakon Esplo", "Haakon Esplo"],
+    ["Arr: Idar Torskangerpoll", "Idar Torskangerpoll"],
+    ["Arr. John Moss", "John Moss"],
+    ["Arr.: by John Moss", "John Moss"],
+    ["Arr.: Rulf Lenting:", "Rulf Lenting"],
+    ["Arranged by : John Moss", "John Moss"],
+  ])("reads %j as the name alone", (line, name) => {
+    expect(extractCredits([line]).credits.arrangers).toEqual([name])
+  })
+
+  it("reads no name from 'Arr.: for korps'", () => {
+    expect(extractCredits(["Arr.: for korps"]).credits.arrangers).toEqual([])
+  })
+
+  it("drops it from a composer too", () => {
+    expect(extractCredits(["Musikk av : Geir Bøhren"]).credits.composers).toEqual(["Geir Bøhren"])
+  })
+})
