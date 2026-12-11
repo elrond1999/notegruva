@@ -32,8 +32,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
-      - run: flyctl config validate --strict --config fly.staging.toml
+      - name: Check the staging TOML and deployment target
+        run: |
+          python3 - <<'PY'
+          import tomllib
+
+          with open('fly.staging.toml', 'rb') as config_file:
+              config = tomllib.load(config_file)
+          if config['app'] != 'notegruva-elrond1999':
+              raise SystemExit('fly.staging.toml must target the staging app')
+          if config['http_service']['processes'] != ['app'] or 'app' not in config['processes']:
+              raise SystemExit('fly.staging.toml must route HTTP to the staging web process')
+          PY
 
   deploy:
     name: Deploy staging
@@ -62,6 +72,7 @@ jobs:
           if [ -n "$ACTIONS_KEY" ]; then
             args+=(--build-secret "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$ACTIONS_KEY")
           fi
+          flyctl config validate --strict --config fly.staging.toml
           flyctl deploy --app notegruva-elrond1999 --config fly.staging.toml \
             --remote-only --depot=false --process-groups app --strategy rolling \
             --max-concurrent 1 --ha=false "${args[@]}"
