@@ -108,6 +108,32 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
     expect(await sortPlanState(ORG, plan)).toMatchObject({ ignore: [], putIn: [], refused: [], pagesDone: 2 })
   })
 
+  it("puts a page hidden behind another page of its part back on the voice, once the set is analyzed", async () => {
+    const db = connectTestDb()
+    const set = await seedSet("Marum", 3, { pipelineStatus: "analyzing" })
+    const [front, back] = set.pages
+    const voice = { name: "xylophone", key: "", voice: 1 }
+    await db.update(files).set({ assignedInstrument: { ...voice, pageIndex: 2 }, pageCategory: "instrument" }).where(eq(files.id, back))
+    await db.update(files).set({ duplicateOfId: back }).where(eq(files.id, front))
+    const plan = parseSortPlan({ place: [], merge: [], voices: [{ page: front, like: back }] })
+    expect(await sortPlanState(ORG, plan)).toMatchObject({ revoice: [], voicesWaiting: 1, refused: [] })
+
+    await db.update(noteSets).set({ pipelineStatus: "done" })
+    await applySortPlan(ORG, await sortPlanState(ORG, plan), () => undefined)
+    const [shown] = await db.select().from(files).where(eq(files.id, front))
+    expect(shown).toMatchObject({ duplicateOfId: null, assignedInstrument: voice, assignedInstrumentSource: "manual", pageCategory: "instrument" })
+    expect(shown.assignedInstrument).not.toHaveProperty("pageIndex")
+    expect(await sortPlanState(ORG, plan)).toMatchObject({ revoice: [], voicesWaiting: 0, refused: [] })
+    const second = parseSortPlan({ place: [], merge: [], voices: [{ page: front, like: back, voice: 2 }] })
+    expect((await sortPlanState(ORG, second)).revoice).toMatchObject([{ page: front, instrument: { ...voice, voice: 2 }, hidden: false }])
+
+    const none = parseSortPlan({ place: [], merge: [], voices: [{ page: front, like: set.pages[2] }] })
+    expect((await sortPlanState(ORG, none)).refused).toHaveLength(1)
+    await db.update(noteSets).set({ approvedAt: new Date() })
+    await db.update(files).set({ duplicateOfId: back }).where(eq(files.id, front))
+    expect((await sortPlanState(ORG, plan)).refused).toHaveLength(1)
+  })
+
   it("refuses approved sets, sets held by a sync, busy sets and another org's pages, before writing", async () => {
     const approved = await seedSet("Approved", 1, { approvedAt: new Date() })
     const synced = await seedSet("Synced", 1, { externalIngestStatus: "queued" })

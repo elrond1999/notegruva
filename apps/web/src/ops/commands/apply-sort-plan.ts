@@ -6,10 +6,11 @@
  *   pnpm ops apply-sort-plan --org <orgId> --plan <file.json> --execute
  *
  * The file: { "place": [{ "from"?: [set ids], "to": set id or "new", "pages" }], "merge": [{ "from", "into" }],
- *             "titles"?: [{ "page", "title" }], "ignore"?: [pages of "place" to set aside once moved] }
+ *             "titles"?: [{ "page", "title" }], "ignore"?: [pages of "place" to set aside once moved],
+ *             "voices"?: [{ "page", "like": a page with that voice, "voice"?: another number }] }
  * (lib/sort-plan.ts). Run it again after a stop: what is done is skipped.
  *
- * Titles are set by a second run, after the analysis, which writes its own.
+ * Titles and voices are set by a second run, after the analysis, which writes its own.
  *
  * Nothing is analyzed here. The changed sets are left "file_processing" and the
  * recovery sweep (lib/ingest-recovery.ts) starts them on a worker. It leaves
@@ -44,9 +45,11 @@ export const applySortPlanCommand = defineOpsCommand({
     if (state.ignore.length > 0) log(`set ${state.ignore.length} of the pages aside (ignored) in their set`)
     for (const t of state.retitle) log(`title ${t.was ?? "(none)"} → ${t.title}`)
     if (state.titlesWaiting > 0) log(`${state.titlesWaiting} titles wait for the moves and the analysis: run again after`)
+    for (const v of state.revoice) log(`page ${v.page} → ${v.instrument.name} ${v.instrument.voice}${v.hidden ? " (hidden as a copy now)" : ""}`)
+    if (state.voicesWaiting > 0) log(`${state.voicesWaiting} voices wait for the moves and the analysis: run again after`)
     log(`already done: ${state.pagesDone} pages, ${state.mergesDone} merges`)
     if (state.refused.length > 0) throw new Error(`Refused:\n  ${state.refused.join("\n  ")}`)
-    const changes = state.putIn.length + state.merge.length + state.retitle.length + state.ignore.length
+    const changes = state.putIn.length + state.merge.length + state.retitle.length + state.ignore.length + state.revoice.length
     if (changes === 0) return
 
     const touched = [...state.takeOut.map((s) => s.from), ...state.putIn.map((s) => s.to), ...state.merge.map((s) => s.into)]
@@ -55,7 +58,7 @@ export const applySortPlanCommand = defineOpsCommand({
       .from(noteSets)
       .innerJoin(ingestBatches, eq(ingestBatches.stagingNoteSetId, noteSets.id))
       .where(and(eq(noteSets.orgId, options.org), inArray(noteSets.id, touched.filter((id) => id !== "new"))))
-    await apply(`move ${state.putIn.reduce((n, s) => n + s.pages.length, 0)} pages, merge ${state.merge.length} sets and set ${state.retitle.length} titles`, () =>
+    await apply(`move ${state.putIn.reduce((n, s) => n + s.pages.length, 0)} pages, merge ${state.merge.length} sets, set ${state.retitle.length} titles and ${state.revoice.length} voices`, () =>
       applySortPlan(options.org, state, log),
     )
     if (own.length > 0) log(`press "Kjør på nytt → Analyse" on: ${own.map((s) => s.title).join(", ")}`)

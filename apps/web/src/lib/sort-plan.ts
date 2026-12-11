@@ -26,6 +26,7 @@ import { movePagesToStaging } from "@/lib/note-set-split"
 import { setPageVerdict } from "@/lib/page-review"
 import { resetForRerun } from "@/lib/reprocess"
 import { isSyncLocked } from "@/lib/sync-lock"
+import { refreshVoiceSummary } from "@/lib/voice-summary"
 
 export interface SortPlan {
   /** Pages to put in a set: `from` lists the sets they are in now (left out: all unsorted), `to` a set or "new". */
@@ -44,6 +45,14 @@ export interface SortPlan {
    * the song false missing parts.
    */
   ignore: string[]
+  /**
+   * Pages to put on the voice `like` has, in the same set: one hidden as a copy
+   * of a page it is not (page 1 behind page 2) is shown again by it, as "Flytt
+   * denne versjonen til en stemme…" does. Waits for the analysis like `titles`,
+   * since an analysis decides the copies again. `voice` gives another number
+   * than `like` has, for a part no page is on yet (trombone 2 like trombone 1).
+   */
+  voices: Array<{ page: string; like: string; voice?: number }>
 }
 
 /** Reads a plan file's JSON. Throws on anything that is not a plan. */
@@ -74,6 +83,12 @@ export function parseSortPlan(value: unknown): SortPlan {
     if (typeof title !== "string" || title.trim() === "") throw new Error("Bad plan: an empty title")
     return { page: id(page), title: title.trim() }
   })
+  const voices = list(plan.voices ?? [], "voices").map((v) => {
+    const { page, like, voice } = record(v)
+    if (voice === undefined) return { page: id(page), like: id(like) }
+    if (typeof voice !== "number" || !Number.isInteger(voice) || voice < 1) throw new Error("Bad plan: not a voice number")
+    return { page: id(page), like: id(like), voice }
+  })
   const pages = place.flatMap((p) => p.pages)
   if (new Set(pages).size !== pages.length) throw new Error("Bad plan: a page is listed twice")
   const ignore = list(plan.ignore ?? [], "ignore").map(id)
@@ -85,7 +100,7 @@ export function parseSortPlan(value: unknown): SortPlan {
   if (new Set(gone).size !== gone.length || gone.some((g) => used.includes(g))) {
     throw new Error("Bad plan: a set that is merged away is used in another step")
   }
-  return { place, merge, titles, ignore }
+  return { place, merge, titles, ignore, voices }
 }
 
 export interface SortPlanState {
@@ -99,11 +114,32 @@ export interface SortPlanState {
   /** Titles that can be set now, and how many wait for an analysis or a move. */
   retitle: Array<{ setId: string; was: string | null; title: string }>
   titlesWaiting: number
+  /** Voices that can be set now, and how many wait as titles do. */
+  revoice: Array<{ setId: string; page: string; instrument: Voice; hidden: boolean }>
+  voicesWaiting: number
   /** Why the plan cannot run. Nothing is written while there is one. */
   refused: string[]
   titles: Map<string, string>
   pagesDone: number
   mergesDone: number
+}
+
+interface Voice {
+  name: string
+  key: string
+  voice: number
+  clef?: string
+}
+
+/** The voice stored on a page, without which page of the voice it is. Null when it has none. */
+function storedVoice(stored: unknown): Voice | null {
+  if (typeof stored !== "object" || stored === null) return null
+  const { pageIndex: _, ...rest } = stored as Voice & { pageIndex?: number }
+  return rest
+}
+
+function sameVoice(a: Voice | null, b: Voice): boolean {
+  return a !== null && a.name === b.name && a.key === b.key && a.voice === b.voice && a.clef === b.clef
 }
 
 async function holderIds(orgId: string): Promise<Set<string>> {
@@ -215,10 +251,31 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
     else if (set.approvedAt || isSyncLocked(set.sync)) refused.push(`"${set.title}" is approved or being sent, its title is left alone`)
     else retitle.push({ setId: set.id, was: set.title, title })
   }
+  const revoice: SortPlanState["revoice"] = []
+  let voicesWaiting = 0
+  for (const { page, like, voice } of plan.voices) {
+    const rows = await db
+      .select({ id: files.id, setId: noteSets.id, title: noteSets.title, status: noteSets.pipelineStatus, approvedAt: noteSets.approvedAt, sync: noteSets.externalIngestStatus, instrument: files.assignedInstrument, behind: files.duplicateOfId })
+      .from(files)
+      .innerJoin(noteSets, eq(noteSets.id, files.noteSetId))
+      .where(and(inArray(files.id, [page, like]), eq(noteSets.orgId, orgId)))
+    const [own, model] = [rows.find((r) => r.id === page), rows.find((r) => r.id === like)]
+    const wanted = storedVoice(model?.instrument)
+    if (wanted && voice) wanted.voice = voice
+    if (!own || !model) refused.push(`page ${own ? like : page}: not found`)
+    else if (moving || own.status !== "done") voicesWaiting++
+    else if (own.setId !== model.setId) refused.push(`page ${page} is not in the set of ${like}`)
+    else if (!wanted) refused.push(`page ${like} has no voice`)
+    else if (own.behind === null && sameVoice(storedVoice(own.instrument), wanted)) continue
+    else if (own.approvedAt || isSyncLocked(own.sync)) refused.push(`"${own.title}" is approved or being sent, its voices are left alone`)
+    else revoice.push({ setId: own.setId, page, instrument: wanted, hidden: own.behind !== null })
+  }
   return {
     ignore,
     retitle,
     titlesWaiting,
+    revoice,
+    voicesWaiting,
     takeOut: [...takeOut].map(([from, list]) => ({ from, pages: list })),
     putIn,
     merge,
@@ -257,4 +314,20 @@ export async function applySortPlan(orgId: string, state: SortPlanState, log: (l
     await db.update(noteSets).set({ title, updatedAt: new Date() }).where(and(eq(noteSets.id, setId), eq(noteSets.orgId, orgId)))
     log(`titled "${title}"`)
   }
+  for (const { page, instrument, hidden } of state.revoice) {
+    await db
+      .update(files)
+      .set({
+        assignedInstrument: instrument,
+        assignedInstrumentSource: "manual",
+        pageCategory: "instrument",
+        pageCategorySource: "manual",
+        voiceUnassignedAt: null,
+        duplicateOfId: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(files.id, page))
+    log(`page ${page} is ${instrument.name} ${instrument.voice}${hidden ? ", shown again" : ""}`)
+  }
+  for (const setId of new Set(state.revoice.map((r) => r.setId))) await refreshVoiceSummary(setId)
 }
