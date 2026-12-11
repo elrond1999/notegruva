@@ -98,6 +98,19 @@ kill_timeout = 60
   # Keep MAX_FLEET == the provisioned worker count (firing more just queues).
   MAX_FLEET = '8'
   PAGES_PER_MACHINE = '10'
+
+  # On-demand OCR worker example from the staging app's [env] section.
+  # Use these values in the staging app's config. See docs/spec/operations.md
+  # for the required Fly secrets and how scaling works.
+  # FLY_EPHEMERAL_WORKER_REGION = 'fra'
+  # FLY_EPHEMERAL_WORKER_CPU_KIND = 'performance'
+  # FLY_EPHEMERAL_WORKER_CPUS = '1'
+  # FLY_EPHEMERAL_WORKER_MEMORY_MB = '2048'
+  # MAX_FLEET = '4'
+  # PAGES_PER_MACHINE = '20'
+  # OCR_CONCURRENCY = '1'
+  # WORKER_IDLE_EXIT_MS = '120000'
+
   # Stale-claim sweep: a file may sit `processing` this long before a sibling
   # reclaims it. Must exceed worst-case single-file extract but stay small so a
   # reaped/crashed worker's straggler page is reclaimed fast. Measured per-file

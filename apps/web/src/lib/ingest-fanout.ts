@@ -40,7 +40,13 @@ function claimHeaders(): Record<string, string> {
 }
 
 /** Upper bound on concurrent drainers — must not exceed the provisioned worker pool. */
-const MAX_FLEET = Number(process.env.MAX_FLEET) || 8
+/** Read a positive integer deployment setting, using the default when unset or invalid. */
+export function positiveIngestInt(value: string | undefined, fallback: number): number {
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+const MAX_FLEET = positiveIngestInt(process.env.MAX_FLEET, 8)
 
 /** `MAX_FLEET`: the most workers the kick or a warm-up asks for. */
 export function maxFleet(): number {
@@ -48,7 +54,7 @@ export function maxFleet(): number {
 }
 
 /** Target pages per drainer; sets how aggressively queue depth maps to width. */
-const PAGES_PER_MACHINE = Number(process.env.PAGES_PER_MACHINE) || 10
+const PAGES_PER_MACHINE = positiveIngestInt(process.env.PAGES_PER_MACHINE, 10)
 
 /**
  * How many claim requests to fire for `pendingCount` queued files:
