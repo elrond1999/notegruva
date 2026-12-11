@@ -3,15 +3,16 @@
  * (`music_matches` with no `placed_at`) is shown in the staging area as a
  * suggestion with the reason "samme musikk" (docs/spec, *Matching by
  * music*). Only for an org with the `music` flag: remove the flag and the
- * suggestions are gone.
+ * suggestions are gone. A match stored under today's level for a suggestion
+ * (`MUSIC_SUGGEST`, raised from 8 to 15 on 2026-12-11) is not shown.
  */
 import { db } from "@/db/index"
 import { musicMatches, noteSets, stagingSuggestionDismissals } from "@/db/schema"
 import { orgHasFeature } from "@/lib/org-features"
 import { setsThatTakePages } from "@/lib/pickable-sets"
-import { suggestedSets } from "@notegruva/core/music"
+import { MUSIC_SUGGEST, suggestedSets } from "@notegruva/core/music"
 import type { PageSuggestion } from "@notegruva/core/pipeline"
-import { and, eq, inArray, isNull } from "drizzle-orm"
+import { and, eq, gte, inArray, isNull } from "drizzle-orm"
 
 /**
  * The sets each of these staged pages may belong to by its music. `pages`
@@ -34,7 +35,7 @@ export async function suggestByMusic(
       nextScore: musicMatches.nextScore,
     })
     .from(musicMatches)
-    .where(and(eq(musicMatches.orgId, orgId), inArray(musicMatches.fileId, ids), isNull(musicMatches.placedAt)))
+    .where(and(eq(musicMatches.orgId, orgId), inArray(musicMatches.fileId, ids), isNull(musicMatches.placedAt), gte(musicMatches.score, MUSIC_SUGGEST)))
   // The flag is asked last: most orgs have no match to show, and need no lookup.
   if (matches.length === 0 || !(await orgHasFeature(orgId, "music"))) return []
 
@@ -76,7 +77,7 @@ export async function isMusicSuggestion(orgId: string, fileIds: string[], noteSe
       nextScore: musicMatches.nextScore,
     })
     .from(musicMatches)
-    .where(and(eq(musicMatches.orgId, orgId), inArray(musicMatches.fileId, fileIds), isNull(musicMatches.placedAt)))
+    .where(and(eq(musicMatches.orgId, orgId), inArray(musicMatches.fileId, fileIds), isNull(musicMatches.placedAt), gte(musicMatches.score, MUSIC_SUGGEST)))
   const naming = new Set(matches.filter((m) => suggestedSets(m).includes(noteSetId)).map((m) => m.fileId))
   return fileIds.every((id) => naming.has(id))
 }

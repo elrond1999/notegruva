@@ -3,8 +3,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { eq, sql } from "drizzle-orm"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { files, musicMatches, noteSets, omrJobs, stageRuns } from "@/db/schema"
+import { files, ingestBatches as ingestBatchesTable, manualActions, musicMatches, noteSets, omrJobs, stageRuns } from "@/db/schema"
 import { connectTestDb, disconnectTestDb, hasTestDb, resetDb } from "@/test/db"
+import { createId } from "@/lib/ids"
 import { readWaitingPages, seedMusicBatch, TUNE_SCORES } from "@/test/music-batch"
 
 // Placing pages re-arms the target's ready-check through the kick module.
@@ -253,6 +254,107 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
     expect(await queueMusicPass(batch.batchId, ORG)).toMatchObject({ status: "skipped" })
     // The set it was moved out of is not suggested for it.
     expect((await loadStagingArea(ORG)).suggestions).toEqual([])
+  })
+
+  it("places an unsorted page in a set of an earlier batch, with no staff width to go by", async () => {
+    const earlier = await seedMusicBatch({ orgId: ORG, unsorted: [], sets: [{ title: "Loch Lomond", tunes: ["tune-b"] }], staffWidth: 0.6 })
+    const batch = await seedMusicBatch({ orgId: ORG, unsorted: ["tune-a"], sets: [{ title: "Amazing Grace", tunes: ["tune-c"] }] })
+    await queueMusicPass(batch.batchId, ORG)
+    await readWaitingPages(batch, earlier)
+    expect(await finishMusicPass(batch.batchId)).toMatchObject({ matched: 1, placed: 1 })
+    expect(await setOf(batch.unsorted[0])).toBe(earlier.sets[0].id)
+  })
+
+  it("moves a page that is in a set by scan order to the set its music clearly belongs to", async () => {
+    const batch = await seedMusicBatch({
+      orgId: ORG,
+      unsorted: [],
+      sets: [
+        { title: "Loch Lomond", tunes: ["tune-b"] },
+        { title: "Amazing Grace", tunes: ["tune-c", "tune-d"], untitled: ["tune-a"] },
+      ],
+    })
+    const stray = batch.sets[1].fileIds[2]
+    const queued = await queueMusicPass(batch.batchId, ORG)
+    expect(queued).toMatchObject({ status: "queued", pages: 1 })
+    await readWaitingPages(batch)
+    expect(await finishMusicPass(batch.batchId)).toMatchObject({ placed: 1, movedOut: 1, suggested: 0 })
+    expect(await setOf(stray)).toBe(batch.sets[0].id)
+    const [match] = await matches()
+    expect(match).toMatchObject({ fileId: stray, noteSetId: batch.sets[0].id, nextNoteSetId: batch.sets[1].id })
+    expect(match.placedAt).not.toBeNull()
+  })
+
+  it("leaves a page in its set when the set is approved, or a person placed the page", async () => {
+    const spec = {
+      orgId: ORG,
+      unsorted: [] as [],
+      sets: [
+        { title: "Loch Lomond", tunes: ["tune-b" as const] },
+        { title: "Amazing Grace", tunes: ["tune-c" as const, "tune-d" as const], untitled: ["tune-a" as const] },
+      ],
+    }
+    const approved = await seedMusicBatch(spec)
+    await connectTestDb()
+      .update(noteSets)
+      .set({ approvedAt: new Date(Date.now() + 60_000) })
+      .where(eq(noteSets.id, approved.sets[1].id))
+    await queueMusicPass(approved.batchId, ORG)
+    await readWaitingPages(approved)
+    expect(await finishMusicPass(approved.batchId)).toMatchObject({ placed: 0, movedOut: 0 })
+    expect(await setOf(approved.sets[1].fileIds[2])).toBe(approved.sets[1].id)
+
+    await resetDb()
+    const placed = await seedMusicBatch(spec)
+    const page = placed.sets[1].fileIds[2]
+    await connectTestDb()
+      .insert(manualActions)
+      .values({ id: createId(), orgId: ORG, noteSetId: placed.sets[1].id, action: "move", fileIds: [page] })
+    expect(await queueMusicPass(placed.batchId, ORG)).toEqual({ status: "skipped", reason: "no candidates" })
+  })
+
+  it("waits for the set's analysis before moving a page out of it", async () => {
+    const batch = await seedMusicBatch({
+      orgId: ORG,
+      unsorted: [],
+      sets: [
+        { title: "Loch Lomond", tunes: ["tune-b"] },
+        { title: "Amazing Grace", tunes: ["tune-c", "tune-d"], untitled: ["tune-a"], set: { pipelineStatus: "file_processing" } },
+      ],
+    })
+    await connectTestDb().update(ingestBatchesTable).set({ groupedAt: new Date() }).where(eq(ingestBatchesTable.id, batch.batchId))
+    await queueMusicPass(batch.batchId, ORG)
+    await readWaitingPages(batch)
+    expect(await finishMusicPass(batch.batchId)).toMatchObject({ placed: 0, waiting: 1 })
+    const jobs = await connectTestDb().select().from(omrJobs)
+    expect(jobs.every((j) => j.scoredAt === null)).toBe(true)
+
+    await connectTestDb().update(noteSets).set({ pipelineStatus: "done" }).where(eq(noteSets.id, batch.sets[1].id))
+    expect(await finishMusicPass(batch.batchId)).toMatchObject({ placed: 1, movedOut: 1, waiting: 0 })
+    expect((await connectTestDb().select().from(omrJobs)).every((j) => j.scoredAt !== null)).toBe(true)
+  })
+
+  it("does not place a page between two sets of the batch that share music", async () => {
+    const batch = await seedMusicBatch({
+      orgId: ORG,
+      unsorted: ["tune-a"],
+      sets: [
+        { title: "Loch Lomond", tunes: ["tune-a"] },
+        { title: "Amazing Grace", tunes: ["tune-b"] },
+      ],
+    })
+    await queueMusicPass(batch.batchId, ORG)
+    await readWaitingPages(batch)
+    expect(await finishMusicPass(batch.batchId)).toMatchObject({ matched: 1, placed: 0, suggested: 1 })
+    expect(await setOf(batch.unsorted[0])).toBe(batch.stagingId)
+  })
+
+  it("no longer shows a match stored under the level for a suggestion", async () => {
+    const batch = await fourTunes()
+    const [page] = batch.unsorted
+    await connectTestDb().insert(musicMatches).values({ fileId: page, noteSetId: batch.sets[1].id, orgId: ORG, score: 10 })
+    expect((await loadStagingArea(ORG)).suggestions).toEqual([])
+    expect(await isMusicSuggestion(ORG, [page], batch.sets[1].id)).toBe(false)
   })
 
   it("the sweep starts the machine while pages wait, and judges a batch whose last answer never came", async () => {

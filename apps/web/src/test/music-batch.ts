@@ -49,7 +49,13 @@ export interface MusicBatchSpec {
   /** One unsorted page per tune. */
   unsorted: Tune[]
   /** Sets the batch's titled pages went to: one page per tune. */
-  sets: Array<{ title: string; tunes: Tune[]; set?: Parameters<typeof seedNoteSet>[0] }>
+  sets: Array<{
+    title: string
+    tunes: Tune[]
+    /** Pages in the set by scan order: they print no title. */
+    untitled?: Tune[]
+    set?: Parameters<typeof seedNoteSet>[0]
+  }>
   staffWidth?: number
   channel?: string
   /** A title the unsorted pages print large, as a part page does (a weak title). */
@@ -99,6 +105,7 @@ export async function seedMusicBatch(spec: MusicBatchSpec): Promise<SeededBatch>
     const id = await seedNoteSet({ orgId: spec.orgId, title: s.title, pipelineStatus: "done", storageMode: "local", ...s.set })
     const fileIds: string[] = []
     for (const tune of s.tunes) fileIds.push(await addPage(id, tune, s.title))
+    for (const tune of s.untitled ?? []) fileIds.push(await addPage(id, tune, null))
     sets.push({ id, fileIds })
   }
   const unsorted: string[] = []
@@ -120,11 +127,11 @@ export async function seedMusicBatch(spec: MusicBatchSpec): Promise<SeededBatch>
 }
 
 /** What the OMR service does for every page that waits: reads it, stores its bar facts. */
-export async function readWaitingPages(batch: SeededBatch): Promise<number> {
+export async function readWaitingPages(batch: SeededBatch, ...earlier: SeededBatch[]): Promise<number> {
   const db = connectTestDb()
   const waiting = await db.select({ fileId: omrJobs.fileId }).from(omrJobs).where(eq(omrJobs.status, "pending"))
   for (const { fileId } of waiting) {
-    const tune = batch.tunes.get(fileId)
+    const tune = [batch, ...earlier].map((b) => b.tunes.get(fileId)).find((t) => t !== undefined)
     if (tune === undefined) throw new Error("a page outside the batch was queued")
     await storeBarFacts(fileId, tuneFacts(tune), getStorage("local"))
     await db.update(omrJobs).set({ status: "done" }).where(eq(omrJobs.fileId, fileId))

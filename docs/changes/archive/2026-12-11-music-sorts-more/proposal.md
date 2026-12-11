@@ -1,6 +1,6 @@
 # Music sorts more pages by itself, and suggests less
 
-Status: proposed <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-11
 
 ## Why
@@ -68,7 +68,10 @@ Suggestions on the same hard pages, after placing at 25:
 - 2026-12-11: The shared-music rule only looks at candidate sets of the same batch. Across the whole library it held back far too much (a medley of carols shares music with nine sets) and caught no wrong placement the lead of 15 did not catch.
 - 2026-12-11: Across batches there is no staff-width filter, so more reference pages must be read: up to three named pages of each set, once, then kept. In the pilot org every page is read already.
 
+- 2026-12-11 (owner): Approved at 25 and lead 15. A page that music moves out of its set just moves, like any page sorting places: no extra notice (the owner's rule that a clear match acts by itself).
+- 2026-12-11: For a set of another batch the pass scores the page against at most six of the set's named pages that are read already: the same printed page number first, then the nearest number of bars read. Scoring against every named page costs about 2 ms a pair, near 2,000 pairs a page, too much for the web machine. Replayed: six pages gave the same placements as every page (17 unsorted pages placed right, 13 moved right, the same 2 that belong in approved sets), three pages lost 3. A set with fewer than three read named pages gets up to three of them read once.
+- 2026-12-11: A page a person placed (a `manual_actions` row naming it since the batch arrived) is never moved by music.
+
 ## Open questions
 
-1. Place at 25 (proposed), or at 20? 20 places about 50% more hard pages in the batch replay, with no wrong placement there, but no margin left across the library.
-2. Should a page that moves out of its set by music say so somewhere (for example a line in the batch email), or just move, like any page sorting places?
+None.

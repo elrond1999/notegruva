@@ -830,6 +830,18 @@ After the production re-run, `npx tsx $X check $R/new.json <noteSetId> [...]` co
 with the rehearsal, page by page and field by field. Run it before the reset too: it then shows what
 the re-run is expected to change (0 for a set the rehearsal left alone).
 
+### Rehearse the music pass (added 2026-12-11)
+
+`rehearse-reanalyze.mts export` also copies `omr_jobs`, `music_matches` and `manual_actions`. Bar facts live in
+storage, not the database: copy them to a local blob dir first (read only, `readBarFacts` then `storeBarFacts` into
+`getStorage("local")`, with `LOCAL_BLOB_DIR=<dir>`; the local provider writes under `BLOB_PATH_PREFIX`, `development`
+when unset, so run the pass with the same prefix the copy used). Then call `finishMusicPass` for each grouped batch
+against the local copy, with `@/lib/auth` (flag `music`), `@/lib/omr-machine`, `@/lib/reprocess` and `@/lib/ingest-kick`
+mocked. Run it as a plain vitest file in the `unit` project: the `db` project's global setup migrates the database and
+fails on a loaded copy. To see what the pass would have done before a person sorted by hand, load an older backup of
+the org (the sort-plan backups) with the music tables of today. A replay of the levels says what the rules do; the
+rehearsal also finds what the data does (a page credited to another arranger of the same carol, in December 2026).
+
 ### Rehearse moves and merges (added 2026-12-11)
 
 `pnpm ops apply-sort-plan` applies a list of page moves and set merges. Before `--execute` on production, run it on
