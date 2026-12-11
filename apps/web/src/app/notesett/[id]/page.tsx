@@ -1,6 +1,7 @@
 import { db } from "@/db/index"
 import { noteSets, files, stageRuns, externalSessions } from "@/db/schema"
 import { and, eq, asc, inArray } from "drizzle-orm"
+import { extractForBrowser } from "@/lib/stored-extract"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { NoteSetDetail } from "./_components/note-set-detail"
@@ -90,7 +91,7 @@ export default async function NoteSetPage({
   const extractRuns =
     fileIds.length > 0
       ? await db
-          .select({ fileId: stageRuns.fileId, result: stageRuns.result })
+          .select({ fileId: stageRuns.fileId, result: extractForBrowser })
           .from(stageRuns)
           .where(
             and(

@@ -3,6 +3,7 @@
 import { db } from "@/db/index"
 import { files, noteSets, stageRuns } from "@/db/schema"
 import { and, eq, inArray, sql } from "drizzle-orm"
+import { extractForBrowser } from "@/lib/stored-extract"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { getStorage, detectModeFromUrl, type BlobStorage } from "@/lib/storage"
@@ -111,7 +112,7 @@ export async function getFileStatuses(ids: string[], noteSetId: string): Promise
   const extractRuns = await db
     .select({
       fileId: stageRuns.fileId,
-      result: stageRuns.result,
+      result: extractForBrowser,
     })
     .from(stageRuns)
     .where(

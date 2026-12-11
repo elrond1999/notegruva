@@ -24,6 +24,7 @@ import { pipelineLog, pipelineTimed, checkAborted } from "@/lib/pipeline-log"
 import { logger } from "@/lib/log"
 import { withOrgFeature } from "@/lib/org-features"
 import { getStorage } from "@/lib/storage"
+import { storedExtract } from "@/lib/stored-extract"
 import { reconcileKeysWithinVoice } from "@/lib/key-consensus"
 import { refreshVoiceSummary } from "@/lib/voice-summary"
 import {
@@ -780,7 +781,7 @@ async function runAnalyzeScoped(
             await db
               .update(stageRuns)
               .set({
-                result: { ocrText: fresh.ocrText, lines: fresh.lines, rawLines: fresh.rawLines, pageHeight: fresh.pageHeight, pageWidth: fresh.pageWidth, symbolSource: fresh.symbolSource, imageHash: fresh.imageHash, ocrUpscaled: fresh.ocrUpscaled, detectedClef: fresh.detectedClef },
+                result: storedExtract(fresh),
                 updatedAt: new Date(),
               })
               .where(

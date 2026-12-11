@@ -2,6 +2,7 @@ import { db } from "@/db/index"
 import { files, stageRuns } from "@/db/schema"
 import type { BlobStorage } from "@/lib/storage"
 import { processFileBuffer } from "@/lib/process-file"
+import { storedExtract } from "@/lib/stored-extract"
 import { preparePageSlices } from "@/lib/prepare-page"
 import { createId } from "@/lib/ids"
 import { keepOriginalIfDue, keepSliceOriginal } from "@/lib/original-scan"
@@ -78,7 +79,7 @@ export async function processAndStore(
               signals: orientAnalysis.signals,
             }
           : stage.name === "extract"
-            ? { ocrText: extractResult.ocrText, lines: extractResult.lines, rawLines: extractResult.rawLines, pageHeight: extractResult.pageHeight, symbolSource: extractResult.symbolSource, imageHash: extractResult.imageHash, ocrUpscaled: extractResult.ocrUpscaled, detectedClef: extractResult.detectedClef }
+            ? storedExtract(extractResult)
             : {}
 
     await db
@@ -139,16 +140,7 @@ export async function processExtractOnly(
       .update(stageRuns)
       .set({
         status: "done",
-        result: {
-          ocrText: extractResult.ocrText,
-          lines: extractResult.lines,
-          rawLines: extractResult.rawLines,
-          pageHeight: extractResult.pageHeight,
-          symbolSource: extractResult.symbolSource,
-          imageHash: extractResult.imageHash,
-          ocrUpscaled: extractResult.ocrUpscaled,
-          detectedClef: extractResult.detectedClef,
-        },
+        result: storedExtract(extractResult),
         updatedAt: new Date(),
       })
       .where(eq(stageRuns.id, sr.id))
@@ -256,16 +248,7 @@ export async function processCleanedAndStore(
               signals: orientAnalysis.signals,
             }
           : stage.name === "extract"
-            ? {
-                ocrText: extractResult.ocrText,
-                lines: extractResult.lines,
-                rawLines: extractResult.rawLines,
-                pageHeight: extractResult.pageHeight,
-                symbolSource: extractResult.symbolSource,
-                imageHash: extractResult.imageHash,
-                ocrUpscaled: extractResult.ocrUpscaled,
-                detectedClef: extractResult.detectedClef,
-              }
+            ? storedExtract(extractResult)
             : {}
 
     await db
