@@ -354,7 +354,8 @@ export async function orient(
 
   // Build the paddle signal up front so we can decide whether Tesseract is even
   // worth running before paying for it.
-  const ocrSignal = buildOcrSignal(lines0, lines180, "paddle-ocr")
+  const reliable = hasReadableText(lines0) || hasReadableText(lines180)
+  const ocrSignal = buildOcrSignal(reliable ? lines0 : [], reliable ? lines180 : [], "paddle-ocr")
   const coarseSignal: OrientSignal = {
     orientation: coarseOrientation,
     confidence: coarseOrientation !== 0 ? 0.4 : 0,
@@ -369,7 +370,7 @@ export async function orient(
   // confident-looking verdict on the same garbage (observed: this overview page
   // reads as ~8 in scoreLines yet Tesseract votes 180 at 0.38 at some scales).
   const paddleReadability = scoreLines(lines0) + scoreLines(lines180)
-  const ocrLegible = paddleReadability >= OCR_READABILITY_LO
+  const ocrLegible = reliable && paddleReadability >= OCR_READABILITY_LO
 
   // ── Tesseract: secondary signal, run ONLY when it can change the verdict ──
   // Tesseract (`--psm 11`) is pathologically slow on dense music and almost
@@ -612,6 +613,12 @@ function emptyAnalysis(): OrientAnalysis {
     isBlank: true,
     imageType: "sheet",
   }
+}
+
+/** Blurred staves can produce many low-confidence strings upside down.
+ * Require some readable text before trusting the relative character count. */
+export function hasReadableText(lines: PaddleLine[]): boolean {
+  return lines.some(line => line.mean >= 0.5 && /[\p{L}\p{N}]{2}/u.test(line.text))
 }
 
 /** Score an array of OCR lines: sum(mean * text.length) */

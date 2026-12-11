@@ -1,3 +1,4 @@
+import { correctPerspective } from "./perspective.js"
 import sharp from "sharp"
 import type { CropBox } from "./types.js"
 
@@ -141,6 +142,7 @@ export async function enhanceScan(input: string | Buffer, bands: Bands, crop: Cr
       output[y * width + x] = Math.round(data[i] + ((data[i + width] ?? data[i]) - data[i]) * (source - row))
     }
   }
+  await correctPerspective(output, width, height)
   const left = Math.floor(crop.left * width / w), top = Math.floor(crop.top * scale)
   return sharp(output, { raw: { width, height, channels: 1 } })
     .extract({

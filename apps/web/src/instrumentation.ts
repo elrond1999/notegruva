@@ -50,6 +50,13 @@ export async function register() {
     startVoiceSummaryBackfill()
     startSyncQueue()
     startWorkerLoop()
+    if (process.env.FLY_PROCESS_GROUP === "app" && process.env.FLY_EPHEMERAL_WORKER_REGION) {
+      // Temporary workers disappear on a crash. This deployment has no
+      // permanent worker to pick up a claim once its lease expires.
+      import("@/lib/ephemeral-recovery")
+        .then(({ startEphemeralRecovery }) => startEphemeralRecovery())
+        .catch(err => log.error("page recovery start failed", err))
+    }
   }
 }
 
