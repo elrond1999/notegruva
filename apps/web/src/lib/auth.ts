@@ -19,6 +19,10 @@ const log = logger("server")
  *  as the session's `role` claim on org-scoped sessions. */
 const DIRECTOR_ROLE = "admin"
 
+export function getApprovedOrganizationId(): string | undefined {
+  return process.env.NOTEGRUVA_APPROVED_ORGANIZATION_ID?.trim() || undefined
+}
+
 /** Thrown when a request reaches a director-only handler without a matching
  *  session. Callers map this to HTTP 403. */
 export class NotDirectorError extends Error {
@@ -49,18 +53,22 @@ const membershipsCache = new Map<string, { list: OrgMembership[]; expiresAt: num
 /** The user's active organization memberships via the WorkOS API. Empty when
  *  the user belongs to no organization. */
 export async function listMemberships(userId: string): Promise<OrgMembership[]> {
+  const approvedOrgId = getApprovedOrganizationId()
   const cached = membershipsCache.get(userId)
   if (cached && cached.expiresAt > Date.now()) return cached.list
 
   const memberships = await getWorkOS().userManagement.listOrganizationMemberships({
     userId,
+    organizationId: approvedOrgId,
     statuses: ["active"],
   })
-  const list: OrgMembership[] = memberships.data.map((m) => ({
-    organizationId: m.organizationId,
-    organizationName: m.organizationName,
-    roleSlug: m.role.slug,
-  }))
+  const list: OrgMembership[] = memberships.data
+    .filter((m) => !approvedOrgId || (m.organizationId === approvedOrgId && m.status === "active"))
+    .map((m) => ({
+      organizationId: m.organizationId,
+      organizationName: m.organizationName,
+      roleSlug: m.role.slug,
+    }))
   membershipsCache.set(userId, { list, expiresAt: Date.now() + MEMBERSHIPS_TTL_MS })
   return list
 }
@@ -175,7 +183,9 @@ export type OrgContext =
 export async function resolveOrgContext(): Promise<OrgContext> {
   const { user, organizationId } = await withAuth()
   if (!user) throw new NotDirectorError("Ikke innlogget")
-  if (organizationId) return { status: "ok", orgId: organizationId }
+  if (organizationId && !getApprovedOrganizationId()) {
+    return { status: "ok", orgId: organizationId }
+  }
 
   const memberships = await listMemberships(user.id)
   if (memberships.length === 0) return { status: "none" }
@@ -210,7 +220,8 @@ export async function assertDirector(): Promise<void> {
   const { user, role } = await withAuth()
   if (!user) throw new NotDirectorError("Ikke innlogget")
 
-  const roleSlug = role ?? (await getMembership(user.id))?.roleSlug
+  const sessionRole = getApprovedOrganizationId() ? undefined : role
+  const roleSlug = sessionRole ?? (await getMembership(user.id))?.roleSlug
   if (roleSlug !== DIRECTOR_ROLE) {
     throw new NotDirectorError("Kontoen har ikke tilgang")
   }

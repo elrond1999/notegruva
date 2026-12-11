@@ -81,7 +81,13 @@ const handlers = {
   },
 }
 
-const area = (over: Partial<StagingArea>): StagingArea => ({ suggestions: [], sections: [], ignored: [], ...over })
+const area = (over: Partial<StagingArea>): StagingArea => ({
+  suggestions: [],
+  sections: [],
+  ignored: [],
+  ...over,
+  ocrTextByPageId: over.ocrTextByPageId ?? {},
+})
 
 /** Two holders, one selection across both: shift-click or Shift+arrow from
  *  the first grid into the second ticks pages in both. */

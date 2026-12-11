@@ -66,6 +66,7 @@ COPY packages/image/package.json packages/image/package.json
 COPY packages/log/package.json packages/log/package.json
 COPY packages/ocr/package.json packages/ocr/package.json
 COPY packages/parser/package.json packages/parser/package.json
+COPY packages/telemetry/package.json packages/telemetry/package.json
 COPY packages/vlm/package.json packages/vlm/package.json
 
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \

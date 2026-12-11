@@ -8,10 +8,15 @@ export { BLOB_CATEGORY_META } from "./types"
 let s3Instance: BlobStorage | undefined
 let localInstance: BlobStorage | undefined
 
+function createLocalStorage(): BlobStorage {
+  const bucket = process.env.TIGRIS_BLOB_BUCKET?.trim()
+  return bucket ? new S3BlobStorage(bucket) : new LocalBlobStorage()
+}
+
 /** Get the provider for the given storage mode. */
 export function getStorage(mode: StorageMode): BlobStorage {
   if (mode === "local") {
-    localInstance ??= new LocalBlobStorage()
+    localInstance ??= createLocalStorage()
     return localInstance
   }
   s3Instance ??= new S3BlobStorage()

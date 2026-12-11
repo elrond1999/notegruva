@@ -124,6 +124,8 @@ export interface PageEntry {
   scanCut?: unknown
   duplicates?: PageEntry[]
   extract?: ExtractMetadata | null
+  /** OCR text for the lightbox when the page list does not include full extract metadata. */
+  ocrText?: string
   parseResult?: ParseResultData | null
   localPreviewUrl?: string
   fileSize?: number

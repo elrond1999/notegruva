@@ -11,7 +11,7 @@ import { CreateNoteSetButton } from "../_components/create-note-set-button"
 import { UploadFilesLink } from "../_components/upload-files-link"
 import { HomeDropzone } from "../_components/home-dropzone"
 import { SelectionBar, SetSelectionProvider } from "../_components/set-selection"
-import { getOrgId } from "@/lib/auth"
+import { getOrgIdOrNull } from "@/lib/auth"
 import { DEMO_LIMIT_MESSAGE, SUPPORT_EMAIL, getDemoState } from "@/lib/org-plan"
 import { DemoNotice } from "../_components/demo-notice"
 import { ScanGuide } from "../_components/scan-guide"
@@ -51,7 +51,8 @@ import { isSyncCheckOpen, readSyncCheck } from "../_components/sync-check-model"
 import type { SyncProgressState } from "../_components/sync-steps"
 
 export default async function NoteSettPage() {
-  const orgId = await getOrgId()
+  const orgId = await getOrgIdOrNull()
+  if (!orgId) return null
   // Backstop for the SFTP gateway's quiet timer and the sweep (lib/ingest-batch.ts).
   await closeQuietBatches(orgId)
   const allRows = await db

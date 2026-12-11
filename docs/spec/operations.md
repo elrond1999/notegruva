@@ -4,6 +4,14 @@ Part of the technical specification. The index is `docs/spec.md`.
 
 ## Configuration
 
+### Staging deploys
+
+GitHub Actions deploys changes to app code or deployment configuration on `main` to the staging Fly app. `.github/workflows/staging-deploy.yml` builds `Dockerfile` with `fly.staging.toml`, rolls the web process group, and checks the staging database health endpoint. A manual run can redeploy `main`. Production release setup is deferred.
+
+Store an app-scoped Fly deploy token as `FLY_STAGING_API_TOKEN` in the GitHub `staging` environment. A `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` in that environment keeps server action IDs stable across staging builds. The staging Fly app holds its own database, WorkOS, Tigris and worker secrets.
+
+Staging uses a private Tigris bucket behind `local` storage references, so the web app and on-demand workers share the same blobs. The `library` prefix and existing `local:///` references still address those objects. `NOTEGRUVA_APPROVED_ORGANIZATION_ID` limits app access to active members of the staging organization and disables demo signup.
+
 ### Environment variables
 
 | Variable | Default | Purpose |
@@ -16,6 +24,10 @@ Part of the technical specification. The index is `docs/spec.md`.
 | `BLOB_PATH_PREFIX` | `development` | Object key prefix in S3 / subdirectory for local storage |
 | `LOCAL_BLOB_DIR` | `../../data/blobs` | Directory for local blob storage |
 | `DEFAULT_STORAGE_MODE` | `remote` | `local` or `remote` — default for new note sets |
+| `TIGRIS_BLOB_BUCKET` | — (Fly secret) | Private Tigris bucket used for `local` storage references when set. |
+| `TIGRIS_ENDPOINT` | `https://t3.storage.dev` | Tigris S3-compatible endpoint. |
+| `TIGRIS_ACCESS_KEY_ID`, `TIGRIS_SECRET_ACCESS_KEY` | — (Fly secrets) | Credentials for the private Tigris bucket. |
+| `NOTEGRUVA_APPROVED_ORGANIZATION_ID` | — (Fly secret) | WorkOS organization whose active members may use the deployment. Setting it also disables demo signup. |
 | `INGEST_CONCURRENCY` | `3` | Max concurrent page work (PDF split → blob/DB writes) in the upload handler |
 | `OCR_CONCURRENCY` | `2` (prod sets `1` in `fly.toml`) | Per-machine drain width — workers in `drainQueue`, and the global cap on concurrent PaddleOCR calls. Each page-pipeline already spawns several multi-threaded OCR subprocesses (orient fires 2 paddle concurrently, plus 2 tesseract only on legible-but-paddle-uncertain pages; extract fans out primary + one 2400 secondary pass), so on the 4-vCPU worker prod runs **`1`**: one page at a time per worker, with fleet-level parallelism doing the scaling (8 workers × 1 page). `4` thrashed the cores (load avg 33, zero completions — see `docs/ocr-vlm-analysis.md`). Memory no longer sets this: since 2026-11-09 two pages at once peak near 1.5 GB, so `2` fits an 8 GB worker; CPU is the open question (about 1.24x pages per worker in a 4-CPU test, see the diagnose skill, *Per-page memory peak*). Only meaningful on the `worker` group (web runs no OCR). |
 | `OMP_NUM_THREADS` | — (prod sets `2` in `fly.toml`) | Caps OpenMP threads per OCR subprocess so the orient paddle pair doesn't fan out to all cores. Honoured by `onnxruntime`/paddle when built with OpenMP. **Tesseract ignores it**: the spawn site hard-sets `OMP_THREAD_LIMIT=1` on its children, because the OpenMP tesseract build collapses under multi-process contention (orient's concurrent 0°/180° pair spin-waited past 120 s on the 4-vCPU worker; single-threaded the pair takes ~1.3 s). Worker-only. |
