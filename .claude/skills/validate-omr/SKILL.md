@@ -147,3 +147,10 @@ To use the readings once an org's pages are read: `.claude/skills/diagnose/music
 header). `copies` compares every hidden page with the page it hides behind (a true copy has the same
 rhythm and pitches in nearly every bar). `sets` scores every page against every set and lists pages whose
 music fits another set better. Both are leads to check against the printed text.
+
+What `sets` was worth over 2,666 pages (2026-12-11), checked against the printed text: for an unsorted page, 25 or
+more was the right song 36 times of 38; between 20 and 25 about half; below 20 do not trust it. For a sorted page,
+a lead of 20 or more over its own set was nearly always real, under 10 mostly noise (drum parts, pages with few
+bars). Two things to read past: many leads between the same two sets, in both directions, mean one song split
+in two sets; and the best set can be wrong while the song is right, when that set holds a stray page of the song.
+A page with no name is settled by the page before it in the same scan (`source_id`, `source_page_number`).
