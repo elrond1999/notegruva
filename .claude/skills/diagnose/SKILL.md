@@ -819,9 +819,57 @@ every page that changed, before believing the counts:
 npx tsx $X pages $R $R/old.json $R/new.json [noteSetId ...]   # OCR text only
 ```
 
+`pages` compares the `after` of two runs. For stored against re-run, make the old file from
+one run: copy `new.json` with `after` set to its `before`.
+
 It prints each page's first lines, the other side of its sheet, and for a hidden page the
 page it hides behind. For a page with no label, compare the other sides: a back is a true
 copy when its front is a copy too.
+
+After the production re-run, `npx tsx $X check $R/new.json <noteSetId> [...]` compares production
+with the rehearsal, page by page and field by field. Run it before the reset too: it then shows what
+the re-run is expected to change (0 for a set the rehearsal left alone).
+
+### Rehearse moves and merges (added 2026-12-11)
+
+`pnpm ops apply-sort-plan` applies a list of page moves and set merges. Before `--execute` on production, run it on
+the same kind of local copy. `pnpm ops` loads `.env.local`, so call the entry file yourself with the local address:
+
+```bash
+cd apps/web && DATABASE_URL=<local> DEFAULT_STORAGE_MODE=local npx tsx src/ops/index.ts apply-sort-plan --org <id> --plan <file>
+```
+
+- A new set asks WorkOS for the org's plan. Locally, give a stub key and `--import` a file that answers that one
+  `fetch`. Load the copy before setting the stub: `rehearse-reanalyze.mts` refuses WorkOS variables.
+- `rehearse-reanalyze.mts run` skips sets with no analysis yet, which is every set the plan changed. Call
+  `startPipelineIfReady` for each set left in `file_processing` instead.
+- Then look at three things: every page that became hidden (`music-check.mts copies --pairs <file>` compares its music
+  with the page it hides behind), titles and credits (a cover or score page can spoil them), and parts that went missing.
+  In the first plan (174 pages, 15 merges) this took out three steps that looked right on paper.
+- An analysis writes the title again, so a corrected title goes in the plan's `titles` and is set by a second run.
+- The info sheet of a flexible series ("FLEX-7", a chart of every instrument each part can be played on) becomes a set
+  of its own with a long list of missing parts. It belongs to the song scanned right before and after it: the number in
+  `swpScanCenter_<ms>` is the scan time. Move it there and list it in the plan's `ignore`: left visible, the chart
+  gives the song false missing parts (6 on Pie Jesu).
+- Taking a wrong cover out of a set does not clear the credits it gave: an analysis writes credits only when it finds some.
+- In production (2026-12-11, 176 pages, 14 merges) the sweep analyzed the 46 changed sets in 50 minutes, the first after
+  11; unsorted holders stay `file_processing`, which is normal. Wait for those, ask the owner to press Analyse on the sets
+  the command names, then run the command again for titles and voices. The result matched the rehearsal page for page.
+- A page wrongly hidden as a copy goes in the plan's `voices` (`{ page, like, voice? }`): the second run shows it again on
+  the voice of `like`, set by hand. Always give `voice` when `like` is itself renumbered in the same plan.
+
+To find wrongly hidden pages, run `music-check.mts copies` on the whole library and read the low ones against their
+printed text (2026-12-11: 2,962 pairs, 151 under 70% of the rhythm, 11 pages really missing). What the rest were:
+
+- Drum parts, and pairs where one scan read only a few bars (`bars` like `[5, 52]`): the same page, a bad reading.
+- A page behind the wrong part whose true twin is visible: nothing is missing. Compare the hidden page with every shown
+  page of its set (`copies --pairs`) before calling it lost.
+- High rhythm with low pitch (under 0.5) finds trombone 1 behind trombone 2, which the rhythm alone passes.
+
+A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
+credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
+proven: `runAnalyze` reads the set's pages with no `order by`, and `deduplicateNames` takes the first spelling
+when two are equally common and equally long.
 
 It cannot show a page that needs extract again (no blobs are copied), or what the LLM
 would pick (no keys: it refuses to run when they are set). Found with it on 2026-12-10:
