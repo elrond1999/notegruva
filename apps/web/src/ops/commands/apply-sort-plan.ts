@@ -6,7 +6,7 @@
  *   pnpm ops apply-sort-plan --org <orgId> --plan <file.json> --execute
  *
  * The file: { "place": [{ "from"?: [set ids], "to": set id or "new", "pages" }], "merge": [{ "from", "into" }],
- *             "titles"?: [{ "page", "title" }] }
+ *             "titles"?: [{ "page", "title" }], "ignore"?: [pages of "place" to set aside once moved] }
  * (lib/sort-plan.ts). Run it again after a stop: what is done is skipped.
  *
  * Titles are set by a second run, after the analysis, which writes its own.
@@ -41,11 +41,12 @@ export const applySortPlanCommand = defineOpsCommand({
     for (const s of state.takeOut) log(`take ${s.pages.length} pages out of ${name(s.from)}`)
     for (const s of state.putIn) log(`put ${s.pages.length} pages in ${name(s.to)}`)
     for (const s of state.merge) log(`merge ${name(s.from)} into ${name(s.into)}`)
+    if (state.ignore.length > 0) log(`set ${state.ignore.length} of the pages aside (ignored) in their set`)
     for (const t of state.retitle) log(`title ${t.was ?? "(none)"} → ${t.title}`)
     if (state.titlesWaiting > 0) log(`${state.titlesWaiting} titles wait for the moves and the analysis: run again after`)
     log(`already done: ${state.pagesDone} pages, ${state.mergesDone} merges`)
     if (state.refused.length > 0) throw new Error(`Refused:\n  ${state.refused.join("\n  ")}`)
-    const changes = state.putIn.length + state.merge.length + state.retitle.length
+    const changes = state.putIn.length + state.merge.length + state.retitle.length + state.ignore.length
     if (changes === 0) return
 
     const touched = [...state.takeOut.map((s) => s.from), ...state.putIn.map((s) => s.to), ...state.merge.map((s) => s.into)]

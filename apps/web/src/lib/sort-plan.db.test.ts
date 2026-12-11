@@ -23,6 +23,7 @@ describe("parseSortPlan", () => {
       { place: [{ to: "new", pages: [] }], merge: [] },
       { place: [{ to: "x' or 1=1", pages: [ID] }], merge: [] },
       { place: [{ to: "new", pages: [ID] }, { to: other, pages: [ID] }], merge: [] },
+      { place: [{ to: "new", pages: [ID] }], merge: [], ignore: [other] },
       { place: [{ from: [other], to: "new", pages: [ID] }], merge: [{ from: other, into: ID }] },
     ])
       expect(() => parseSortPlan(bad)).toThrow(/Bad plan/)
@@ -85,6 +86,26 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
 
     const again = await sortPlanState(ORG, plan)
     expect(again).toMatchObject({ takeOut: [], putIn: [], merge: [], retitle: [], titlesWaiting: 0, refused: [], pagesDone: 4, mergesDone: 1 })
+  })
+
+  it("sets a placed page aside, also when an earlier run stopped right before that", async () => {
+    const db = connectTestDb()
+    const [sheets, song] = [await seedSet("Series info", 2), await seedSet("Song", 1)]
+    const place = [{ from: [sheets.id], to: song.id, pages: sheets.pages }]
+    const ignoredIn = async () =>
+      (await db.select().from(files).where(eq(files.noteSetId, song.id))).filter((f) => f.ignoredAt && f.ignoredSource === "manual").map((f) => f.id)
+    await applySortPlan(ORG, await sortPlanState(ORG, parseSortPlan({ place, merge: [], ignore: [sheets.pages[0]] })), () => undefined)
+    expect(await ignoredIn()).toEqual([sheets.pages[0]])
+
+    const plan = parseSortPlan({ place, merge: [], ignore: sheets.pages })
+    expect((await sortPlanState(ORG, plan)).refused).toHaveLength(1)
+    await db.update(noteSets).set({ pipelineStatus: "done" })
+    await applySortPlan(ORG, await sortPlanState(ORG, plan), () => undefined)
+    expect((await ignoredIn()).sort()).toEqual([...sheets.pages].sort())
+    // Analyzed with the page before, so it must be analyzed again.
+    const [after] = await db.select().from(noteSets).where(eq(noteSets.id, song.id))
+    expect(after.pipelineStatus).toBe("file_processing")
+    expect(await sortPlanState(ORG, plan)).toMatchObject({ ignore: [], putIn: [], refused: [], pagesDone: 2 })
   })
 
   it("refuses approved sets, sets held by a sync, busy sets and another org's pages, before writing", async () => {

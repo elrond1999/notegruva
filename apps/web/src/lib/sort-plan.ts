@@ -23,6 +23,8 @@ import { files, ingestBatches, noteSets } from "@/db/schema"
 import { placeStagingPages } from "@/lib/ingest-grouping"
 import { mergeNoteSetInto } from "@/lib/note-set-merge"
 import { movePagesToStaging } from "@/lib/note-set-split"
+import { setPageVerdict } from "@/lib/page-review"
+import { resetForRerun } from "@/lib/reprocess"
 import { isSyncLocked } from "@/lib/sync-lock"
 
 export interface SortPlan {
@@ -35,6 +37,13 @@ export interface SortPlan {
    * writes the title again; so this takes a second run of the command.
    */
   titles: Array<{ page: string; title: string }>
+  /**
+   * Pages of `place` that are set aside ("Ignorer") once they are in their set:
+   * they belong with the song but are no part of it. The info sheet of a series
+   * is one: its list of every instrument the series can be played on would give
+   * the song false missing parts.
+   */
+  ignore: string[]
 }
 
 /** Reads a plan file's JSON. Throws on anything that is not a plan. */
@@ -67,6 +76,8 @@ export function parseSortPlan(value: unknown): SortPlan {
   })
   const pages = place.flatMap((p) => p.pages)
   if (new Set(pages).size !== pages.length) throw new Error("Bad plan: a page is listed twice")
+  const ignore = list(plan.ignore ?? [], "ignore").map(id)
+  if (ignore.some((page) => !pages.includes(page))) throw new Error("Bad plan: a page to ignore that is not placed")
   // A set that is merged away must not be used for anything else: the first
   // step leaves it busy or gone, and the plan would stop half way.
   const gone = merge.map((m) => m.from)
@@ -74,7 +85,7 @@ export function parseSortPlan(value: unknown): SortPlan {
   if (new Set(gone).size !== gone.length || gone.some((g) => used.includes(g))) {
     throw new Error("Bad plan: a set that is merged away is used in another step")
   }
-  return { place, merge, titles }
+  return { place, merge, titles, ignore }
 }
 
 export interface SortPlanState {
@@ -83,6 +94,8 @@ export interface SortPlanState {
   /** Pages to put in place, per target; every "new" is a set of its own. */
   putIn: Array<{ to: string; pages: string[] }>
   merge: Array<{ from: string; into: string }>
+  /** Pages to set aside; `setId` when the page is in its place already. */
+  ignore: Array<{ page: string; setId?: string }>
   /** Titles that can be set now, and how many wait for an analysis or a move. */
   retitle: Array<{ setId: string; was: string | null; title: string }>
   titlesWaiting: number
@@ -118,7 +131,7 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
     .where(and(eq(noteSets.orgId, orgId), inArray(noteSets.id, named.filter((n) => n !== "new"))))
   const setById = new Map(sets.map((s) => [s.id, s]))
   const pages = await db
-    .select({ id: files.id, setId: files.noteSetId })
+    .select({ id: files.id, setId: files.noteSetId, ignoredAt: files.ignoredAt })
     .from(files)
     .innerJoin(noteSets, eq(noteSets.id, files.noteSetId))
     .where(and(eq(noteSets.orgId, orgId), inArray(files.id, wanted)))
@@ -141,6 +154,8 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
 
   const takeOut = new Map<string, string[]>()
   const putIn: Array<{ to: string; pages: string[] }> = []
+  const toIgnore = new Set(pages.filter((p) => p.ignoredAt === null && plan.ignore.includes(p.id)).map((p) => p.id))
+  const ignore: SortPlanState["ignore"] = []
   let pagesDone = 0
   for (const entry of plan.place) {
     const left: string[] = []
@@ -151,13 +166,29 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
       else if (entry.from?.includes(now)) {
         takeOut.set(now, [...(takeOut.get(now) ?? []), page])
         left.push(page)
-      } else pagesDone++
+      } else {
+        pagesDone++
+        // A run that stopped between the move and this.
+        if (now && toIgnore.delete(page)) ignore.push({ page, setId: now })
+      }
     }
     if (left.length === 0) continue
     if (entry.to !== "new") check(entry.to)
     const same = entry.to === "new" ? undefined : putIn.find((p) => p.to === entry.to)
     if (same) same.pages.push(...left)
     else putIn.push({ to: entry.to, pages: left })
+  }
+  ignore.push(...[...toIgnore].map((page) => ({ page })))
+  const unfinished = new Set(ignore.flatMap((i) => i.setId ?? []))
+  if (unfinished.size > 0) {
+    const rows = await db
+      .select({ title: noteSets.title, approvedAt: noteSets.approvedAt, sync: noteSets.externalIngestStatus, status: noteSets.pipelineStatus })
+      .from(noteSets)
+      .where(inArray(noteSets.id, [...unfinished]))
+    for (const set of rows) {
+      if (set.approvedAt || isSyncLocked(set.sync)) refused.push(`"${set.title}" is approved or being sent`)
+      else if (set.status !== "done" && set.status !== "failed") refused.push(`"${set.title}" is still being analyzed, run again later`)
+    }
   }
   for (const from of takeOut.keys()) {
     check(from)
@@ -169,7 +200,7 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
     check(m.into)
     if (busy(m.from)) refused.push(`"${setById.get(m.from)?.title}" is still being analyzed, run again later`)
   }
-  const moving = takeOut.size > 0 || putIn.length > 0 || merge.length > 0
+  const moving = takeOut.size > 0 || putIn.length > 0 || merge.length > 0 || ignore.length > 0
   const retitle: SortPlanState["retitle"] = []
   let titlesWaiting = 0
   for (const { page, title } of plan.titles) {
@@ -185,6 +216,7 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
     else retitle.push({ setId: set.id, was: set.title, title })
   }
   return {
+    ignore,
     retitle,
     titlesWaiting,
     takeOut: [...takeOut].map(([from, list]) => ({ from, pages: list })),
@@ -207,6 +239,15 @@ export async function applySortPlan(orgId: string, state: SortPlanState, log: (l
   for (const { to, pages } of state.putIn) {
     const { moved } = await placeStagingPages(orgId, pages, to === "new" ? { kind: "new" } : { kind: "existing", noteSetId: to })
     log(`put ${moved} pages in ${name(to)}`)
+  }
+  // Right after the moves: the sweep starts the analysis minutes later, and it
+  // must not read these pages.
+  for (const { page, setId } of state.ignore) {
+    const [row] = await db.select({ setId: files.noteSetId }).from(files).where(eq(files.id, page))
+    if (!row?.setId) throw new Error(`page ${page}: not found`)
+    await setPageVerdict({ noteSetId: row.setId, fileId: page, verdict: "ignored", by: null })
+    if (setId) await resetForRerun(setId, orgId)
+    log(`set page ${page} aside`)
   }
   for (const { from, into } of state.merge) {
     await mergeNoteSetInto(orgId, from, into)

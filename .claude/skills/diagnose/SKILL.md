@@ -847,6 +847,11 @@ cd apps/web && DATABASE_URL=<local> DEFAULT_STORAGE_MODE=local npx tsx src/ops/i
   with the page it hides behind), titles and credits (a cover or score page can spoil them), and parts that went missing.
   In the first plan (174 pages, 15 merges) this took out three steps that looked right on paper.
 - An analysis writes the title again, so a corrected title goes in the plan's `titles` and is set by a second run.
+- The info sheet of a flexible series ("FLEX-7", a chart of every instrument each part can be played on) becomes a set
+  of its own with a long list of missing parts. It belongs to the song scanned right before and after it: the number in
+  `swpScanCenter_<ms>` is the scan time. Move it there and list it in the plan's `ignore`: left visible, the chart
+  gives the song false missing parts (6 on Pie Jesu).
+- Taking a wrong cover out of a set does not clear the credits it gave: an analysis writes credits only when it finds some.
 
 A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
 credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
