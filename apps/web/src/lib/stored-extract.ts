@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm"
 import type { ExtractStageOutput } from "@notegruva/core/pipeline"
+import { stageRuns } from "@/db/schema"
 
 /**
  * What a page's extract result looks like in `stage_runs.result`: all of it,
@@ -11,3 +13,10 @@ export function storedExtract(result: ExtractStageOutput): Omit<ExtractStageOutp
   const { musicRegions: _regions, ...stored } = result
   return stored
 }
+
+/**
+ * The stored extract result as a browser may get it: without the margin text,
+ * which no view shows and where a store's order line names its buyer. Every
+ * query whose result reaches the client selects this, never `stageRuns.result`.
+ */
+export const extractForBrowser = sql<unknown>`${stageRuns.result} - 'marginLines'`

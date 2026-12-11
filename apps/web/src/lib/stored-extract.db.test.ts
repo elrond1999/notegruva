@@ -44,6 +44,12 @@ vi.mock("@/lib/process-file", () => ({
   })),
 }))
 
+vi.mock("@/lib/auth", () => ({ getOrgId: vi.fn(async () => "org-a"), getOrganizationName: vi.fn(async () => "Org") }))
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
+vi.mock("@workos-inc/authkit-nextjs", () => ({ withAuth: vi.fn(async () => ({ user: { email: "a@example.com" } })) }))
+
+const { getFileStatuses } = await import("../app/notesett/[id]/actions.js")
 const { processAndStore, processCleanedAndStore, processExtractOnly } = await import("./process-and-store.js")
 const { readPageEvidence } = await import("./staged-page-evidence.js")
 
@@ -92,5 +98,16 @@ describe.skipIf(!hasTestDb)("a page's reading as it is saved", () => {
     const evidence = (await readPageEvidence([fileId])).get(fileId)
     expect(evidence?.fingerprints).toContain("order:49457")
     expect(evidence?.staffWidth).toBe(0.83)
+  })
+
+  it("keeps the margin text from the browser", async () => {
+    const noteSetId = await seedNoteSet({ orgId: "org-a" })
+    const fileId = await seedFile({ noteSetId, status: "processing", withStages: true })
+    await processExtractOnly(fileId, noteSetId, page, "sheet", storage, new Date())
+
+    const [status] = await getFileStatuses([fileId], noteSetId)
+
+    expect(status.extract).toMatchObject({ ocrText: "Trumpet 1" })
+    expect(JSON.stringify(status)).not.toContain("Test Buyer")
   })
 })

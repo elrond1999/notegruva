@@ -1,6 +1,7 @@
 import { db } from "@/db/index"
 import { noteSets, files, stageRuns, externalSessions } from "@/db/schema"
-import { and, eq, asc, inArray, sql } from "drizzle-orm"
+import { and, eq, asc, inArray } from "drizzle-orm"
+import { extractForBrowser } from "@/lib/stored-extract"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { NoteSetDetail } from "./_components/note-set-detail"
@@ -90,9 +91,7 @@ export default async function NoteSetPage({
   const extractRuns =
     fileIds.length > 0
       ? await db
-          // All of this goes to the browser. The margin text stays here: no
-          // view shows it, and a store's order line names its buyer.
-          .select({ fileId: stageRuns.fileId, result: sql<unknown>`${stageRuns.result} - 'marginLines'` })
+          .select({ fileId: stageRuns.fileId, result: extractForBrowser })
           .from(stageRuns)
           .where(
             and(
