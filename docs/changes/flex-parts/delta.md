@@ -1,7 +1,5 @@
 # Delta: flex parts know their part number
 
-Applies on top of `flex-series-sheets`.
-
 ## docs/use-cases.md
 
 ### Added: *Flex sets*, a new section under *Page types*, after *Scores*
@@ -59,7 +57,7 @@ Becomes:
 
 **Identity.** `part` is one more field of the voice's identity wherever name, key, number and clef are: `voiceSlot`, the expected list and its variants, the rows of the voice table, the rescan list and `voiceNameId`. It is added only when set, so every id of a voice without a part stays as it was. A rename stored under the id without a part still applies when one voice only has that id. Matching a page to an instrument list line treats `part` as it treats the clef: a line that has none fits any part.
 
-**Missing parts.** In a flex set with no `source: "overview"` rows, the parts run from 1 to the highest of: the numbers on the part pages, the unbroken run from 1 on a flex score, and the unbroken run from 1 on a series info sheet. A number with no voice that has pages gives an empty row, "Part N", which counts as missing in the ratio, the **Mangler** chip and the set's status. These rows are worked out when shown and never stored. `hasOverview` stays false, but the set has something to check against, so "⚠ Ingen oversiktsside" is not shown.
+**Missing parts.** In a flex set with no `source: "overview"` rows, the parts run from 1 to the highest of: the numbers on the part pages, the unbroken run from 1 on a flex score, and the number in the series' name on an info sheet ("Flex-7": its chart goes on to "Part 8", the percussion). A number with no voice that has pages gives an empty row, "Part N", which counts as missing in the ratio, the **Mangler** chip and the set's status. These rows are worked out when shown and never stored. `hasOverview` stays false, but the set has something to check against, so "⚠ Ingen oversiktsside" is not shown.
 
 ## docs/specs/third-party-ingest-styreportalen.md
 

@@ -1,7 +1,6 @@
 # Tasks: flex parts know their part number
 
-A draft until the proposal is approved. Starts when `flex-series-sheets` is merged. In order.
-Tick each task when it is done and checked.
+In order. Tick each task when it is done and checked.
 
 - [ ] Parser: read `part` from a page's header (proof: `instruments.test.ts`, with every printed form in the delta, and a flex score that gives none)
 - [ ] Parser: "Part 1, Bb" with a comma gives its key

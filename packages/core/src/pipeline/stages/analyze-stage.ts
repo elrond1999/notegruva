@@ -21,6 +21,7 @@ import type { InstrumentSummary } from "./validate-stage.js"
 import type { OcrLine } from "./extract-stage.js"
 import { normalizeTitle, titlesMatch } from "../group-pages.js"
 import { sheetBackParts } from "../sheet-backs.js"
+import { applyFlexParts } from "../flex-parts.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -97,6 +98,9 @@ export interface AnalyzePageResult {
    *  bass clef vs treble clef). Populated from the parser's OCR clef token
    *  or from the extract stage's template-detected clef. */
   clef?: Clef
+  /** The part of a flex set the sheet plays ("3", "super", "solo 1"): with
+   *  the instrument it makes the voice. Only on the pages of a flex set. */
+  part?: string
   /** 1-based physical page number within the voice. Undefined = page 1.
    *  Only a number printed with words counts (the label's marker or a running
    *  footer), because two scans with different numbers are never folded. */
@@ -135,6 +139,8 @@ export interface AnalyzeStageOutput {
   instruments: InstrumentSummary[]
   /** Instruments detected on overview pages, preserving the raw OCR text. */
   overviewInstruments: OverviewInstrument[]
+  /** How many numbered parts the piece has. Only on a flex set. */
+  flexPartCount?: number
   source: "llm" | "heuristic"
   /** Where the title came from: most pages' headers agreeing on it, the
    *  LLM, or the heuristic's cover / weak-vote pick. */
@@ -1181,12 +1187,9 @@ async function runHeuristicClassification(
     }
   }
 
-  return {
-    title: mergeOutput.merged.title,
-    titleSource: mergeOutput.titleSource === "headers" ? "headers" : "heuristic",
-    credits: mergeOutput.merged.credits,
-    metadata: {},
-    pages: completeSheetBacks(
+  // After the steps above, so a page they give a voice gets its part too.
+  const flex = applyFlexParts(
+    completeSheetBacks(
       completeCutLabels(pages, overviewInstruments, input.files),
       input.files,
       mergeOutput.merged.title,
@@ -1195,8 +1198,23 @@ async function runHeuristicClassification(
         return { part: pickPageInstrument(read?.instruments ?? []) ?? null, pageType: read?.pageType ?? null }
       },
     ),
+    new Map(
+      parseOutput.results.map((r) => [
+        r.fileId,
+        { part: r.parseResult.flexPart, partCount: r.parseResult.flexPartCount },
+      ]),
+    ),
+  )
+
+  return {
+    title: mergeOutput.merged.title,
+    titleSource: mergeOutput.titleSource === "headers" ? "headers" : "heuristic",
+    credits: mergeOutput.merged.credits,
+    metadata: {},
+    pages: flex.pages,
     instruments: validateOutput.instruments,
     overviewInstruments,
+    ...(flex.partCount ? { flexPartCount: flex.partCount } : {}),
     source: "heuristic",
     confidence: mergeOutput.merged.confidence,
   }

@@ -1,9 +1,9 @@
 # Flex parts know their part number
 
-Status: proposed
+Status: building
 Date: 2026-12-11
 
-Builds on `flex-series-sheets`, which is built first. It is its own small change.
+Builds on `2026-12-11-flex-series-sheets` (archived), the rule for the series' info sheet.
 
 ## Why
 
@@ -63,6 +63,9 @@ also has pages of another piece in it.
 
 ## Decisions
 
+- 2026-12-11: approved by the owner. A flex set with no sheet for a part is *Mangler
+  stemmer*. If the band's director says a part can be left out, it becomes only a note.
+- 2026-12-11: the voice table of a flex set is grouped by part (owner).
 - 2026-12-11: in Styreportalen a flex sheet goes under its part and key, not its instrument
   (owner). The part is what a band hands out, and who plays it changes. The key stays in the
   name because a horn player can only use the sheet in F. It is also what a flex part that
@@ -72,7 +75,4 @@ also has pages of another piece in it.
 
 ## Open questions
 
-- Is a flex set with no sheet for one part number *Mangler stemmer* (proposed), or only a
-  note beside the table? The band's director may know if a part can be left out.
-- Is grouping the table by part right (proposed), or keep the instrument families and only
-  show the part beside the name?
+None.

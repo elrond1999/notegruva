@@ -19,6 +19,8 @@ export { matchInstruments, namedPartOf, readCutLabel, groupOverviewInstruments, 
 export { classifyPage, hasScoreKeyword, SCORE_KEYWORDS } from "./classify.js"
 export { readScoreLayout, staffLabelEnd, NO_SCORE_LAYOUT } from "./score.js"
 export type { ScoreLayout } from "./score.js"
+export { compareFlexParts, flexPartNumber, flexPartTitle, readFlexPart } from "./flex.js"
+export type { FlexPart } from "./flex.js"
 export {
   footerFingerprints,
   footerPageNumber,
