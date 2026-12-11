@@ -6,6 +6,7 @@
 // Flags: --base <url> / --port <n> (default http://localhost:61123), --out <dir>,
 //        --width/--height <px>, --dark, --serve (start+stop storybook itself),
 //        --device "<Playwright device>" (touch layouts, overrides width/height),
+//        --scale 1 (an ordinary screen's pixels; default 2, a Retina screen),
 //        --browser webkit (Safari's engine; default chromium),
 //        --act <step> [<step>...]: interactions to run in each story before
 //        its screenshot, so a live story can be driven, not just looked at.
@@ -120,7 +121,7 @@ const { defaultBrowserType: _browserType, ...deviceProfile } = deviceName ? devi
 const page = await browser.newPage({
   viewport: { width, height },
   ...deviceProfile,
-  deviceScaleFactor: 2,
+  deviceScaleFactor: Number(flag("scale", 2)),
   colorScheme: has("dark") ? "dark" : "light",
 })
 const problems = []

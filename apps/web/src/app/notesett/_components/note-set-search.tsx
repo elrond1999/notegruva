@@ -197,14 +197,11 @@ export function StatusFilterChips() {
             radius="full"
             variant="soft"
             color={chip.color}
-            // The picked chip keeps its own colour and gets a ring in it, a
-            // little out from the chip (the first shadow is the gap), so it
-            // stands out from the rest without reading as another kind of button.
-            style={
-              on
-                ? { boxShadow: "0 0 0 2px var(--color-background), 0 0 0 4px var(--accent-11)", fontWeight: 600 }
-                : undefined
-            }
+            // The picked chip keeps its own colour and gets a thin ring along
+            // its inner edge, so it stands out from the rest without reading as
+            // another kind of button. One line and no gap: a ring outside a gap
+            // draws two small curves, which look jagged on a screen that is not Retina.
+            style={on ? { boxShadow: "inset 0 0 0 1px var(--accent-11)", fontWeight: 600 } : undefined}
             aria-pressed={on}
             title={chip.hint ?? undefined}
             onClick={() => search.setFilter(on && chip.key !== "all" ? "all" : chip.key)}
