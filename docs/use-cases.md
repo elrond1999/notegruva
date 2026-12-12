@@ -139,7 +139,7 @@ While an upload or the pipeline is running, the detail page hides the metadata s
 Each uploaded file goes through the **file pipeline** (per-file, concurrent):
 
 1. **Orient** — detect and correct rotation (0/90/180/270) and skew
-2. **Clean** — crop to content, remove bleed artifacts
+2. **Clean** — crop to content and remove bleed artifacts. On faint scans with clear staff patterns, darken the music, straighten bowed lines and correct perspective where the staff margins support it. Preserve marks near the edges.
 3. **Extract** — OCR the cleaned image, detect musical symbols
 
 Once all files in a note set are processed, the **note-set pipeline** runs (sequential):

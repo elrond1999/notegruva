@@ -37,7 +37,11 @@ Detects and corrects page rotation and skew.
 
 #### Clean (`packages/core/src/clean/`)
 
-Crops to content and removes artifacts.
+Clean chooses between two paths before cropping. The usual crop, bleed, edge-line and shadow trims below handle crisp pages, blank pages, colour covers and pages without reliable staff geometry.
+
+**Faint music scans.** On a light page with mostly faint ink, require consistent staff patterns in multiple bands. Lift the paper towards white and darken the ink while keeping intermediate shades. Use the measured curvature to straighten the staves. Fit the left and right staff margins across systems independently of the curvature estimate. Skip perspective correction if the margins are parallel, too few systems agree or an outlier drives the fit.
+
+This path retains the page margins except for clear scanner borders. Fill newly exposed areas with white. Clear a shadow touching the crop only when it fades into the paper. Preserve isolated strokes on every edge. Both paths run the structural checks on the resulting image and leave the source untouched.
 
 - **Structural completeness signals**: at the end of clean, three checks run on the final cleaned buffer and are persisted to `cleanAnalysis`. The UI combines them to drive the "kan mangle sider" warning (see `apps/web/src/app/notesett/[id]/_components/voice-completeness.ts`). On the worker, where every page goes through the splitter, all three are re-run per voice slice in `processCleanedAndStore` (a slice needs its own count, barline and letters), so `clean()` takes `{ detectRehearsalMarks: false }` there and leaves `rehearsalMarks: null` for the per-slice pass to fill in: an unsplit page's single slice is the same image, and running the OCR + VLM detection at page level as well analysed every page twice (498 `rehearsal.local` runs for 259 pages, 43 % of page work and half the Haiku calls in the 2026-10-25 batch). The two pixel checks are cheap enough to keep at both levels. Callers without a per-slice pass (the CLI, `processFileBuffer` behind re-extract) keep the default and get all three from `clean()`:
   - `staffSystemCount` — `countStaffSystems` (the same routine the orient stage uses for cover detection) counts staff systems on the page. Used as a continuous proxy for "how much music is here" so a publisher that crams the piccolo's whole part onto a single dense page (≈10 staves on one sheet) isn't flagged against a flute that took two sheets for the same material. Threshold = 0.45 × median total staves across all voices that have staff data.

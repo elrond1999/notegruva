@@ -1,5 +1,5 @@
 /**
- * Image cleanup pipeline: crop and bleed erasure.
+ * Image cleanup: recover faint scans, otherwise crop and remove bleed.
  *
  * Expects an already-oriented image (from the orient stage).
  * Orchestrates detection on a downscaled version for performance,
@@ -11,7 +11,9 @@ import { readFile } from "node:fs/promises"
 import sharp from "sharp"
 import type { CleanResult, CleanAnalysis, CleanOptions } from "./types.js"
 import { computeCropWithProfiles } from "./crop.js"
+import { ANALYSIS_WIDTH, enhanceScan, scanCorrection, scanCrop } from "./scan.js"
 import { applyTransforms } from "./apply.js"
+import { detectImageType } from "./detect-type.js"
 import { detectBleed } from "./detect-bleed.js"
 import { trimShadowEdges } from "./detect-shadow.js"
 import { trimEdgeLines } from "./detect-edge-line.js"
@@ -22,9 +24,6 @@ import { detectRehearsalMarks } from "../orient/rehearsal-marks.js"
 export { detectScanCut, findScanCut } from "./scan-cut.js"
 export type { ScanCut, ScanEdge } from "./scan-cut.js"
 export type { CropBox, Orientation, CleanAnalysis, CleanOptions, CleanResult, EdgeProfiles, CropResult, ImageType, BleedResult, BleedEdges, BleedZone } from "./types.js"
-
-/** Target width for analysis (balance speed vs accuracy). */
-const ANALYSIS_WIDTH = 800
 
 /**
  * Standard deviation below this means blank page.
@@ -107,12 +106,17 @@ export async function clean(
   const w = rawInfo.width
   const h = rawInfo.height
 
-  // Compute crop, leave out a paper-edge line outside the content, detect
-  // bleed, then trim residual stack-shadow.
-  const { crop: rawCrop } = computeCropWithProfiles(gray, w, h)
-  const lineCrop = trimEdgeLines(gray, w, h, rawCrop)
-  const { crop: bleedCrop, zones: bleedZones } = detectBleed(gray, w, h, lineCrop)
-  const crop = trimShadowEdges(gray, w, h, bleedCrop)
+  let bands = scanCorrection(gray, w, h)
+  if (bands && metadata.channels >= 3) {
+    // Check color only for candidates. A pale illustrated cover can also
+    // have repeating horizontal lines, and must not become monochrome.
+    const rgb = await sharp(input).resize(w, h, { fit: "fill" })
+      .removeAlpha().toColourspace("srgb").raw().toBuffer()
+    if (detectImageType(rgb, w, h) === "cover") bands = null
+  }
+  const { crop, bleedZones } = bands
+    ? { crop: scanCrop(gray, w, h), bleedZones: [] }
+    : standardCrop(gray, w, h)
 
   const analysis: CleanAnalysis = {
     crop,
@@ -126,14 +130,9 @@ export async function clean(
   // Apply transforms on full-res image; read original on error or no-op
   let outputBuffer: Buffer
   try {
-    const transformed = await applyTransforms(
-      input,
-      analysis,
-      originalWidth,
-      originalHeight,
-      analysisWidth,
-      analysisHeight,
-    )
+    const transformed = bands
+      ? await enhanceScan(input, bands, crop, w, h)
+      : await applyTransforms(input, analysis, originalWidth, originalHeight, w, h)
     outputBuffer = transformed ?? await getOriginalBuffer()
   } catch {
     outputBuffer = await getOriginalBuffer()
@@ -160,4 +159,11 @@ export async function clean(
   analysis.rehearsalMarks = rehearsalMarks.marks
 
   return { outputBuffer, analysis }
+}
+
+function standardCrop(gray: Uint8Array, w: number, h: number) {
+  const { crop: rawCrop } = computeCropWithProfiles(gray, w, h)
+  const lineCrop = trimEdgeLines(gray, w, h, rawCrop)
+  const { crop, zones } = detectBleed(gray, w, h, lineCrop)
+  return { crop: trimShadowEdges(gray, w, h, crop), bleedZones: zones }
 }
