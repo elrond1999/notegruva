@@ -112,6 +112,26 @@ export function scanCrop(gray: Uint8Array, w: number, h: number): CropBox {
   return { left, top, width: w - left - right, height: h - top - bottom }
 }
 
+// A curved edge can leave a short shadow inside the rectangular crop.
+// Follow only shadows touching a detected edge and fading to paper.
+// Stop at the first white pixel and keep any stroke continuing inward.
+function clearShadow(pixels: Buffer, start: number, step: number, limit: number) {
+  let n = 0
+  let lightest = pixels[start]
+  let rises = 0
+  while (n < limit && pixels[start + n * step] < 248) {
+    const value = pixels[start + n * step]
+    if (value < lightest - 24) return // ink darkening again, not a fading edge
+    if (value >= lightest + 5) rises++
+    lightest = Math.max(lightest, value)
+    n++
+  }
+  // Require a gradient inside the shadow itself. A pencil stroke can
+  // end abruptly at white paper, so that final jump must not count.
+  if (n === limit || rises < 2 || lightest - pixels[start] < 32) return
+  for (let i = 0; i < n; i++) pixels[start + i * step] = 255
+}
+
 /** Resample only vertically. Taper to zero at the edges to retain marginal
  * markings. Missing or inconsistent estimates leave geometry unchanged. */
 export async function enhanceScan(input: string | Buffer, bands: Bands, crop: CropBox, w: number, h: number) {
@@ -142,13 +162,30 @@ export async function enhanceScan(input: string | Buffer, bands: Bands, crop: Cr
       output[y * width + x] = Math.round(data[i] + ((data[i + width] ?? data[i]) - data[i]) * (source - row))
     }
   }
-  await correctPerspective(output, width, height)
   const left = Math.floor(crop.left * width / w), top = Math.floor(crop.top * scale)
+  const right = Math.ceil((crop.left + crop.width) * width / w)
+  const bottom = Math.min(height, Math.ceil((crop.top + crop.height) * scale))
+  const limit = Math.round(width * 0.01)
+  // Horizontal compression can pull the discarded scanner edges back
+  // inside the crop. Give both the staff detector and sampler white paper
+  // outside the retained columns, including interpolation neighbours.
+  for (let x = left; x < right; x++) {
+    if (top > 0) clearShadow(output, top * width + x, width, limit)
+    if (bottom < height) clearShadow(output, (bottom - 1) * width + x, -width, limit)
+  }
+  for (let y = 0; y < height; y++) {
+    const start = y * width
+    if (left > 0) clearShadow(output, start + left, 1, limit)
+    if (right < width) clearShadow(output, start + right - 1, -1, limit)
+    if (left > 0) output.fill(255, start, start + left)
+    if (right < width) output.fill(255, start + right, start + width)
+  }
+  await correctPerspective(output, width, height)
   return sharp(output, { raw: { width, height, channels: 1 } })
     .extract({
       left, top,
-      width: Math.ceil((crop.left + crop.width) * width / w) - left,
-      height: Math.min(height, Math.ceil((crop.top + crop.height) * scale)) - top,
+      width: right - left,
+      height: bottom - top,
     })
     .sharpen({ sigma: 1.5, m1: 0.7, m2: 0.7 })
     // Map paper (251) to white and mid-gray ink (~155) to black.
