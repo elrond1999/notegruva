@@ -68,6 +68,7 @@ import {
   nextVerdict,
   pageVerdict,
   reviewDone,
+  reviewProgress,
   versionVerdict,
   withPageVerdict,
   type PageVerdict,
@@ -468,6 +469,45 @@ function VoiceCarousel({
         </div>
       </div>
     </div>
+    </div>
+  );
+}
+
+/** How far the set's page review has come, as a thin strip along the top
+ *  edge: green for approved pages, orange for pages waiting for a new scan.
+ *  Out of the way, but always in view, so a reviewer on a phone knows how
+ *  much is left. */
+function ReviewProgressStrip({
+  approved,
+  rescan,
+  total,
+}: {
+  approved: number;
+  rescan: number;
+  total: number;
+}) {
+  const pct = (n: number) => `${(100 * n) / total}%`;
+  return (
+    <div
+      role="progressbar"
+      aria-label={`${approved} av ${total} sider godkjent`}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={approved}
+      title={`${approved} av ${total} sider godkjent`}
+      style={{
+        position: "absolute",
+        top: "env(safe-area-inset-top, 0px)",
+        left: 0,
+        right: 0,
+        height: 3,
+        display: "flex",
+        background: "rgba(255, 240, 220, 0.12)",
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ width: pct(approved), background: "var(--green-9)", transition: "width 200ms ease" }} />
+      <div style={{ width: pct(rescan), background: "var(--orange-9)", transition: "width 200ms ease" }} />
     </div>
   );
 }
@@ -2055,20 +2095,19 @@ export function Lightbox({
   // last page without one, a pill says so for a moment. This holds the pill's
   // key: asked for at every verdict, and dropped at once while a page is left.
   const [doneToast, setDoneToast] = useState<number | null>(null);
-  const pageLeft =
-    doneToast !== null &&
-    !reviewDone(
-      items.map((it) => {
-        const used = usedVersion(
-          it,
-          pendingPrimaryByGroup.get(it.groupId),
-          verdictOf,
-        );
-        return used.cleanStatus !== "done"
-          ? "not-ready"
-          : versionVerdict(verdictOf(used), verdictOf(it.page), true);
-      }),
+  /** Each page's verdict, on the version the set uses. */
+  const pageVerdicts = items.map((it) => {
+    const used = usedVersion(
+      it,
+      pendingPrimaryByGroup.get(it.groupId),
+      verdictOf,
     );
+    return used.cleanStatus !== "done"
+      ? ("not-ready" as const)
+      : versionVerdict(verdictOf(used), verdictOf(it.page), true);
+  });
+  const pageLeft = doneToast !== null && !reviewDone(pageVerdicts);
+  const progress = reviewProgress(pageVerdicts);
   useEffect(() => {
     if (pageLeft) setDoneToast(null);
   }, [pageLeft]);
@@ -2652,6 +2691,13 @@ export function Lightbox({
             onClick={(e) => e.stopPropagation()}
             style={{ position: "relative", width: "100%", height: "100%" }}
           >
+          {noteSetId && progress.total > 0 && (
+            <ReviewProgressStrip
+              approved={progress.approved}
+              rescan={progress.rescan}
+              total={progress.total}
+            />
+          )}
           <Flex
             direction="column"
             style={{

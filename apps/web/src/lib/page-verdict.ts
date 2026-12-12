@@ -91,6 +91,26 @@ export function reviewDone(verdicts: ReadonlyArray<PageVerdict | null | "not-rea
 }
 
 /**
+ * How far the review in the lightbox has come, from each page's verdict (the
+ * version the set uses): the thin strip along its top edge. Ignored pages are
+ * out of the set and do not count; a page still being processed does.
+ */
+export function reviewProgress(
+  verdicts: ReadonlyArray<PageVerdict | null | "not-ready">,
+): PageReviewCounts {
+  let total = 0
+  let approved = 0
+  let rescan = 0
+  for (const v of verdicts) {
+    if (v === "ignored") continue
+    total++
+    if (v === "approved") approved++
+    if (v === "rescan") rescan++
+  }
+  return { total, approved, rescan }
+}
+
+/**
  * The version a duplicate finally points at. Rows written before voice dedupe
  * moved a page's duplicates along can link through several pages; all of them
  * are versions of one page. Stops at a loop.
