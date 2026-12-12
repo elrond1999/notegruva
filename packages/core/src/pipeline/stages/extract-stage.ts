@@ -1,5 +1,5 @@
 import sharp from "sharp"
-import type { Clef, MarginLine } from "@notegruva/parser"
+import type { Clef, MarginLine, TurnedLine } from "@notegruva/parser"
 import type { OcrProvider } from "@notegruva/ocr"
 import type { VlmProvider } from "@notegruva/vlm"
 import { detectWithPaddle } from "@notegruva/ocr"
@@ -12,6 +12,7 @@ import { detectPhotoRegions, getImageOps, maskPhotoRegions, measureStaffWidth } 
 import { timed, type TimingContext } from "@notegruva/telemetry"
 import type { ImageType } from "../../clean/types.js"
 import { readMarginLines } from "./margin-lines.js"
+import { readTurnedLines } from "./turned-lines.js"
 
 function lineHeight(box: number[][]): number {
   // box is 4 corners: [top-left, top-right, bottom-right, bottom-left]
@@ -159,6 +160,11 @@ export interface ExtractStageOutput {
    *  @notegruva/parser reads the order number from it. Empty when the margins
    *  hold no text, absent when they were not read. */
   marginLines?: MarginLine[]
+  /** Text OCR read with the page turned 90°, -90° and 180°
+   *  (`readTurnedLines`), such as staff labels printed on their side. Kept
+   *  apart from `rawLines`: on a page without such text the turned passes
+   *  read the music as letters. Absent when they were not read. */
+  turnedLines?: TurnedLine[]
 }
 
 /**
@@ -740,7 +746,7 @@ export async function executeExtractStage(
   // override) replaces it without changing any other behavior.
   const runOcr: (b: Buffer) => Promise<PaddleLine[]> =
     input.ocr ? (b) => input.ocr!.detect(b) : detectWithPaddle
-  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, staffWidth, imageSize] = await Promise.all([
+  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, turnedLines, staffWidth, imageSize] = await Promise.all([
     timed(tctx("ocr.paddle-base", { masked: usePhotoMask }), () => resolvePaddleLines(ocrBuffer, runOcr)),
     timed(tctx("ocr.secondary"), () => resolveSecondaryPaddlePasses(ocrBuffer, runOcr)),
     timed(tctx("symbol.template"), () => detectMusicalSymbols(input.cleanedBuffer).catch(() => null)),
@@ -751,6 +757,9 @@ export async function executeExtractStage(
     // Missed margin text costs nothing but a tie between pages, so a
     // failure here never fails the page.
     timed(tctx("ocr.margin"), () => readMarginLines(input.cleanedBuffer, runOcr).catch((): null => null)),
+    // Missed turned text only keeps a score with labels on their side from
+    // being known as one, so a failure here never fails the page.
+    timed(tctx("ocr.turned"), () => readTurnedLines(input.cleanedBuffer, runOcr).catch((): null => null)),
     // A missing staff width only keeps the page out of music matching, so a
     // failure here never fails the page either.
     timed(tctx("staff-width"), () => measureStaffWidth(input.cleanedBuffer).catch(() => null)),
@@ -760,6 +769,7 @@ export async function executeExtractStage(
     // An empty list says the margins were read. A result without it is from
     // before they were stored, or the read failed (`pnpm ops read-margins`).
     ...(marginLines ? { marginLines } : {}),
+    ...(turnedLines ? { turnedLines } : {}),
     ...(imageSize ? { imageWidth: imageSize.width, imageHeight: imageSize.height } : {}),
   }
 

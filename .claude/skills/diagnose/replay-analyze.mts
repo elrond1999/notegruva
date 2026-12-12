@@ -58,6 +58,7 @@ interface Row {
   imageHash?: string | null
   detectedClef?: AnalyzeFileInput["detectedClef"] | null
   imageType?: AnalyzeFileInput["imageType"] | null
+  turnedLines?: AnalyzeFileInput["turnedLines"] | null
   isDuplicate: boolean
 }
 
@@ -83,6 +84,7 @@ async function main() {
       'imageHash', sr.result->>'imageHash',
       'detectedClef', sr.result->>'detectedClef',
       'imageType', f.clean_analysis->>'imageType',
+      'turnedLines', sr.result->'turnedLines',
       'isDuplicate', (f.duplicate_of_id IS NOT NULL)
     ))
     FROM stage_runs sr JOIN files f ON f.id = sr.file_id
@@ -118,6 +120,7 @@ async function main() {
       imageHash: r.imageHash ?? undefined,
       imageType: r.imageType ?? undefined,
       detectedClef: r.detectedClef ?? undefined,
+      turnedLines: r.turnedLines ?? undefined,
     })),
   })
 

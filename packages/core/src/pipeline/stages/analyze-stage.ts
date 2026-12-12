@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { recordLlmCall } from "@notegruva/telemetry"
 import { aiAllowed } from "@notegruva/vlm"
-import type { Clef, Credits, PageType, InstrumentGroupKey, InstrumentEntry } from "@notegruva/parser"
+import type { Clef, Credits, PageType, InstrumentGroupKey, InstrumentEntry, TurnedLine } from "@notegruva/parser"
 import {
   barNumberHint,
   footerPageNumber,
@@ -45,6 +45,9 @@ export interface AnalyzeFileInput {
   /** Clef detected by template matching; passed through to the parser as a
    *  fallback when the OCR'd header text lacks clef info. */
   detectedClef?: Clef
+  /** Lines OCR read with the page turned (extract stage), where a score's
+   *  staff labels printed on their side are read. */
+  turnedLines?: TurnedLine[]
   /** Where the page sits in the PDF it came from, which tells the two sides of
    *  a sheet. Left out for an image file and for a page cut into several parts. */
   sheet?: { sourceId: string; pageNumber: number }
@@ -878,6 +881,7 @@ async function runHeuristicClassification(
       rawLines: f.rawLines,
       pageHeight: f.pageHeight,
       detectedClef: f.detectedClef,
+      turnedLines: f.turnedLines,
     })),
   }
 

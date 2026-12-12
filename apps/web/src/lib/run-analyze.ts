@@ -33,7 +33,7 @@ import {
   type ExpectedInstrument,
   type ScanInstrument,
 } from "@/lib/expected-variants"
-import type { Clef, InstrumentGroupKey, PageType } from "@notegruva/parser"
+import type { Clef, InstrumentGroupKey, PageType, TurnedLine } from "@notegruva/parser"
 import { voiceSlot } from "@/lib/voice-slot"
 import { missingPageParts, moveMergedIds, moveVoiceIds, voiceIdsWithPart } from "@/lib/flex-parts"
 import { parseVoiceNameId, readMergedVoices, readVoiceNames, voiceNameId } from "@/lib/voice-names"
@@ -802,10 +802,10 @@ async function runAnalyzeScoped(
         ),
       )
 
-    const extractMap = new Map<string, { ocrText: string; lines: OcrLine[]; rawLines?: OcrLine[]; pageHeight: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef }>()
+    const extractMap = new Map<string, { ocrText: string; lines: OcrLine[]; rawLines?: OcrLine[]; pageHeight: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef; turnedLines?: TurnedLine[] }>()
     for (const run of extractRuns) {
       if (run.fileId && run.result) {
-        const r = run.result as { ocrText?: string; lines?: OcrLine[]; rawLines?: OcrLine[]; pageHeight?: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef }
+        const r = run.result as { ocrText?: string; lines?: OcrLine[]; rawLines?: OcrLine[]; pageHeight?: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef; turnedLines?: TurnedLine[] }
         extractMap.set(run.fileId, {
           ocrText: r.ocrText ?? "",
           lines: r.lines ?? [],
@@ -814,6 +814,7 @@ async function runAnalyzeScoped(
           imageHash: r.imageHash,
           ocrUpscaled: r.ocrUpscaled,
           detectedClef: r.detectedClef,
+          turnedLines: r.turnedLines,
         })
       }
     }
@@ -867,6 +868,7 @@ async function runAnalyzeScoped(
             imageHash: fresh.imageHash,
             ocrUpscaled: fresh.ocrUpscaled,
             detectedClef: fresh.detectedClef,
+            turnedLines: fresh.turnedLines,
           })
         } catch (err) {
           pipelineLog("analyze", noteSetId, `re-extract failed for ${fileId}`, { error: err instanceof Error ? err.message : "unknown" })
@@ -892,6 +894,7 @@ async function runAnalyzeScoped(
         imageHash: extract.imageHash,
         imageType: cleanAnalysis?.imageType,
         detectedClef: extract.detectedClef,
+        turnedLines: extract.turnedLines,
         ...(f.sourceId && f.sourcePageNumber !== null && !SPLIT_PAGE_NAME.test(f.originalName)
           ? { sheet: { sourceId: f.sourceId, pageNumber: f.sourcePageNumber } }
           : {}),

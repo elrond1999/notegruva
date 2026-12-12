@@ -8,7 +8,7 @@
  */
 import type { DedupeFileInput, OcrLine, PageBox } from "@notegruva/core/pipeline"
 import { parsePageFile } from "@notegruva/core/pipeline/stages/parse-stage"
-import { parse, type Clef } from "@notegruva/parser"
+import { parse, type Clef, type TurnedLine } from "@notegruva/parser"
 
 /** What dedupe reads from a page's extract result. */
 export interface DedupeExtract {
@@ -22,6 +22,7 @@ export interface DedupeExtract {
   lines?: ReadonlyArray<OcrLineRead>
   pageHeight?: number
   detectedClef?: Clef
+  turnedLines?: TurnedLine[]
 }
 
 /** An OCR line as stored: the text always, the position when it was read. */
@@ -120,6 +121,7 @@ export function scorePageBoxes(fileId: string, extract: DedupeExtract): PageBox[
     rawLines: asOcrLines(raw),
     pageHeight: extract.pageHeight ?? 0,
     detectedClef: extract.detectedClef,
+    turnedLines: extract.turnedLines,
   })
   return pageType === "score" ? boxes : undefined
 }
