@@ -202,6 +202,23 @@ export const ConfirmApprovedOnly: StoryFn = () => (
   />
 )
 
+/** Only approved pages on a re-sync: a voice already in the archive is held so its longer file stays. */
+export const ConfirmApprovedOnlyResync: StoryFn = () => (
+  <ExternalIngestStatusRow
+    {...base}
+    phase="confirm"
+    changes={{
+      added: ["horn F 3"],
+      changed: ["clarinet Bb 2"],
+      unchanged: 18,
+      held: ["clarinet Bb 1"],
+      heldInArchive: ["clarinet Bb 1"],
+      trimmed: {},
+      names: { "clarinet Bb 1": "Clarinet 1", "clarinet Bb 2": "Clarinet 2", "horn F 3": "Horn in F 3" },
+    }}
+  />
+)
+
 /** Uploaded with only approved pages: held-back and trimmed voices are named. */
 export const DoneNotApproved: StoryFn = () => (
   <ExternalIngestStatusRow

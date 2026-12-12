@@ -98,7 +98,7 @@ export async function checkBeforeSync(input: {
       parts,
     )
     const planned = diffNotefils(send, parts)
-    if (single) changes = summarizeChanges(planned, held, trimmed)
+    if (single) changes = summarizeChanges(planned, held, trimmed, parts)
     // Voices of unchanged parts are in the portal already: only the parts this
     // sync sends can lack one.
     instruments.push(
