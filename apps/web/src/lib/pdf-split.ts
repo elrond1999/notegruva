@@ -8,6 +8,12 @@ import {
 } from "unpdf"
 
 const DPI_SCALE = 400 / 72
+// A phone PDF can describe each camera pixel as a point. An additional
+// overlay forces rendering, which at 400 dpi can then exceed 140 MP.
+// Keep ordinary A4/A3 renders unchanged, and bound the canvas on a worker.
+export function renderScale(width: number, height: number): number {
+  return Math.min(DPI_SCALE, Math.sqrt(32_000_000 / (width * height)), 8192 / Math.max(width, height))
+}
 
 let pdfjsReady: Promise<void> | null = null
 
@@ -76,16 +82,17 @@ export async function extractPageImage(
   try {
     const { view, userUnit } = await pdf.getPage(pageNumber)
     const longSideMm = Math.max(view[2] - view[0], view[3] - view[1]) * userUnit * MM_PER_POINT
-    const embedded = await timed(
+    const { embedded, nativeSize } = await timed(
       { stage: "pdf-split", noteSetId: context.noteSetId, pageNumber, detail: { method: "embedded" } },
-      () => tryExtractEmbeddedImage(pdf, pageNumber),
+      () => tryExtractEmbeddedImage(pdf, pageNumber, view[2] - view[0], view[3] - view[1]),
     )
     if (embedded) return { image: embedded, longSideMm }
 
     // Awaited here, so the page is released only after the render is done.
+    const scale = nativeSize && userUnit === 1 ? 1 : renderScale((view[2] - view[0]) * userUnit, (view[3] - view[1]) * userUnit)
     const image = await timed(
-      { stage: "pdf-split", noteSetId: context.noteSetId, pageNumber, detail: { method: "render", dpi: Math.round(DPI_SCALE * 72) } },
-      () => renderPage(pdf, pageNumber),
+      { stage: "pdf-split", noteSetId: context.noteSetId, pageNumber, detail: { method: "render", dpi: Math.round(scale * 72) } },
+      () => renderPage(pdf, pageNumber, scale),
     )
     return { image, longSideMm }
   } finally {
@@ -112,24 +119,32 @@ async function releasePage(pdf: PDFDocumentProxy, pageNumber: number): Promise<v
 
 /**
  * Try to extract the single embedded raster image from a scanned PDF page.
- * Returns the PNG buffer if the page contains exactly one image (the signal
- * for a scanned page), otherwise null so the caller falls back to rendering.
+ * For composite pages, report whether to render at native scan resolution.
  */
 async function tryExtractEmbeddedImage(
   pdf: PDFDocumentProxy,
   pageNumber: number,
-): Promise<Buffer | null> {
+  width: number,
+  height: number,
+): Promise<{ embedded?: Buffer; nativeSize?: boolean }> {
   let images: Awaited<ReturnType<typeof extractImages>>
   try {
     images = await extractImages(pdf, pageNumber)
   } catch {
-    return null
+    return {}
   }
 
-  if (images.length !== 1) return null
+  if (images.length !== 1) {
+    // Composite the overlays, but do not magnify a full-page phone scan
+    // whose pixel dimensions already match its (oversized) PDF frame.
+    const nativeSize = width * height > 2_000_000 && width * height <= 32_000_000
+      && Math.max(width, height) <= 8192
+      && images.some(img => img.width === width && img.height === height)
+    return { nativeSize }
+  }
 
   const img = images[0]
-  return sharp(Buffer.from(img.data), {
+  const embedded = await sharp(Buffer.from(img.data), {
     raw: {
       width: img.width,
       height: img.height,
@@ -138,18 +153,20 @@ async function tryExtractEmbeddedImage(
   })
     .png()
     .toBuffer()
+  return { embedded }
 }
 
 /**
- * Render a page at 400 DPI as a fallback for non-scanned PDF pages.
+ * Render a page at up to 400 DPI as a fallback for non-scanned PDF pages.
  * Uses @napi-rs/canvas under the hood (already in the deploy tree).
  */
 async function renderPage(
   pdf: PDFDocumentProxy,
   pageNumber: number,
+  scale: number,
 ): Promise<Buffer> {
   const arrayBuffer = await renderPageAsImage(pdf, pageNumber, {
-    scale: DPI_SCALE,
+    scale,
     canvasImport: () => import("@napi-rs/canvas"),
   })
   return Buffer.from(arrayBuffer)

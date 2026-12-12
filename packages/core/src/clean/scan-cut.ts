@@ -138,7 +138,34 @@ function findScanCutEvidence(
       }
     }
   }
+  // Phone scanners can leave the dark tabletop visible along a curved
+  // paper edge. It touches the frame and stops before a white gutter.
+  // A staff or text cut by the frame continues into the interior.
+  const isolatedBorder = (ink: Int32Array, reverse: boolean, span: number) => {
+    const index = (d: number) => reverse ? ink.length - 1 - d : d
+    if (ink[index(0)] < span * MIN_INK) return false
+    // Ignore the crossing paper edges at the corners when looking for
+    // the gutter, but only dismiss a substantial strip, not a stray glyph.
+    const inset = Math.ceil(span * 0.035)
+    let clear = 0
+    const across = ink === rows ? columns : rows
+    const cornerBorder = across[0] > ink.length * 0.1 || across.at(-1)! > ink.length * 0.1
+    let dense = false
+    for (let i = 0; i < ink.length * 0.04; i++) {
+      const line = index(i)
+      let count = 0
+      for (let j = inset; j < span - inset; j++) {
+        const at = ink === rows ? line * width + j : j * width + line
+        if (gray[at] < INK_THRESHOLD) count++
+      }
+      if (ink[line] >= span * 0.05) dense = true
+      clear = count < span * MIN_INK ? clear + 1 : 0
+      if (clear >= 5) return dense || (i === 4 && cornerBorder)
+    }
+    return false
+  }
   const gapFrom = (edge: ScanEdge, ink: Int32Array, lineLength: number, reverse: boolean): ScanCutEvidence | null => {
+    if (isolatedBorder(ink, reverse, lineLength)) return null
     for (let d = 0; d <= limit && d < ink.length; d++) {
       const count = ink[reverse ? ink.length - 1 - d : d]
       if (d <= BORDER_ROWS && count >= lineLength * BORDER_INK) return null

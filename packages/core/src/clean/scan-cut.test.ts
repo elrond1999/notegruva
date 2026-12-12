@@ -127,3 +127,13 @@ describe("detectScanCut", () => {
     expect(detectWithTesseract).not.toHaveBeenCalled()
   })
 })
+
+it("ignores curved camera borders but retains ink continuing into the page", () => {
+  const gray = page([{ x: 0, y: 0, w: 12, h: H }])
+  for (let y = 0; y < 18; y++) gray.fill(0, y * W + 200, y * W + 720 - y * 25)
+  expect(findScanCut(gray, W, H, LONG_MM)).toBeNull()
+  for (let x = 300; x < 320; x++) {
+    for (let y = H - 100; y < H; y++) gray[y * W + x] = 0
+  }
+  expect(findScanCut(gray, W, H, LONG_MM)).toEqual({ edge: "bottom", gap: 0 })
+})

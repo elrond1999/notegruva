@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import sharp from "sharp"
 import { degrees, PDFDocument, StandardFonts } from "pdf-lib"
-import { extractPageImage, openPdfDocument, type PDFDocumentProxy } from "./pdf-split.js"
+import { renderScale, extractPageImage, openPdfDocument, type PDFDocumentProxy } from "./pdf-split.js"
 
 /** Page 1 is a "scan" (one embedded JPEG); page 2 has only text, so it renders. */
 async function buildPdf(): Promise<Buffer> {
@@ -25,6 +25,26 @@ describe("extractPageImage", () => {
     vi.restoreAllMocks()
     await pdf?.destroy()
     pdf = null
+  })
+
+  it("bounds oversized render canvases without downscaling A3", () => {
+    expect(renderScale(842, 1191)).toBeCloseTo(400 / 72)
+    expect(renderScale(1823, 2565) ** 2 * 1823 * 2565).toBeLessThanOrEqual(32_000_001)
+    expect(renderScale(100, 10000) * 10000).toBeLessThanOrEqual(8192)
+  })
+
+  it("composites a tiny overlay at the large scan's native size", async () => {
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([1400, 1500])
+    for (const [width, height, background] of [[1400, 1500, "white"], [8, 8, "black"]] as const) {
+      const jpg = await sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer()
+      page.drawImage(await doc.embedJpg(jpg), { x: 0, y: 0, width, height })
+    }
+    pdf = await openPdfDocument(Buffer.from(await doc.save()))
+    const { image } = await extractPageImage(pdf, 1)
+    expect((await sharp(image).metadata()).width).toBe(1400)
+    const pixel = await sharp(image).extract({ left: 4, top: 1496, width: 1, height: 1 }).raw().toBuffer()
+    expect(pixel[0]).toBeLessThan(30)
   })
 
   it("releases a scanned page once its image is extracted", async () => {
