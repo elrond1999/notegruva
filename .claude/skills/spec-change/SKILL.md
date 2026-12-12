@@ -40,6 +40,9 @@ propose it.
    2026-12-05: do not copy that habit. Keep the ids in the session's notes. On
    2026-12-10 a proposal was committed with set and batch ids and the branch
    had to be squashed before its first push.
+   Skill notes count too: on 2026-12-12 a `diagnose` note with a page id was
+   pushed, and only a later commit removed it. Grep the diff for ids before
+   the first push.
 6. Stop and give the owner: a three-line summary, the open questions, and links
    to the two files. Wait for a yes. "Not now": move the folder to `docs/ideas/`,
    set `Status: parked`, and open a PR with only that.
