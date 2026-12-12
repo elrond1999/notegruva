@@ -36,7 +36,8 @@ describe.skipIf(!hasTestDb)("notesett download", () => {
       pageCategory: "instrument" as const,
       assignedInstrument: { name: "clarinet", group: "clarinet", key: "Bb", voice: 1 },
     }
-    const last = await page(id, 4, voice)
+    // The second printed page was scanned before the first.
+    const last = await page(id, 0, { ...voice, cleanAnalysis: { pageOrder: { page: 2 } } })
     const first = await page(id, 2, voice)
     const cover = await page(id, 5, { pageCategory: "cover" })
     const other = await page(id, 1, { pageCategory: null })

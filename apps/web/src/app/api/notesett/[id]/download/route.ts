@@ -5,7 +5,7 @@ import { getOrgId } from "@/lib/auth"
 import { getStorage } from "@/lib/storage"
 import { readVoiceNames } from "@/lib/voice-names"
 import { buildDownload, downloadParts, safeName } from "@/lib/note-set-download"
-import type { AssignedInstrument } from "@/app/_components/types"
+import type { AssignedInstrument, PageEntry } from "@/app/_components/types"
 
 const headers = { "Cache-Control": "private, no-store" }
 
@@ -26,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         orderBy: [asc(files.sortOrder), asc(files.createdAt), asc(files.id)],
         columns: {
           id: true, pageCategory: true, assignedInstrument: true, sortOrder: true,
-          cleanedBlobUrl: true, status: true,
+          cleanedBlobUrl: true, status: true, cleanAnalysis: true,
         },
       },
     },
@@ -34,7 +34,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!set) return new Response("Fant ikke notesettet.", { status: 404, headers })
   const ready = set.files.filter(file => file.status === "done" && file.cleanedBlobUrl)
   const parts = downloadParts(ready.map(file => ({
-    ...file, assignedInstrument: file.assignedInstrument as AssignedInstrument | null,
+    ...file,
+    analysis: file.cleanAnalysis as PageEntry["analysis"],
+    assignedInstrument: file.assignedInstrument as AssignedInstrument | null,
   })), readVoiceNames(set.voiceNames))
 
   if (format === "list") {

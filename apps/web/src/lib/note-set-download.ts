@@ -1,3 +1,5 @@
+import type { PageEntry } from "@/app/_components/types"
+import { sortPagesInPart } from "./page-order"
 import { assemblePdf } from "./external/pdf-assemble"
 import { planNotefils, type PlanFile } from "./external/styreportalen/notefil-plan"
 import { writeZip } from "./external/zip"
@@ -5,6 +7,7 @@ import type { VoiceNames } from "./voice-names"
 
 interface DownloadPage {
   id: string
+  analysis: PageEntry["analysis"]
   pageCategory: PlanFile["pageCategory"] | null
   assignedInstrument: PlanFile["assignedInstrument"]
   sortOrder: number
@@ -15,7 +18,8 @@ export interface DownloadPart {
   ids: string[]
 }
 
-// Keep the same grouping, page order and renamed voices as Styreportalen.
+// Keep the same grouping and renamed voices as Styreportalen.
+// Within each part, use the corrected order shown in the voice table.
 // Local downloads also include the cover, overview and unassigned music.
 export function downloadParts(rows: DownloadPage[], names: VoiceNames): DownloadPart[] {
   const pages = [...rows].sort((a, b) => a.sortOrder - b.sortOrder)
@@ -25,7 +29,7 @@ export function downloadParts(rows: DownloadPage[], names: VoiceNames): Download
   const parts: DownloadPart[] = [
     { name: "Forside", ids: pages.filter(p => p.pageCategory === "cover").map(p => p.id) },
     { name: "Stemmeoversikt", ids: pages.filter(p => p.pageCategory === "overview").map(p => p.id) },
-    ...plans.map(plan => ({ name: plan.filename, ids: plan.files.map(p => p.fileId) })),
+    ...plans.map(plan => ({ name: plan.filename, ids: sortPagesInPart(plan.files).map(p => p.fileId) })),
   ]
   const included = new Set(parts.flatMap(part => part.ids))
   parts.push({ name: "Ufordelte sider", ids: pages.filter(p => !included.has(p.id)).map(p => p.id) })
