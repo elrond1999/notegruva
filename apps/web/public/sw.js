@@ -64,6 +64,10 @@ self.addEventListener("fetch", (event) => {
 
   // Top-level navigations get the splash treatment.
   if (request.mode === "navigate") {
+    // Safari can send download links as navigations. Building a PDF or ZIP
+    // can take longer than the splash timeout. Let the browser wait for the file.
+    if (/^\/api\/notesett\/[^/]+\/download\/?$/.test(new URL(request.url).pathname)) return
+
     event.respondWith(handleNavigation(request))
     return
   }
