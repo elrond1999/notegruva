@@ -133,3 +133,14 @@ describe("scorePageBoxes", () => {
     expect(buildDedupeInputs([page("c", { categoryByHand: null })], () => score)[0]).not.toHaveProperty("scoreBoxes")
   })
 })
+
+it("uses focus before upload order, after manual choices and scan completeness", () => {
+  const soft = page("soft")
+  const clear = page("clear", { sortOrder: 1 })
+  const extracts = { soft: { ...TEXT, softStaffLines: true }, clear: { ...TEXT, softStaffLines: false } }
+  expect(order([soft, clear], extracts)).toEqual(["clear", "soft"])
+  expect(order([{ ...soft, placedByHand: true }, clear], extracts)[0]).toBe("soft")
+  expect(order([{ ...soft, approvedAtMs: 10 }, clear], extracts)[0]).toBe("soft")
+  expect(order([soft, { ...clear, cut: true }], extracts)[0]).toBe("soft")
+  expect(order([soft, clear])[0]).toBe("soft")
+})

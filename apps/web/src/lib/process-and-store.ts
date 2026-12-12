@@ -78,7 +78,7 @@ export async function processAndStore(
               signals: orientAnalysis.signals,
             }
           : stage.name === "extract"
-            ? { ocrText: extractResult.ocrText, lines: extractResult.lines, rawLines: extractResult.rawLines, pageHeight: extractResult.pageHeight, symbolSource: extractResult.symbolSource, imageHash: extractResult.imageHash, ocrUpscaled: extractResult.ocrUpscaled, detectedClef: extractResult.detectedClef }
+            ? { ocrText: extractResult.ocrText, lines: extractResult.lines, rawLines: extractResult.rawLines, pageHeight: extractResult.pageHeight, symbolSource: extractResult.symbolSource, imageHash: extractResult.imageHash, softStaffLines: extractResult.softStaffLines, ocrUpscaled: extractResult.ocrUpscaled, detectedClef: extractResult.detectedClef }
             : {}
 
     await db
@@ -146,6 +146,7 @@ export async function processExtractOnly(
           pageHeight: extractResult.pageHeight,
           symbolSource: extractResult.symbolSource,
           imageHash: extractResult.imageHash,
+          softStaffLines: extractResult.softStaffLines,
           ocrUpscaled: extractResult.ocrUpscaled,
           detectedClef: extractResult.detectedClef,
         },
@@ -263,6 +264,7 @@ export async function processCleanedAndStore(
                 pageHeight: extractResult.pageHeight,
                 symbolSource: extractResult.symbolSource,
                 imageHash: extractResult.imageHash,
+                softStaffLines: extractResult.softStaffLines,
                 ocrUpscaled: extractResult.ocrUpscaled,
                 detectedClef: extractResult.detectedClef,
               }

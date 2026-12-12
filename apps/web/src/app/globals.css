@@ -382,6 +382,32 @@ body {
   font-style: italic;
 }
 
+.set-hero, .set-hero-title, .set-hero-credits, .set-hero-extra, .set-hero .editorial-input {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.set-title-display {
+  display: block;
+  width: 100%;
+  text-align: left;
+  cursor: text;
+  text-wrap: balance;
+}
+
+.set-title-subtitle {
+  display: block;
+  margin-top: var(--space-1);
+  font-family: var(--default-font-family);
+  font-weight: 400;
+  font-size: var(--font-size-2);
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--gray-11);
+}
+
 .editorial-title-input {
   font-size: var(--font-size-5);
   font-weight: 400;
@@ -734,7 +760,7 @@ body {
 .set-row-no-overview {
   position: relative;
   z-index: 1;
-  color: var(--orange-11);
+  color: var(--gray-11);
   cursor: help;
 }
 
@@ -931,7 +957,7 @@ body {
   }
 
   .set-hero .editorial-title-input {
-    font-size: var(--font-size-7);
+    font-size: clamp(22px, 6.4vw, var(--font-size-7));
     font-family: var(--heading-font-family);
     line-height: 1.15;
   }

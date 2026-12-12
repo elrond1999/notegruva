@@ -877,3 +877,13 @@ describe("executeVoiceDedupeStage", () => {
     })
   })
 })
+
+it("prefers sharp copies of one voice while honouring manual selection", () => {
+  const soft = { ...file("a", "horn", "Horn in F", { imageHash: PAGE1_HASH_A }), softStaffLines: true }
+  const clear = file("b", "horn", "Horn in F", { imageHash: PAGE1_HASH_B, sortOrder: 1 })
+  const primary = (first: VoiceDedupeFileInput) =>
+    executeVoiceDedupeStage({ files: [first, clear] }).duplicates[0]?.duplicateOfId
+  expect(primary(soft)).toBe("b")
+  expect(primary({ ...soft, placedByHand: true })).toBe("a")
+  expect(primary({ ...soft, approvedAtMs: 1 })).toBe("a")
+})

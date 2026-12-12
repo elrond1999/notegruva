@@ -1,5 +1,7 @@
 'use client';
 
+import { cleanCreditNames } from '@notegruva/core/credit-names';
+import { displayTitle } from '@/lib/display-title';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Flex, Text } from '@radix-ui/themes';
 import { updateNoteSetMetadata, type NoteSetMetadataUpdate } from '../actions';
@@ -28,14 +30,11 @@ const CREDIT_LABELS: Record<CreditField, string> = {
 const CREDIT_ORDER: CreditField[] = ['composer', 'lyricist', 'arranger', 'recordingArtist'];
 
 function arrayToString(value: string[] | null): string {
-  return value?.join(', ') ?? '';
+  return cleanCreditNames(value ?? []).join(', ');
 }
 
 function stringToArray(value: string): string[] {
-  return value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return cleanCreditNames(value.split(','));
 }
 
 interface MetadataHeaderProps {
@@ -74,13 +73,17 @@ export function MetadataHeader({
   // On a phone, empty credit fields fold into one "+ Legg til" line until
   // tapped (globals.css, .credit-empty).
   const [showEmpty, setShowEmpty] = useState(false);
+  const pending = useRef<NoteSetMetadataUpdate>({});
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const { main, subtitle } = displayTitle(title);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
   // Grow the title field to fit its text, again when the width changes.
   useLayoutEffect(() => {
     const el = titleRef.current;
     if (!el) return;
+    if (editingTitle && document.activeElement !== el) el.focus();
     const fit = () => {
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight}px`;
@@ -89,7 +92,7 @@ export function MetadataHeader({
     const observer = new ResizeObserver(fit);
     if (el.parentElement) observer.observe(el.parentElement);
     return () => observer.disconnect();
-  }, [title]);
+  }, [title, editingTitle]);
 
   const initialByField: Record<CreditField, string[] | null> = {
     composer: initialComposer,
@@ -126,8 +129,10 @@ export function MetadataHeader({
   const save = useCallback(
     (data: NoteSetMetadataUpdate) => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      pending.current = { ...pending.current, ...data };
       debounceRef.current = setTimeout(() => {
-        updateNoteSetMetadata(noteSetId, data);
+        updateNoteSetMetadata(noteSetId, pending.current);
+        pending.current = {};
       }, 500);
     },
     [noteSetId]
@@ -150,32 +155,43 @@ export function MetadataHeader({
   return (
     <Flex direction="column" gap="3" className="set-hero-meta" style={{ flex: 1, minWidth: 0 }}>
       <Flex asChild direction="column" gap="1" className="set-hero-title">
-        <label>
+        <div>
           <span className="editorial-eyebrow set-hero-title-eyebrow">Tittel</span>
           {/* A textarea that grows with the text, so a long title wraps
               instead of running out of a narrow screen. Enter does not add
               a line: a title is one line. */}
-          <textarea
-            ref={titleRef}
-            rows={1}
-            value={title}
-            placeholder="Uten tittel"
-            onChange={(e) => {
-              const value = e.target.value.replace(/\s*\n\s*/g, ' ');
-              setTitle(value);
-              setUserEdited((prev) => ({ ...prev, title: true }));
-              save({ title: value });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                e.currentTarget.blur();
-              }
-            }}
-            className="editorial-input editorial-title-input"
-            style={{ resize: 'none', overflow: 'hidden', display: 'block' }}
-          />
-        </label>
+          {subtitle && !editingTitle ? (
+            <button type="button" className="editorial-input editorial-title-input set-title-display"
+              aria-label={`Rediger tittel: ${title}`} onClick={() => setEditingTitle(true)}>
+              {main}
+              <span className="set-title-subtitle">{subtitle}</span>
+            </button>
+          ) : (
+            <textarea
+              aria-label="Tittel"
+              onFocus={() => setEditingTitle(true)}
+              onBlur={() => setEditingTitle(false)}
+              ref={titleRef}
+              rows={1}
+              value={title}
+              placeholder="Uten tittel"
+              onChange={(e) => {
+                const value = e.target.value.replace(/\s*\n\s*/g, ' ');
+                setTitle(value);
+                setUserEdited((prev) => ({ ...prev, title: true }));
+                save({ title: value });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              className="editorial-input editorial-title-input"
+              style={{ resize: 'none', overflow: 'hidden', display: 'block' }}
+            />
+          )}
+        </div>
       </Flex>
 
       <div
@@ -200,7 +216,12 @@ export function MetadataHeader({
             </span>
             <input
               type="text"
+              aria-label={CREDIT_LABELS[field]}
               value={credits[field]}
+              onBlur={() => setCredits(prev => ({
+                ...prev,
+                [field]: arrayToString(stringToArray(prev[field])),
+              }))}
               placeholder={`Legg til ${CREDIT_LABELS[field].toLowerCase()}…`}
               onChange={(e) => {
                 const raw = e.target.value;

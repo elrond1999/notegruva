@@ -27,6 +27,7 @@
  * - **Cancel is a status change.** "Avbryt" puts the set back to `idle`; the
  *   heartbeat sees the run no longer owns the set and aborts it.
  */
+import { cleanCreditNames } from "@notegruva/core/credit-names"
 import { randomUUID } from "node:crypto"
 import { and, asc, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { db, rowsOf } from "@/db/index"
@@ -761,10 +762,10 @@ async function runSink(input: {
     parts: noteSet.externalId ? readExternalParts(noteSet.externalParts) : [],
     voiceNames: readVoiceNames(noteSet.voiceNames),
     title: (noteSet.title ?? "").trim(),
-    composer: noteSet.composer ?? [],
-    lyricist: noteSet.lyricist ?? [],
-    arranger: noteSet.arranger ?? [],
-    recordingArtist: noteSet.recordingArtist ?? [],
+    composer: cleanCreditNames(noteSet.composer ?? []),
+    lyricist: cleanCreditNames(noteSet.lyricist ?? []),
+    arranger: cleanCreditNames(noteSet.arranger ?? []),
+    recordingArtist: cleanCreditNames(noteSet.recordingArtist ?? []),
     files: payloadFiles,
     pages: request.pages,
   }

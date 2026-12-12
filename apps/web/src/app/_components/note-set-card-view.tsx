@@ -2,6 +2,8 @@
 
 import type { ComponentType, CSSProperties, ReactNode } from "react"
 import { Badge, Flex, Progress, Text } from "@radix-ui/themes"
+import { cleanCreditNames } from "@notegruva/core/credit-names"
+import { displayTitle } from "@/lib/display-title"
 import { fileImageUrl } from "@/lib/file-image"
 import { NEW_MARKER_TEXT, type NewMarker } from "@/lib/new-marker"
 import type { NoteSetStatus } from "@/lib/note-set-status"
@@ -107,12 +109,13 @@ export function NoteSetCardView({
   footerAction,
   LinkComponent = PlainLink,
 }: NoteSetCardViewProps) {
+  const { main, subtitle } = displayTitle(title || "Uten tittel")
   const Link = LinkComponent
   const credits: Array<[string, string[]]> = [
-    ["composer", composer ?? []],
-    ["lyricist", lyricist ?? []],
-    ["arranger", arranger ?? []],
-    ["recordingArtist", recordingArtist ?? []],
+    ["composer", cleanCreditNames(composer ?? [])],
+    ["lyricist", cleanCreditNames(lyricist ?? [])],
+    ["arranger", cleanCreditNames(arranger ?? [])],
+    ["recordingArtist", cleanCreditNames(recordingArtist ?? [])],
   ].filter(([, v]) => v.length > 0) as Array<[string, string[]]>
 
   const hasTitle = !!title
@@ -151,7 +154,8 @@ export function NoteSetCardView({
               margin: 0,
             }}
           >
-            {title || "Uten tittel"}
+            {main}
+            {subtitle && <span className="set-title-subtitle">{subtitle}</span>}
           </Text>
 
           <Flex direction="column" gap="0" mt="1">

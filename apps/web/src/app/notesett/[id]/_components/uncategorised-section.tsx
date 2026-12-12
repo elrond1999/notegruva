@@ -23,7 +23,7 @@ export function UncategorisedSection({
   onPickVoice?: (pageId: string) => void;
 }) {
   return (
-    <Flex direction="column" gap="3">
+    <Flex id="uten-stemme" tabIndex={-1} direction="column" gap="3" style={{ scrollMarginTop: "6rem" }}>
       <Flex direction="column" gap="1">
         <span className="editorial-eyebrow">Ikke plassert</span>
         <h2
