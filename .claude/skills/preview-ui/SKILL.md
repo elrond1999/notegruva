@@ -5,6 +5,8 @@ description: See apps/web UI states for real: run Storybook and screenshot stori
 
 # Preview UI
 
+For a private, interactive **full app** preview on a phone, follow [the mobile preview runbook](../../../docs/mobile-preview.md). The licensed-page rules below still apply.
+
 The web app's visual states are validated in **Storybook** (`apps/web/.storybook/`,
 the `@storybook/nextjs-vite` framework), not by reading JSX. A change to a component's
 look isn't done until a story renders it and you have looked at the screenshot.

@@ -112,6 +112,10 @@ pnpm env:pull --force  # also refresh existing managed vars from Fly
 pnpm env:pull --dev    # --force, but never blocks when Fly is unavailable
 ```
 
+### Private mobile preview
+
+See [the Codex Cloud runbook](docs/mobile-preview.md) to refresh the isolated web app, restart its local services and check a change on a phone.
+
 ### Stories
 
 ```sh
