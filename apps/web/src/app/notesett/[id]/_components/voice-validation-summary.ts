@@ -348,6 +348,9 @@ function buildPageSections(pages: PageEntry[]): GroupedSection[] {
   return groupRowsBySection(rows);
 }
 
+/** Instrument names that name a whole family, not one instrument. */
+const FAMILY_NAMES = new Set(["saxophone"]);
+
 function buildExpectedSections(
   expectedInstruments: ExpectedInstrument[],
   pages: PageEntry[],
@@ -541,10 +544,18 @@ function buildExpectedSections(
     if (row.pages.length === 0 || !isSharedPart(row.instrument.name)) continue;
     for (const name of sharedPartNames(row.instrument.name)) coveredByShared.add(name);
   }
+  // A list line that names a whole family ("SAXES", read as the generic
+  // saxophone) is covered by any part of that family: the alto, tenor and
+  // baritone sax pages are the saxes.
+  const groupsWithPages = new Set<string>();
+  for (const row of [...overviewRows, ...augmentedRows, ...adhocByKey.values()]) {
+    if (row.pages.length > 0) groupsWithPages.add(getInstrumentGroup(row.instrument.name));
+  }
   const isOverviewCovered = (row: InstrumentRow) => {
     if (row.source !== "overview") return false;
     if (row.pages.length > 0) return false;
     if (coveredByShared.has(row.instrument.name)) return true;
+    if (FAMILY_NAMES.has(row.sortName) && groupsWithPages.has(getInstrumentGroup(row.instrument.name))) return true;
     return siblingHasPages.get(`${row.sortName}|${row.sortVoice}`) === true;
   };
 
