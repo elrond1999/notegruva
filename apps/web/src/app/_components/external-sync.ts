@@ -90,6 +90,8 @@ export interface SyncChanges {
   changed: string[]
   unchanged: number
   held: string[]
+  /** The held parts the entry already has a file of ours for (it stays). */
+  heldInArchive?: string[]
   /** Part key → pages sent and pages in the voice, for a part sent without
    *  its pages nobody approved. */
   trimmed?: Record<string, { sent: number; total: number }>

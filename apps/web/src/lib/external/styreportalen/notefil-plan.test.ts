@@ -133,6 +133,7 @@ describe("diffNotefils", () => {
       changed: [],
       unchanged: 0,
       held: [],
+      heldInArchive: [],
       trimmed: {},
     })
   })
@@ -144,6 +145,7 @@ describe("diffNotefils", () => {
       changed: [],
       unchanged: 1,
       held: [],
+      heldInArchive: [],
       trimmed: {},
     })
   })
@@ -165,6 +167,7 @@ describe("diffNotefils", () => {
       changed: ["clarinet Bb 1"],
       unchanged: 1,
       held: [],
+      heldInArchive: [],
       trimmed: {},
     })
     expect(planned.find((p) => p.change === "changed")?.previous?.notefilId).toBe("n0")
@@ -193,6 +196,7 @@ describe("diffNotefils", () => {
       changed: [],
       unchanged: 2,
       held: [],
+      heldInArchive: [],
       trimmed: {},
     })
   })
@@ -205,6 +209,7 @@ describe("diffNotefils", () => {
       changed: [],
       unchanged: 1,
       held: [],
+      heldInArchive: [],
       trimmed: {},
     })
   })
@@ -326,6 +331,7 @@ describe("choosePages", () => {
     expect(trimmed).toEqual({ "clarinet Bb 1": { sent: 1, total: 2 } })
     const changes = summarizeChanges(diffNotefils(send, []), held, trimmed)
     expect(changes.held).toEqual(["clarinet Bb 2"])
+    expect(changes.heldInArchive).toEqual([])
     expect(changes.trimmed).toEqual({ "clarinet Bb 1": { sent: 1, total: 2 } })
   })
 
@@ -339,7 +345,10 @@ describe("choosePages", () => {
       uploadedAt: "",
       ...(pages === undefined ? {} : { pages }),
     })
-    expect(choosePages(plans, "approved", [prev(2)]).held.map((p) => p.key)).toEqual(["clarinet Bb 1"])
+    const longer = choosePages(plans, "approved", [prev(2)])
+    expect(longer.held.map((p) => p.key)).toEqual(["clarinet Bb 1"])
+    const changes = summarizeChanges(diffNotefils(longer.send, [prev(2)]), longer.held, longer.trimmed, [prev(2)])
+    expect(changes.heldInArchive).toEqual(["clarinet Bb 1"])
     // An upload from before the page count was recorded: length unknown.
     expect(choosePages(plans, "approved", [prev()]).held).toHaveLength(1)
     expect(choosePages(plans, "approved", [prev(1)]).send.map((p) => p.key)).toEqual(["clarinet Bb 1"])

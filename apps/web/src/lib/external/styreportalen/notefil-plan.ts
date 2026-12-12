@@ -234,6 +234,9 @@ export interface SyncChanges {
   /** Parts not sent: no page approved, or fewer approved pages than the
    *  file already in the entry (`choosePages`). */
   held: string[]
+  /** The held parts the entry already has a file of ours for: that file
+   *  stays as it is. */
+  heldInArchive?: string[]
   /** Parts sent without the pages nobody approved (`choosePages`). */
   trimmed: Record<string, TrimmedPart>
   /** Part key → the band's own voice name it goes into ("clarinet Bb 3" →
@@ -245,12 +248,15 @@ export function summarizeChanges(
   planned: ReadonlyArray<PlannedPart>,
   held: ReadonlyArray<NotefilPlan> = [],
   trimmed: Record<string, TrimmedPart> = {},
+  parts: ReadonlyArray<ExternalPart> = [],
 ): SyncChanges {
+  const ours = new Set(parts.filter((p) => !p.kept).map((p) => p.key))
   return {
     added: planned.filter((p) => p.change === "new").map((p) => p.plan.key),
     changed: planned.filter((p) => p.change === "changed").map((p) => p.plan.key),
     unchanged: planned.filter((p) => p.change === "unchanged").length,
     held: held.map((p) => p.key),
+    heldInArchive: held.filter((p) => ours.has(p.key)).map((p) => p.key),
     trimmed: Object.fromEntries(
       planned.filter((p) => p.change !== "unchanged" && trimmed[p.plan.key]).map((p) => [p.plan.key, trimmed[p.plan.key]]),
     ),
