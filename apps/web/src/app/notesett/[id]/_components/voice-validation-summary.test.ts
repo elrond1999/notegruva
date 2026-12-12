@@ -112,6 +112,36 @@ describe("computeVoiceValidationSummary — optional parts", () => {
   })
 })
 
+describe("computeVoiceValidationSummary — family lines in the overview", () => {
+  // "That's Entertainment": the condensed score lists "SAXES", which the
+  // parser reads as the generic saxophone. The alto, tenor and baritone sax
+  // pages are those saxes.
+  const expected: ExpectedInstrument[] = [
+    { name: "saxophone", key: "", voice: 1, source: "overview", raw: "SAXES" },
+    { name: "flute", key: "", voice: 1, source: "overview", raw: "FL." },
+  ]
+
+  it("is covered by any sax part", () => {
+    const pages = [
+      instrumentPage("p1", { name: "alto sax", key: "Eb", voice: 1 }),
+      instrumentPage("p2", { name: "tenor sax", key: "Bb", voice: 1 }),
+      instrumentPage("p3", { name: "flute", key: "", voice: 1 }),
+    ]
+
+    const summary = computeVoiceValidationSummary(expected, pages)
+
+    expect(summary.missingNames).toEqual([])
+  })
+
+  it("is still missing when no sax part was scanned", () => {
+    const pages = [instrumentPage("p3", { name: "flute", key: "", voice: 1 })]
+
+    const summary = computeVoiceValidationSummary(expected, pages)
+
+    expect(summary.missingNames).toHaveLength(1)
+  })
+})
+
 type MarkLetters = string[] | null | undefined
 
 /** Instrument page with rehearsal-mark analysis: a string[] of letters, []
