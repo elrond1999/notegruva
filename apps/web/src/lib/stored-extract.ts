@@ -16,7 +16,9 @@ export function storedExtract(result: ExtractStageOutput): Omit<ExtractStageOutp
 
 /**
  * The stored extract result as a browser may get it: without the margin text,
- * which no view shows and where a store's order line names its buyer. Every
- * query whose result reaches the client selects this, never `stageRuns.result`.
+ * which no view shows and where a store's order line names its buyer, and
+ * without the turned text, which no view shows either and is mostly music read
+ * as letters. Every query whose result reaches the client selects this, never
+ * `stageRuns.result`.
  */
-export const extractForBrowser = sql<unknown>`${stageRuns.result} - 'marginLines'`
+export const extractForBrowser = sql<unknown>`${stageRuns.result} - 'marginLines' - 'turnedLines'`

@@ -20,6 +20,7 @@ import {
   marginPageNumber,
   type Clef,
   type MarginLine,
+  type TurnedLine,
 } from "@notegruva/parser"
 import { and, eq, inArray } from "drizzle-orm"
 
@@ -46,6 +47,7 @@ interface StoredExtract {
   pageHeight?: number
   detectedClef?: Clef
   marginLines?: MarginLine[]
+  turnedLines?: TurnedLine[]
   staffWidth?: number | null
 }
 
@@ -67,6 +69,7 @@ export async function readPageEvidence(fileIds: string[]): Promise<Map<string, P
       rawLines: r.rawLines,
       pageHeight: r.pageHeight ?? 0,
       detectedClef: r.detectedClef,
+      turnedLines: r.turnedLines,
     })),
   })
   const footers = new Map(

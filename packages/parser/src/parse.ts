@@ -6,6 +6,7 @@ import { FLEX_SERIES_LINE, readScoreLayout } from "./score.js"
 import { readFlexPart } from "./flex.js"
 import { getInstrumentGroup } from "./groups.js"
 import { isMovementTitle } from "./movement.js"
+import { turnedStaffLabels } from "./turned.js"
 
 // Cover pages often render the target-ensemble or series label much larger
 // than the actual song title (a big "Concert Band" banner above a modest
@@ -133,6 +134,9 @@ export interface InstrumentSource {
   /** Line positions (page pixels), parallel to the lines of `text`, so
    *  multi-column instrument lists are read column by column. */
   geometry?: LineGeometry
+  /** The lines OCR read with the page turned (`TurnedLine`): staff labels
+   *  printed on their side, among noise. */
+  turnedLines?: readonly string[]
 }
 
 /**
@@ -296,6 +300,20 @@ export function parse(
       // Raw indices don't map to the filtered lines array, so clear them
       // to avoid incorrectly excluding lines from title detection
       instrumentIndices = new Set<number>()
+    }
+  }
+
+  // A score that prints its staff labels on their side: the page's OCR read
+  // none of them, the turned passes did. They make the page a score, as
+  // labels down the left margin do, and their instruments join the page's.
+  const turned = turnedStaffLabels(instrumentSource?.turnedLines ?? [])
+  if (turned.length > 0 && !layout.instrumentList) {
+    layout = { ...layout, staffLabels: true }
+    const named = new Set(instruments.map((e) => e.name))
+    for (const entry of turned) {
+      if (named.has(entry.name)) continue
+      named.add(entry.name)
+      instruments = [...instruments, entry]
     }
   }
 
