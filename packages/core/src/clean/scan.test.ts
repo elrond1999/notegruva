@@ -89,3 +89,31 @@ it("fills exposed scanner edges white without erasing marks inside the crop", as
   expect(row(2250).subarray(0, 78).every(v => v === 255)).toBe(true)
   expect(row(2250).subarray(-65).every(v => v === 255)).toBe(true)
 })
+
+it("keeps pencil strokes touching all four crop edges and clears a gradual fade", async () => {
+  const pixels = Buffer.alloc(width * height, 255)
+  const inset = 12
+  for (let i = 500; i < 525; i++) {
+    for (let d = 0; d < 3; d++) {
+      pixels[i * width + inset + d] = 155
+      pixels[i * width + width - 1 - inset - d] = 155
+      pixels[(inset + d) * width + i] = 155
+      pixels[(height - 1 - inset - d) * width + i] = 155
+    }
+    pixels.set([80, 120, 170, 220], (i + 50) * width + inset)
+  }
+  const input = await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toBuffer()
+  const crop = { left: inset, top: inset, width: width - 2 * inset, height: height - 2 * inset }
+  const result = await enhanceScan(input, [null, null, null], crop, width, height)
+  const { data, info } = await sharp(result).grayscale().raw().toBuffer({ resolveWithObject: true })
+  const at = (x: number, y: number) => data[y * info.width + x]
+  for (let i = 500 - inset; i < 525 - inset; i++) {
+    for (let d = 0; d < 3; d++) {
+      expect(at(d, i)).toBeLessThan(100)
+      expect(at(info.width - 1 - d, i)).toBeLessThan(100)
+      expect(at(i, d)).toBeLessThan(100)
+      expect(at(i, info.height - 1 - d)).toBeLessThan(100)
+    }
+    for (let d = 0; d < 4; d++) expect(at(d, i + 50)).toBe(255)
+  }
+})

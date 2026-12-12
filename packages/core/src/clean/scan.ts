@@ -117,14 +117,18 @@ export function scanCrop(gray: Uint8Array, w: number, h: number): CropBox {
 // Stop at the first white pixel and keep any stroke continuing inward.
 function clearShadow(pixels: Buffer, start: number, step: number, limit: number) {
   let n = 0
-  let lightest = 0
+  let lightest = pixels[start]
+  let rises = 0
   while (n < limit && pixels[start + n * step] < 248) {
     const value = pixels[start + n * step]
     if (value < lightest - 24) return // ink darkening again, not a fading edge
+    if (value >= lightest + 5) rises++
     lightest = Math.max(lightest, value)
     n++
   }
-  if (n === limit) return
+  // Require a gradient inside the shadow itself. A pencil stroke can
+  // end abruptly at white paper, so that final jump must not count.
+  if (n === limit || rises < 2 || lightest - pixels[start] < 32) return
   for (let i = 0; i < n; i++) pixels[start + i * step] = 255
 }
 
