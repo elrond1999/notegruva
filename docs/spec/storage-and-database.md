@@ -28,6 +28,7 @@ Each page produces up to four blobs (keyed by file id), plus one shared per-uplo
 | `preview` | Small preview of the cleaned image | WebP |
 | `bars` | The bar facts the OMR service read from the page (see *Batch ingestion* → *Matching by music*). A reduced copy of the notes: never printed by tooling | JSON |
 | `source` | The original uploaded PDF, stored once and shared by all its page rows (source-PDF fan-out) | PDF |
+| `download` | Temporary PDF or ZIP under a random key independent of the job ID. Swept by the gateway after 15 minutes. | opaque (`.bin`) |
 
 ### Original scans
 
@@ -66,6 +67,8 @@ PostgreSQL, accessed via Drizzle ORM over **node-postgres** (a bounded `pg.Pool`
 ### Schema
 
 Core tables: `note_sets`, `files`, `stage_runs`. See `docs/use-cases.md` for the full data model. The schema is defined in `apps/web/src/db/schema.ts`.
+
+`note_exports` (0041) records a short-lived request for a set and organization. It holds the format, optional part, selection hash, status, output blob ID and expiry. Workers claim pending rows with `SKIP LOCKED`. Download access ends 15 minutes after enqueueing, even if the storage sweep has yet to run.
 
 The email ingestion channel adds `org_inboxes` (one inbound address per org), `email_deliveries` (the log of every inbound message, incl. its held-attachment state and any share links found in the body), and `org_allowed_senders` (addresses approved beyond WorkOS membership). Like `stage_timings`, `email_deliveries` carries **no foreign keys** — see *Email ingestion*, *The delivery log*.
 

@@ -1,6 +1,6 @@
 # Download a cleaned note set or a single part
 
-Status: proposed
+Status: done
 Date: 2026-12-12
 
 ## Why
@@ -22,7 +22,4 @@ Public links, sending files by email, original uploads, bulk export across sets 
 - 2026-12-12 — Exclude the download route from the offline splash. Safari can treat a download as a navigation and save offline.html when assembly takes longer than three seconds.
 - 2026-12-12 — Keep multi-page assembly off the shared web machine. The fork demonstrates file generation and ordering. Its inline assembly has not established that large exports are safe on a shared web CPU.
 
-## Open questions
-
-- Should every member who can read the set be able to export finished pages before approval, or should that require a director?
-- Is a temporary worker-built file with an in-page ready indication acceptable for large sets?
+- 2026-12-12 — Follow the approved delta in #30. Members with set access can export before approval. Prepare files on workers.

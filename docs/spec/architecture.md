@@ -22,6 +22,8 @@ The primary runtime. A Next.js 16 App Router application packaged as a Docker im
 
 #### Offline cold-start splash
 
+The service worker lets the browser handle requests to `/api/notesett/<id>/download` directly, even when Safari reports a navigation. The three-second splash timeout still applies to ordinary page navigations.
+
 The `web` group scales to zero (`min_machines_running = 0`), so a returning user's first request after an idle period pays a VM cold start — the browser would otherwise show a blank page for the seconds it takes Next.js to boot. The origin can't fill that gap (it's what's booting), so a **service worker** (`apps/web/public/sw.js`, registered in production by `ServiceWorkerRegister` in the layout) carries the message instead:
 
 - On a warm visit it precaches a self-contained splash (`apps/web/public/offline.html`) plus its display font (`public/fonts/fraunces-latin-var.woff2`, the exact Fraunces subset `next/font` ships) — no external requests, so the wordmark and greeting render in the real serif with zero network even fully offline. The font is declared `style: normal` and slanted with CSS `font-style: italic`, exactly mirroring the app's faux-italic `.brand-mark`.

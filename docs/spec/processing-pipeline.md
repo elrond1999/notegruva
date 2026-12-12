@@ -233,6 +233,10 @@ Each note-set pipeline run is registered with an `AbortController`. The signal t
 
 A long request on this machine does not only slow that one member: the health check and every other request queue behind it, and the member gets the cold-start splash: from `cold-start-guard.tsx` in a loaded tab when a fetch stalls and `/api/health` does not answer, or from the service worker for a page load that takes over 3 s (`public/sw.js`). Until 2026-11-13 three paths broke this: "Kjør på nytt → OCR + Analyse" read every page of the set inside its request (about 85 s of orient, clean and OCR per page on the shared vCPU, one OCR pass of 105 s, 4 of 51 pages in 10 minutes, and the database connection dropped under the load), "Kjør AI OCR" read its page inside the request, and "Kjør på nytt → Analyse", a page category change and the end of a browser upload ran Phase 2 here (`checkNoteSetReady` called on the web machine). Now the two re-reads mark their pages for the queue (`files.rerun_mode`, `lib/rerun-pages.ts`, see *Re-run entry points*) and the Phase 2 starts go through `kickReadyCheck`.
 
+#### Download preparation
+
+The web machine checks access and records the selection. A worker assembles multi-page exports from cleaned images. The member can keep working while the file is prepared. Temporary files expire and are deleted. If the selected pages change before assembly completes, ask the member to refresh the selection.
+
 ### Ingestion: pull queue & autoscale
 
 Phase 1 (per-page render → orient → clean → split → extract) runs as a **pull queue** so it can fan out across many machines during a burst and scale to zero between bursts. The design rationale lives in `docs/flyio-ingestion-autoscale.md`; the build in `docs/flyio-ingestion-autoscale-plan.md`. The moving parts:

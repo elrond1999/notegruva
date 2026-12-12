@@ -28,6 +28,7 @@ describe("orgBlobCategory", () => {
   const ids: OrgBlobIds = {
     files: new Set(["page1"]),
     sources: new Set(["src1"]),
+    downloads: new Set(["export1"]),
     held: new Set(["hold1"]),
   }
 
@@ -45,6 +46,7 @@ describe("orgBlobCategory", () => {
   })
 
   it("matches the org's source PDFs and held attachments by their own ids", () => {
+    expect(orgBlobCategory("production/download/export1.bin", "production", ids)).toBe("download")
     expect(orgBlobCategory("production/source/src1.pdf", "production", ids)).toBe("source")
     expect(orgBlobCategory("production/email-hold/hold1.bin", "production", ids)).toBe("email-hold")
   })

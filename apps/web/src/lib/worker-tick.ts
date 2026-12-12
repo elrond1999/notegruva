@@ -22,6 +22,7 @@ export type TickOutcome =
 export interface WorkerTickDeps {
   runner: Pick<DrainRunner, "request" | "isRunning">
   findQueued: () => Promise<string[]>
+  runExport?: () => Promise<boolean>
   busy: () => BusyState
   shuttingDown: () => boolean
   stop: (reason: StopReason) => void
@@ -73,6 +74,16 @@ export async function workerTick(deps: WorkerTickDeps): Promise<TickOutcome> {
       })
     }
     return "draining"
+  }
+
+  // Only take an export when the ingest queue is empty. After a long
+  // export, look again before considering idle shutdown.
+  if (!working() && !deps.shuttingDown() && deps.runExport) {
+    const exported = await deps.runExport().catch(() => {
+      log.warn("could not claim download")
+      return false
+    })
+    if (exported) return "draining"
   }
 
   // Idle since the last page finished (or boot), unless an upload is in

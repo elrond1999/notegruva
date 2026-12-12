@@ -35,6 +35,7 @@ export type BlobCategory =
   | "email-hold"
   | "external-debug"
   | "bars"
+  | "download"
 
 /** Extension and MIME type for each category. */
 export const BLOB_CATEGORY_META: Record<BlobCategory, { ext: string; contentType: string }> = {
@@ -46,6 +47,7 @@ export const BLOB_CATEGORY_META: Record<BlobCategory, { ext: string; contentType
   source: { ext: "pdf", contentType: "application/pdf" },
   "email-hold": { ext: "bin", contentType: "application/octet-stream" },
   "external-debug": { ext: "zip", contentType: "application/zip" },
+  download: { ext: "bin", contentType: "application/octet-stream" },
   bars: { ext: "json", contentType: "application/json" },
 }
 
