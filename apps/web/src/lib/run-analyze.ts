@@ -34,7 +34,7 @@ import {
 import type { Clef, InstrumentGroupKey, PageType } from "@notegruva/parser"
 import { voiceSlot } from "@/lib/voice-slot"
 import { isFirstPage } from "@/lib/page-order"
-import { categoryRulesOutVoice } from "@/lib/voice-unassigned"
+import { categoryRulesOutVoice, placedByHand } from "@/lib/voice-unassigned"
 
 const log = logger("pipeline")
 
@@ -395,6 +395,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       pageCategory: files.pageCategory,
       pageCategorySource: files.pageCategorySource,
       voiceUnassignedAt: files.voiceUnassignedAt,
+      assignedInstrumentSource: files.assignedInstrumentSource,
       cleanAnalysis: files.cleanAnalysis,
     })
     .from(files)
@@ -410,6 +411,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
     id: string
     slot: string
     scanCut: boolean
+    placedByHand: boolean
     approvedAtMs?: number
     sortOrder: number
     createdAtMs: number
@@ -425,6 +427,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       id: r.id,
       slot: cluster === undefined ? voiceSlot(inst) : `${cluster}|${voiceSlot(inst)}`,
       scanCut: r.scanCut != null,
+      placedByHand: placedByHand(r),
       ...(r.pageApprovedAt ? { approvedAtMs: r.pageApprovedAt.getTime() } : {}),
       sortOrder: r.sortOrder,
       createdAtMs: r.createdAt.getTime(),
@@ -451,10 +454,12 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
   const ocrById = new Map<string, string>()
   const rawLinesById = new Map<string, string[]>()
   const fullTextById = new Map<string, string>()
+  const soft = new Set<string>()
   const hashById = new Map<string, string>()
   for (const r of extractRows) {
     if (!r.fileId || !r.result) continue
-    const result = r.result as { ocrText?: string; rawLines?: Array<{ text?: string }>; imageHash?: string }
+    const result = r.result as { ocrText?: string; rawLines?: Array<{ text?: string }>; imageHash?: string; softStaffLines?: boolean }
+    if (result.softStaffLines) soft.add(r.fileId)
     if (result.ocrText) ocrById.set(r.fileId, result.ocrText)
     const rawLines = (result.rawLines ?? []).map((l) => l.text ?? "")
     if (rawLines.length > 0) rawLinesById.set(r.fileId, rawLines)
@@ -472,6 +477,8 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       slot: c.slot,
       ocrText: ocrById.get(c.id) ?? "",
       scanCut: c.scanCut,
+      placedByHand: c.placedByHand,
+      softStaffLines: soft.has(c.id),
       ...(c.approvedAtMs !== undefined ? { approvedAtMs: c.approvedAtMs } : {}),
       sortOrder: c.sortOrder,
       createdAtMs: c.createdAtMs,
@@ -795,7 +802,7 @@ async function runAnalyzeScoped(
             await db
               .update(stageRuns)
               .set({
-                result: { ocrText: fresh.ocrText, lines: fresh.lines, rawLines: fresh.rawLines, pageHeight: fresh.pageHeight, pageWidth: fresh.pageWidth, symbolSource: fresh.symbolSource, imageHash: fresh.imageHash, ocrUpscaled: fresh.ocrUpscaled, detectedClef: fresh.detectedClef },
+                result: { ocrText: fresh.ocrText, lines: fresh.lines, rawLines: fresh.rawLines, pageHeight: fresh.pageHeight, pageWidth: fresh.pageWidth, symbolSource: fresh.symbolSource, imageHash: fresh.imageHash, softStaffLines: fresh.softStaffLines, ocrUpscaled: fresh.ocrUpscaled, detectedClef: fresh.detectedClef },
                 updatedAt: new Date(),
               })
               .where(

@@ -14,6 +14,7 @@
  * set's page or in the header's activity pill, so leaving the page loses
  * nothing.
  */
+import { cleanCreditNames } from "@notegruva/core/credit-names"
 import { randomUUID } from "node:crypto"
 import { and, eq, isNotNull, sql } from "drizzle-orm"
 import type { AssignedInstrument } from "@/app/_components/types"
@@ -85,7 +86,7 @@ export async function checkBeforeSync(input: {
     sets.push({
       noteSetId: noteSet.id,
       title: noteSet.title ?? "",
-      arranger: noteSet.arranger ?? [],
+      arranger: cleanCreditNames(noteSet.arranger ?? []),
       externalId: noteSet.externalId,
     })
     const parts = noteSet.externalId ? readExternalParts(noteSet.externalParts) : []

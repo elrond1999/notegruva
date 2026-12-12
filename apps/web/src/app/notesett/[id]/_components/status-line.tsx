@@ -31,7 +31,7 @@ export interface StatusLineProps {
   rescan?: readonly string[]
   /** Pages with no voice: "5 sider uten stemme" (`noteSetStatusWarning`). A
    *  warning only, like `rescan`. */
-  warning?: string | null
+  warning?: ReactNode
   /** The approve / un-approve control; a slot, since it needs server actions. */
   actions?: ReactNode
 }

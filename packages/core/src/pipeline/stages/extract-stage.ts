@@ -1,4 +1,5 @@
 import sharp from "sharp"
+import { hasSoftStaffLines } from "./scan-focus.js"
 import type { Clef, MarginLine } from "@notegruva/parser"
 import type { OcrProvider } from "@notegruva/ocr"
 import type { VlmProvider } from "@notegruva/vlm"
@@ -122,6 +123,7 @@ export interface ExtractStageOutput {
    *  without re-fetching the original buffer. Computed from the lossless cleaned PNG
    *  for stable, reproducible results. */
   imageHash: string
+  softStaffLines?: boolean
   /** Median length of the page's staves as a share of the page width, or
    *  null when no staves are found. Pages of one print have the same staff
    *  width: *Matching by music* picks its candidates by it. */
@@ -705,7 +707,7 @@ export async function executeExtractStage(
   // override) replaces it without changing any other behavior.
   const runOcr: (b: Buffer) => Promise<PaddleLine[]> =
     input.ocr ? (b) => input.ocr!.detect(b) : detectWithPaddle
-  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, staffWidth] = await Promise.all([
+  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, staffWidth, softStaffLines] = await Promise.all([
     timed(tctx("ocr.paddle-base", { masked: usePhotoMask }), () => resolvePaddleLines(ocrBuffer, runOcr)),
     timed(tctx("ocr.secondary"), () => resolveSecondaryPaddlePasses(ocrBuffer, runOcr)),
     timed(tctx("symbol.template"), () => detectMusicalSymbols(input.cleanedBuffer).catch(() => null)),
@@ -719,6 +721,7 @@ export async function executeExtractStage(
     // A missing staff width only keeps the page out of music matching, so a
     // failure here never fails the page either.
     timed(tctx("staff-width"), () => measureStaffWidth(input.cleanedBuffer).catch(() => null)),
+    timed(tctx("scan-focus"), () => hasSoftStaffLines(input.cleanedBuffer).catch(() => false)),
   ])
   const marginMeta = marginLines.length > 0 ? { marginLines } : {}
 
@@ -820,7 +823,7 @@ export async function executeExtractStage(
           : mergeRawLines(visionRawLines, mergedSecondaryRawLines)
       const truncated = headerLines(rawLines, pageHeight, musicRegions)
       const ocrText = truncated.map((l) => l.text).join("\n")
-      return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource: "vision", ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, staffWidth, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
+      return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource: "vision", ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, softStaffLines, staffWidth, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
     }
   }
 
@@ -834,5 +837,5 @@ export async function executeExtractStage(
   // same secondary-pass text corrections that rawLines already benefits from.
   const truncated = headerLines(rawLines, pageHeight, musicRegions)
   const ocrText = truncated.map((l) => l.text).join("\n")
-  return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource, ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, staffWidth, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
+  return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource, ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, softStaffLines, staffWidth, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
 }

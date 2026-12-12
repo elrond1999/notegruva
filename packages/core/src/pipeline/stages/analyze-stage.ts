@@ -1,3 +1,4 @@
+import { cleanCreditNames } from "../../credit-names.js"
 import Anthropic from "@anthropic-ai/sdk"
 import { recordLlmCall } from "@notegruva/telemetry"
 import { aiAllowed } from "@notegruva/vlm"
@@ -1218,7 +1219,7 @@ function stripCreditPrefix(name: string): string {
  * >= 70% of characters via Levenshtein similarity.
  */
 function deduplicateNames(names: string[]): string[] {
-  const cleaned = names.map(stripCreditPrefix).filter(Boolean)
+  const cleaned = cleanCreditNames(names.map(stripCreditPrefix))
   if (cleaned.length <= 1) return cleaned
 
   const groups: string[][] = []

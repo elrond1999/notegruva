@@ -31,7 +31,9 @@ export interface VoiceDedupeFileInput {
    *  milliseconds since epoch. An approved scan becomes the primary over any
    *  that is not, the latest approval first: the member chose this version. */
   approvedAtMs?: number
-  /** Sort key after `scanCut`. Earliest becomes the slot's primary. */
+  placedByHand?: boolean
+  softStaffLines?: boolean
+  /** Prefer the earliest scan among equivalent copies. */
   sortOrder: number
   /** Tiebreak for equal sortOrder. Milliseconds since epoch. */
   createdAtMs: number
@@ -288,6 +290,8 @@ export function executeVoiceDedupeStage(
       (a, b) =>
         (b.approvedAtMs ?? 0) - (a.approvedAtMs ?? 0) ||
         Number(a.scanCut ?? false) - Number(b.scanCut ?? false) ||
+        Number(!!b.placedByHand) - Number(!!a.placedByHand) ||
+        Number(!!a.softStaffLines) - Number(!!b.softStaffLines) ||
         a.sortOrder - b.sortOrder ||
         a.createdAtMs - b.createdAtMs ||
         a.fileId.localeCompare(b.fileId),

@@ -81,7 +81,7 @@ export function VoiceFilterBar({ counts, value, onChange, pageReview, hasOvervie
           )
         })}
       </Flex>
-      <Flex align="center" gap="3">
+      <Flex align="center" gap="3" wrap="wrap">
         {pageReview && pageReview.total > 0 && (
           <Text size="2" color={reviewDone ? "green" : "gray"}>
             {reviewDone ? "✓ " : ""}
@@ -92,13 +92,13 @@ export function VoiceFilterBar({ counts, value, onChange, pageReview, hasOvervie
           <Tooltip content={noOverviewHelp(overview != null)} maxWidth="340px">
             <Text
               size="2"
-              color="orange"
-              weight="medium"
+              color={overview != null ? "orange" : "gray"}
+              weight={overview != null ? "medium" : "regular"}
               role="status"
               tabIndex={0}
               style={{ cursor: "help", whiteSpace: "nowrap" }}
             >
-              ⚠ {noOverviewLabel(overview != null)}
+              {overview != null ? "⚠ " : "ⓘ "}{noOverviewLabel(overview != null)}
             </Text>
           </Tooltip>
         )}

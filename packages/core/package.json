@@ -12,6 +12,10 @@
         "default": "./dist/index.js"
       }
     },
+    "./credit-names": {
+      "types": "./dist/credit-names.d.ts",
+      "import": "./dist/credit-names.js"
+    },
     "./ai-policy": {
       "import": {
         "types": "./dist/ai-policy.d.ts",

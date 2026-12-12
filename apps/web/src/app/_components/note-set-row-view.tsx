@@ -2,6 +2,8 @@
 
 import type { ComponentType, CSSProperties, ReactNode } from "react"
 import { Badge, Progress, Text } from "@radix-ui/themes"
+import { cleanCreditNames } from "@notegruva/core/credit-names"
+import { displayTitle } from "@/lib/display-title"
 import { fileImageUrl } from "@/lib/file-image"
 import { NEW_MARKER_TEXT } from "@/lib/new-marker"
 import type { NoteSetCardViewProps } from "./note-set-card-view"
@@ -94,8 +96,10 @@ export function NoteSetRowView({
   rowAction,
   LinkComponent = PlainLink,
 }: NoteSetRowViewProps) {
+  const { main, subtitle } = displayTitle(title || "Uten tittel")
   const Link = LinkComponent
-  const credit = arranger?.length ? `Arr. ${arranger.join(", ")}` : composer?.length ? composer.join(", ") : null
+  const arrangers = cleanCreditNames(arranger ?? [])
+  const credit = arrangers.length ? `Arr. ${arrangers.join(", ")}` : cleanCreditNames(composer ?? []).join(", ")
   const analyzed = !staging && !sync && status !== "collecting" && status !== "processing" && status !== "failed"
 
   let coverage: ReactNode = null
@@ -117,7 +121,7 @@ export function NoteSetRowView({
   } else if (analyzed) {
     coverage = (
       <span className="set-row-coverage-text set-row-no-overview" role="note" title={NO_OVERVIEW_WHY}>
-        ⚠ Ingen oversiktsside
+        ⓘ Ingen oversiktsside
       </span>
     )
   }
@@ -142,7 +146,8 @@ export function NoteSetRowView({
               color: title ? "var(--gray-12)" : "var(--gray-9)",
             }}
           >
-            {title || "Uten tittel"}
+            {main}
+            {subtitle && <span className="set-title-subtitle">{subtitle}</span>}
           </Text>
         </Link>
         {newMarker && !staging && (

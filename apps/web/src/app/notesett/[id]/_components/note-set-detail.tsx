@@ -1163,7 +1163,11 @@ export function NoteSetDetail({
             <StatusLine
               status={status}
               detail={statusDetail}
-              warning={statusWarning}
+              warning={statusWarning && effectiveStatus === "done" ? (
+                <a href="#uten-stemme" style={{ color: "inherit", textUnderlineOffset: "3px" }}>
+                  {statusWarning}
+                </a>
+              ) : statusWarning}
               approval={status === "approved" || status === "synced" ? approval : null}
               rescan={rescanLabels}
               published={

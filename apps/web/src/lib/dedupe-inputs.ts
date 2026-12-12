@@ -15,6 +15,7 @@ export interface DedupeExtract {
   /** The spatially filtered OCR text: the header lines, not the music. */
   ocrText?: string
   imageHash?: string
+  softStaffLines?: boolean
   /** Everything OCR read on the page, top to bottom, with where it sits
    *  (page pixels; a line from before positions were stored has none). */
   rawLines?: ReadonlyArray<OcrLineRead>
@@ -133,11 +134,13 @@ export function buildDedupeInputs(
   pages: ReadonlyArray<DedupePage>,
   extractOf: (fileId: string) => DedupeExtract | undefined,
 ): DedupeFileInput[] {
+  const soft = new Set<string>()
   const inputs: DedupeFileInput[] = []
   for (const page of pages) {
     if (page.duplicateOfId != null) continue
     const extract = extractOf(page.id)
     if (!entersDedupe(extract)) continue
+    if (extract.softStaffLines) soft.add(page.id)
     const ocrText = extract.ocrText ?? ""
     // Match instruments against the full parse, sourcing labels from the
     // unfiltered rawLines. The spatially filtered ocrText is near-empty on
@@ -219,6 +222,8 @@ export function buildDedupeInputs(
     if (aCut !== bCut) return aCut - bCut
     const byPlacing = placed(a.fileId) - placed(b.fileId)
     if (byPlacing !== 0) return byPlacing
+    // Do not change whether two pages match. Prefer a readable primary.
+    if (soft.has(a.fileId) !== soft.has(b.fileId)) return soft.has(a.fileId) ? 1 : -1
     const byScanOrder = scanOrder(a.fileId) - scanOrder(b.fileId)
     if (byScanOrder !== 0) return byScanOrder
     return a.fileId.localeCompare(b.fileId)
