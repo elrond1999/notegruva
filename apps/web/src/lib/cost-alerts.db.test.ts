@@ -139,6 +139,23 @@ describe.skipIf(!hasTestDb)("checkWorkerHours (DB integration)", () => {
     expect(await checkWorkerHours()).toMatchObject({ hours: 2, busyHours: 1, pages: 2 })
   })
 
+  it("counts only the part of a lifetime inside the 24 hours (the false alert of 2026-12-12)", async () => {
+    // A 4 hour OMR run that stopped 23 hours ago: its pages were read mostly
+    // before the window, so only its last hour counts.
+    await seedLife("omr", 4, 23)
+    await seedLife("omr", 4, 19)
+    await connectTestDb().insert(stageTimings).values({
+      id: createId(),
+      stage: "omr.page",
+      durationMs: Math.round(4 * HOUR),
+      detail: { machine: { id: "o", group: "omr" } },
+      recordedAt: new Date(Date.now() - 20 * HOUR),
+    })
+    const result = await checkWorkerHours()
+    expect(result.hours).toBeCloseTo(5, 3)
+    expect(result).toMatchObject({ busyHours: 4, lives: 2, alert: null })
+  })
+
   it("counts only worker machines of the last 24 hours", async () => {
     await seedLife("web", 20, 1)
     await seedLife("sync", 20, 1)
