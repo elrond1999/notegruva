@@ -265,87 +265,6 @@ function VoiceCarousel({
       <div
         style={{
           width: "100%",
-          height: LABEL_BAND_H,
-          overflow: "hidden",
-          position: "relative",
-          marginBottom: LABEL_BAND_GAP,
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: trackOffset,
-          }}
-        >
-          {groups.map((g) => {
-            const span = g.endIdx - g.startIdx;
-            const left = g.startIdx * (THUMB_W + THUMB_GAP_H);
-            const width = (span + 1) * THUMB_W + span * THUMB_GAP_H;
-            const lineColor = g.containsActive
-              ? "var(--accent-9)"
-              : "rgba(255, 240, 220, 0.35)";
-            const textColor = g.containsActive
-              ? "rgba(255, 240, 220, 0.95)"
-              : "rgba(255, 240, 220, 0.6)";
-            return (
-              <div
-                key={g.startIdx}
-                style={{
-                  position: "absolute",
-                  left,
-                  width,
-                  top: 0,
-                  bottom: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "flex-end",
-                  padding: touch ? 0 : "0 2px",
-                  boxSizing: "border-box",
-                }}
-              >
-                <span
-                  style={{
-                    color: textColor,
-                    fontSize: 10,
-                    lineHeight: 1.15,
-                    fontWeight: g.containsActive ? 600 : 500,
-                    letterSpacing: "0.02em",
-                    // One thumb is narrow on touch: cut the name, never break a word.
-                    whiteSpace: touch ? "nowrap" : "normal",
-                    wordBreak: touch ? "normal" : "break-word",
-                    overflow: touch ? "hidden" : undefined,
-                    textOverflow: touch ? "ellipsis" : undefined,
-                    textAlign: "center",
-                    textShadow: "0 1px 2px rgba(0,0,0,0.6)",
-                    paddingBottom: 2,
-                    maxWidth: "100%",
-                  }}
-                >
-                  {g.label}
-                </span>
-                <div
-                  style={{
-                    width: "100%",
-                    height: 5,
-                    borderTop: `1px solid ${lineColor}`,
-                    borderLeft: `1px solid ${lineColor}`,
-                    borderRight: `1px solid ${lineColor}`,
-                    borderTopLeftRadius: 3,
-                    borderTopRightRadius: 3,
-                  }}
-                />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div
-        style={{
-          width: "100%",
           height: CAROUSEL_H,
           overflow: "hidden",
           position: "relative",
@@ -411,7 +330,6 @@ function VoiceCarousel({
                         height={THUMB_H}
                         page={v}
                         isActive={isActiveGroup && vi === cellVariantIdx}
-                        isPrimary={v.id === logicalPrimaryId}
                         verdict={versionVerdict(
                           verdictOf(v),
                           verdictOf(item.page),
@@ -427,6 +345,27 @@ function VoiceCarousel({
                       />
                     ))}
                   </div>
+                  {/* How many versions the stack holds, on the stack itself:
+                      a swipe up or down (W/S) moves through them. */}
+                  <span
+                    aria-label={`Versjon ${cellVariantIdx + 1} av ${stackVariants.length}`}
+                    style={{
+                      position: "absolute",
+                      top: 2,
+                      right: 2,
+                      padding: "0 3px",
+                      borderRadius: 3,
+                      background: "rgba(20, 16, 12, 0.8)",
+                      color: "rgba(255, 240, 220, 0.95)",
+                      fontSize: 9,
+                      fontWeight: 600,
+                      lineHeight: "13px",
+                      fontVariantNumeric: "tabular-nums",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    {cellVariantIdx + 1}/{stackVariants.length}
+                  </span>
                 </div>
               );
             }
@@ -437,13 +376,93 @@ function VoiceCarousel({
                 height={THUMB_H}
                 page={item.page}
                 isActive={isActiveGroup}
-                isPrimary={false}
                 verdict={verdictOf(item.page)}
                 selected={isSelected?.(item.page.id) ?? false}
                 onClick={() => {
                   if (!isActiveGroup) onNavigate(item.pageIdxInPages);
                 }}
               />
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        style={{
+          width: "100%",
+          height: LABEL_BAND_H,
+          overflow: "hidden",
+          position: "relative",
+          marginTop: LABEL_BAND_GAP,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: trackOffset,
+          }}
+        >
+          {groups.map((g) => {
+            const span = g.endIdx - g.startIdx;
+            const left = g.startIdx * (THUMB_W + THUMB_GAP_H);
+            const width = (span + 1) * THUMB_W + span * THUMB_GAP_H;
+            const lineColor = g.containsActive
+              ? "var(--accent-9)"
+              : "rgba(255, 240, 220, 0.35)";
+            const textColor = g.containsActive
+              ? "rgba(255, 240, 220, 0.95)"
+              : "rgba(255, 240, 220, 0.6)";
+            return (
+              <div
+                key={g.startIdx}
+                style={{
+                  position: "absolute",
+                  left,
+                  width,
+                  top: 0,
+                  bottom: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "flex-start",
+                  padding: touch ? 0 : "0 2px",
+                  boxSizing: "border-box",
+                }}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    height: 5,
+                    borderBottom: `1px solid ${lineColor}`,
+                    borderLeft: `1px solid ${lineColor}`,
+                    borderRight: `1px solid ${lineColor}`,
+                    borderBottomLeftRadius: 3,
+                    borderBottomRightRadius: 3,
+                  }}
+                />
+                <span
+                  style={{
+                    color: textColor,
+                    fontSize: 10,
+                    lineHeight: 1.15,
+                    fontWeight: g.containsActive ? 600 : 500,
+                    letterSpacing: "0.02em",
+                    // One thumb is narrow on touch: cut the name, never break a word.
+                    whiteSpace: touch ? "nowrap" : "normal",
+                    wordBreak: touch ? "normal" : "break-word",
+                    overflow: touch ? "hidden" : undefined,
+                    textOverflow: touch ? "ellipsis" : undefined,
+                    textAlign: "center",
+                    textShadow: "0 1px 2px rgba(0,0,0,0.6)",
+                    paddingTop: 2,
+                    maxWidth: "100%",
+                  }}
+                >
+                  {g.label}
+                </span>
+              </div>
             );
           })}
         </div>
@@ -473,7 +492,6 @@ function Thumb({
   height,
   page,
   isActive,
-  isPrimary,
   verdict,
   selected = false,
   onClick,
@@ -482,18 +500,17 @@ function Thumb({
   height: number;
   page: PageEntry;
   isActive: boolean;
-  isPrimary: boolean;
   verdict: PageVerdict | null;
   /** Ticked in the host's selection: a ✓ in the top corner. */
   selected?: boolean;
   onClick: () => void;
 }) {
   const edited = useContext(EditedImagesContext).get(page.id);
+  // The version the set uses is the one on top of its stack: it needs no
+  // colour of its own, and green means approved everywhere else.
   const border = isActive
     ? "2px solid var(--accent-9)"
-    : isPrimary
-      ? "2px solid var(--green-9)"
-      : "2px solid rgba(255, 240, 220, 0.15)";
+    : "2px solid rgba(255, 240, 220, 0.15)";
   return (
     <button
       onClick={onClick}
@@ -1335,11 +1352,12 @@ function PageCard({
     >
       {touch ? (
         // Not while the voice list covers the lower part of a phone: the
-        // top of the page, with the part's name, gets the room.
-        !short && !voicePickerOpen && (banner || versionLine) && (
+        // top of the page, with the part's name, gets the room. The version
+        // count is on the strip's stack, next to the versions themselves
+        // (sideways the strip is gone, so the panel beside the page has it).
+        !short && !voicePickerOpen && banner && (
           <Flex align="center" justify="center" gap="3">
             {banner}
-            {versionLine}
           </Flex>
         )
       ) : (
