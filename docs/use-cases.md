@@ -111,7 +111,7 @@ Every card shows the set's **status** (see *Core concept: Note sets* → *Status
 
 **Filer** in the top bar is where the director looks at what came in, file for file (its first tab, *Innleveringer*; the second is *Usorterte sider*, see *UC-7*): each batch with when and where it came from, each uploaded file with its pages (processed, failed, with a retry) and the note set every page ended up in, and the sets the batch produced with their state and the review decisions right there. It is the answer to "I scanned a stack, where is it?".
 
-The top bar is short (owner, 2026-11-28): the brand and its rotating facts, the activity pill while something runs, **Filer**, the cog for *Innstillinger*, and the user icon. *Innstillinger* is about the organization; the user icon is about the person. Its menu shows who is signed in and in which organization, **Min profil** and **Invitasjoner** (both marked *Kommer snart* for now), **Bytt organisasjon** for someone in more than one, and **Logg ut**. Before an organization is chosen (the picker, the demo offer) there is no *Innstillinger*, and the user icon's menu holds only the email and **Logg ut**: the picker on the page does the switching.
+The top bar is short (owner, 2026-11-28): the brand and its rotating facts, the activity pill while something runs, **Filer**, the cog for *Innstillinger*, and the user icon. *Innstillinger* is about the organization; the user icon is about the person. Its menu shows who is signed in and in which organization, **Min profil**, **Invitasjoner** (with how many are waiting, when any are), **Bytt organisasjon** for someone in more than one, and **Logg ut**. See *UC-7b*. Before an organization is chosen (the picker, the demo offer) there is no *Innstillinger*, and the user icon's menu holds only the email and **Logg ut**: the picker on the page does the switching, and pending invitations are listed on the page itself.
 
 A note set can still be created empty with a secondary button, and a drop on an open note set's own page goes straight into that set, with no sorting: there, the director has already said where the pages belong.
 
@@ -422,6 +422,14 @@ A new section leader is taking over part of the librarian work. The director ope
 
 Only directors see this section. It is WorkOS's own members table embedded in the page, themed to match the app, and for now its text is in English. We want it in Norwegian as soon as WorkOS's widget SDK supports that (see *Future considerations*).
 
+### UC-7b: My profile and my invitations
+
+A member opens the user menu and picks **Min profil**. The page shows their first and last name, which they can change and save, their email address, and the organizations they are in with their role in each (*Administrator* or *Medlem*). The email address can't be changed here yet.
+
+The director of a second band invites someone who already uses Notegruva. The invitation email still works, but the member doesn't need it: **Invitasjoner** in the user menu shows a count, and the page lists each pending invitation sent to their email address, with the organization, who sent it and when it runs out. **Bli med** makes them a member and switches the app to that organization; **Avslå** withdraws the invitation, and the director sees it as withdrawn in the members table. Only invitations to the exact address they are signed in with are shown.
+
+Someone with no organization yet, or several and none chosen, sees their pending invitations at the top of the page, above the demo offer or the organization picker, with the same two buttons. So a person who was invited, but signed in without the email's link, is not offered a demo when a band is waiting for them.
+
 ### UC-8: Try Notegruva without an organization
 
 Someone hears about Notegruva and signs in, but no ensemble has invited them yet. Instead of a dead end, they get a demo: they type the name of their band or choir and click **Start demo**. That makes an organization of their own, with them as its director, and takes them straight to the home page.
@@ -432,7 +440,7 @@ Email and SFTP are shown under *Innstillinger* but locked: a demo only uploads i
 
 Each new demo emails the Notegruva team (who, which org), so we can follow up. To give an org full access, the team opens it in the WorkOS dashboard and changes the metadata `plan` from `demo` to `full` (or deletes the key). The app picks it up within a minute. There is no admin app for this yet; WorkOS is the one place to see and change it. Orgs made by us (not through the demo) have no `plan` key and always have full access.
 
-The screen also says that someone whose band already uses Notegruva should ask the director for an invite instead.
+The screen also says that someone whose band already uses Notegruva should ask the director for an invite instead. An invitation that is already waiting is shown above the demo (*UC-7b*).
 
 ### UC-9: Tell Notegruva what went wrong with a note set
 

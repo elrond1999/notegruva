@@ -15,7 +15,15 @@ const ORGS: UserMenuOrg[] = [
 const noop = async () => {}
 
 /** A copy of the top bar's right side, with the menu open. */
-function TopBar({ currentOrgId, memberships }: { currentOrgId: string | null; memberships: UserMenuOrg[] }) {
+function TopBar({
+  currentOrgId,
+  memberships,
+  pendingInvitations = 0,
+}: {
+  currentOrgId: string | null
+  memberships: UserMenuOrg[]
+  pendingInvitations?: number
+}) {
   return (
     <div style={{ minHeight: 320 }}>
       <header className="top-bar">
@@ -33,6 +41,7 @@ function TopBar({ currentOrgId, memberships }: { currentOrgId: string | null; me
             email="dirigent@example.no"
             currentOrgId={currentOrgId}
             memberships={memberships}
+            pendingInvitations={pendingInvitations}
             onSelectOrg={noop}
             onSignOut={noop}
             defaultOpen
@@ -46,3 +55,6 @@ function TopBar({ currentOrgId, memberships }: { currentOrgId: string | null; me
 export const OneOrganization: StoryFn = () => <TopBar currentOrgId="org_a" memberships={ORGS.slice(0, 1)} />
 export const SeveralOrganizations: StoryFn = () => <TopBar currentOrgId="org_a" memberships={ORGS} />
 export const NoOrganizationYet: StoryFn = () => <TopBar currentOrgId={null} memberships={[]} />
+export const WithInvitations: StoryFn = () => (
+  <TopBar currentOrgId="org_a" memberships={ORGS} pendingInvitations={2} />
+)

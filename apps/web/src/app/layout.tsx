@@ -1,4 +1,4 @@
-import { Theme, Flex, IconButton } from "@radix-ui/themes";
+import { Theme, Flex, Heading, IconButton } from "@radix-ui/themes";
 import { AuthKitProvider } from "@workos-inc/authkit-nextjs/components";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import type { Metadata } from "next";
@@ -7,6 +7,8 @@ import { Fraunces, Inter_Tight } from "next/font/google";
 import { UserMenu } from "./_components/user-menu";
 import { resolveOrgContext, isDirector } from "../lib/auth";
 import { OrgPicker } from "./_components/org-picker";
+import { InvitationList } from "./_components/invitation-list";
+import { pendingInvitationsOrNone } from "../lib/invitations";
 import { DemoOffer } from "./_components/demo-offer";
 import { DEMO_NOTE_SET_LIMIT, SUPPORT_EMAIL } from "../lib/org-plan";
 import { DevResetButton } from "./_components/dev-reset-button";
@@ -73,6 +75,10 @@ export default async function RootLayout({
   const director = orgCtx?.status === "ok" ? await isDirector() : false;
   const unsorted = orgCtx?.status === "ok" ? await countUnsortedPages(orgCtx.orgId) : 0;
   const headerStats = orgCtx?.status === "ok" ? await readHeaderStats(orgCtx.orgId) : NO_HEADER_STATS;
+  // Before an org is chosen, invitations waiting for the person are listed
+  // above the picker or the demo offer (UC-7b), so someone invited who signed
+  // in without the email's link is not offered only a demo.
+  const invitations = user && orgCtx && orgCtx.status !== "ok" ? await pendingInvitationsOrNone(user) : [];
 
   const tree = (
     <ThemeProvider>
@@ -125,6 +131,12 @@ export default async function RootLayout({
             )}
           </header>
           <main className="main-content">
+            {orgCtx && orgCtx.status !== "ok" && invitations.length > 0 && (
+              <Flex direction="column" align="center" gap="3" pt="6">
+                <Heading size="5">Du er invitert</Heading>
+                <InvitationList invitations={invitations} />
+              </Flex>
+            )}
             {orgCtx?.status === "select" ? (
               <OrgPicker memberships={orgCtx.memberships} />
             ) : orgCtx?.status === "none" ? (
