@@ -1,6 +1,6 @@
 import type { EntryTargets, IngestError, ProposedVoice, QueueSet, SetMatch, SyncPages } from "./external-sync"
 import { needsEntryChoice } from "./external-sync"
-import { CHECK_FAILED_SHOWN_MS, CHECK_STALE_MS } from "./sync-check-model"
+import { CHECK_FAILED_SHOWN_MS, readChecking } from "./sync-check-model"
 import type { SyncQueueItem } from "./sync-queue-model"
 
 /**
@@ -33,8 +33,11 @@ interface RunBase {
 }
 
 export type BulkSyncRun =
-  /** The server is reading the portal, once for all the sets. */
-  | (RunBase & { state: "checking" })
+  /**
+   * Waiting for the sync machine (no `takenAt`), or it is reading the portal,
+   * once for all the sets (`takenAt`: when it took the run, ISO).
+   */
+  | (RunBase & { state: "checking"; takenAt?: string })
   /** The director has to answer before the sets are queued. */
   | (RunBase & {
       state: "confirm"
@@ -68,14 +71,11 @@ export function readBulkRun(value: unknown, now: number): BulkSyncRun | null {
     sets,
   }
   switch (value.state) {
-    case "checking":
-      if (now - Date.parse(base.startedAt) < CHECK_STALE_MS) return { ...base, state: "checking" }
-      return {
-        ...base,
-        state: "failed",
-        endedAt: new Date(Date.parse(base.startedAt) + CHECK_STALE_MS).toISOString(),
-        error: { code: "CHECK_STOPPED", message: "Sjekken mot Styreportalen stoppet. Prøv igjen." },
-      }
+    case "checking": {
+      const checking = readChecking(value, base.startedAt, now)
+      if (!("stoppedAt" in checking)) return { ...base, state: "checking", ...checking }
+      return { ...base, state: "failed", endedAt: checking.stoppedAt, error: checking.error }
+    }
     case "confirm":
       return {
         ...base,

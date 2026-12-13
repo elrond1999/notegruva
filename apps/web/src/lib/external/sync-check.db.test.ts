@@ -17,6 +17,7 @@ vi.mock("@/lib/metrics/external", async (original) => ({
 }))
 
 const { runSyncCheck, startSyncCheck } = await import("./sync-check.js")
+const { takeNextCheck } = await import("./check-queue.js")
 const { cancelSyncs, listSyncQueue, queueSyncs, stopSyncQueueTimers } = await import("./sync-queue.js")
 
 const ORG = "org-a"
@@ -77,6 +78,25 @@ describe.skipIf(!hasTestDb)("stored sync check", () => {
     await vi.waitFor(async () => {
       expect(((await row(a)).externalSyncCheck as SyncCheck).state).toBe("failed")
     })
+  })
+
+  it("lets one machine take a stored check, once", async () => {
+    const a = await ready()
+    await checking(a)
+    const first = await takeNextCheck()
+    expect(first).toMatchObject({ kind: "set", orgId: ORG, noteSetId: a })
+    expect(((await row(a)).externalSyncCheck as SyncCheck & { takenAt?: string }).takenAt).toBeTruthy()
+    expect(await takeNextCheck()).toBeNull()
+  })
+
+  it("does not take a check that was lost long ago", async () => {
+    const a = await ready()
+    const startedAt = new Date(Date.now() - 60 * 60_000).toISOString()
+    await connectTestDb()
+      .update(noteSets)
+      .set({ externalSyncCheck: { state: "checking", id: "old", startedAt, pages: "all" } })
+      .where(eq(noteSets.id, a))
+    expect(await takeNextCheck()).toBeNull()
   })
 
   it("does not check a set that is already queued", async () => {

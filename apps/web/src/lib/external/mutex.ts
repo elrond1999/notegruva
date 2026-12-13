@@ -1,9 +1,16 @@
 /**
- * Tiny in-memory FIFO mutex. The ingest pipeline acquires the named lock
- * `'browser'` so that login capture and ingest serialise per VM. Cross-VM
- * concurrency is handled separately via Postgres advisory locks.
- * See `docs/specs/third-party-ingest.md#concurrency`.
+ * Tiny in-memory FIFO mutex. Each Chromium the app starts holds one of the
+ * two browser slots, so a machine runs at most one of each: an upload
+ * (`UPLOAD_BROWSER`), and a check or a portal login (`CHECK_BROWSER`), which
+ * then never waits for an upload that can take an hour. Cross-VM concurrency
+ * is handled separately via Postgres advisory locks.
+ * See `docs/spec/external-sync.md`, *Sync queue* → *Browsers on the sync machine*.
  */
+
+/** The slot an upload holds. */
+export const UPLOAD_BROWSER = "browser"
+/** The slot a check before an upload, or a portal login, holds. */
+export const CHECK_BROWSER = "browser-check"
 
 type Resolver = () => void
 

@@ -26,6 +26,9 @@ export default authkitProxy({
     //                     auth'd by its own INGEST_CLAIM_TOKEN instead.
     // - `/api/external/sync/kick` machine-to-machine wake-up of the sync
     //                     machine (no session); auth'd by INGEST_CLAIM_TOKEN.
+    // - `/api/external/login/run` the portal login, passed on from `web` to
+    //                     the sync machine (no session); answered only on the
+    //                     sync machine, which is flycast only.
     // - `/api/ingest/sweep` the post-deploy recovery sweep from CI; auth'd by
     //                     SFTP_INGEST_TOKEN like the gateway's own sweep.
     // - `/api/ingest/email` inbound mail from the Cloudflare Email Worker. Mail
@@ -41,6 +44,7 @@ export default authkitProxy({
       "/api/health/db",
       "/api/ingest/claim",
       "/api/external/sync/kick",
+      "/api/external/login/run",
       "/api/ingest/email",
       "/api/ingest/sftp/auth",
       "/api/ingest/sftp/upload",
