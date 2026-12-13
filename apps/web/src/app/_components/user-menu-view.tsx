@@ -1,7 +1,8 @@
 "use client"
 
 import { useTransition } from "react"
-import { DropdownMenu, Flex, IconButton, Text } from "@radix-ui/themes"
+import Link from "next/link"
+import { Badge, DropdownMenu, Flex, IconButton, Text } from "@radix-ui/themes"
 import { UserIcon } from "./user-icon"
 
 export interface UserMenuOrg {
@@ -15,6 +16,8 @@ export interface UserMenuViewProps {
   currentOrgId: string | null
   /** The person's organizations. The switch shows only with an active org and more than one. */
   memberships: UserMenuOrg[]
+  /** How many invitations wait for the person; shown on "Invitasjoner". */
+  pendingInvitations: number
   onSelectOrg: (orgId: string) => Promise<void>
   onSignOut: () => Promise<void>
   /** Open from the start, for stories. */
@@ -23,14 +26,15 @@ export interface UserMenuViewProps {
 
 /**
  * The user icon at the right end of the top bar and its menu: who is signed in
- * and where, the person's own things (profile and invitations, both still to
- * come) and the way out. The organization's settings are behind the cog.
+ * and where, the person's own things (profile and received invitations, UC-7b)
+ * and the way out. The organization's settings are behind the cog.
  * See docs/use-cases.md, the paragraph on the top bar.
  */
 export function UserMenuView({
   email,
   currentOrgId,
   memberships,
+  pendingInvitations,
   onSelectOrg,
   onSignOut,
   defaultOpen,
@@ -63,11 +67,18 @@ export function UserMenuView({
         <DropdownMenu.Separator />
         {currentOrgId !== null && (
           <>
-            <DropdownMenu.Item disabled shortcut="Kommer snart">
-              Min profil
+            <DropdownMenu.Item asChild>
+              <Link href="/profil">Min profil</Link>
             </DropdownMenu.Item>
-            <DropdownMenu.Item disabled shortcut="Kommer snart">
-              Invitasjoner
+            <DropdownMenu.Item asChild>
+              <Link href="/invitasjoner">
+                Invitasjoner
+                {pendingInvitations > 0 && (
+                  <Badge color="bronze" variant="solid" radius="full" ml="auto">
+                    {pendingInvitations}
+                  </Badge>
+                )}
+              </Link>
             </DropdownMenu.Item>
           </>
         )}
