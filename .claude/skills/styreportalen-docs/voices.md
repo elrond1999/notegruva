@@ -143,6 +143,13 @@ Drums). Partitur is only the cover notefil.
 - Built: a shared part with an instrument missing in the band is offered that plain voice
   ("Trumpet 1", proposal key `trumpet Bb 1`), and a flex part is "Part N in key"
   (`flexPartName`, also finds an old "3 in Eb").
+- Flex voices (owner, 2026-12-11, `2026-12-11-flex-parts`): one voice per part and key
+  ("Part 7 in Bb" holds tuba and bass clarinet as two files, "Part 7 in Bb (Tuba)"), plus
+  "Super Part in <key>". All go in the section **Annet** on purpose (`flexGruppe` in
+  `voice-plan.ts`: "part N" maps to no instrument group), so they stand together. The first
+  flex upload's confirm step therefore lists many "Part N in key (Annet)" rows (16 seen
+  2026-12-13); later flex sets reuse them. A row with no key ("Part 3") means the sheet
+  printed no key: worth checking before confirming.
 - Built: a label the parser names by itself (`NAMED_PARTS`: "Convertible Bass Line", "Bass
   Line Reinforcement") gets no voice of its own. These share one voice, "Annet"
   (`OTHER_VOICE`, offered once), and keep the label as the file name.

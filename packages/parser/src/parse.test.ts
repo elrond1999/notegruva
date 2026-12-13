@@ -787,6 +787,20 @@ describe("cue labels inside the music", () => {
     expect(result.instruments.map((i) => `${i.name} ${i.voice}`)).toEqual(["alto sax 2"])
   })
 
+  it("drops cues under a label that ends in a clef note like (B.B.), and keeps the part key", () => {
+    // Fra Jul i Blåfjell, Trumpet 1 (2026-12-13): "(B.B.)" (brass-band treble
+    // clef) read as an abbreviated staff label, so the flute cues stayed, the
+    // page named two instruments and "Part 3 in Bb" gave it no key.
+    const header = ["Trumpet 1/Solo Comet (B.B.)", "Musikk: G.Bøhren/B.Äserud", "Part 3 in Bb", "Fra Jul i Blåfjell"]
+    const result = parse(
+      header.join("\n"),
+      undefined,
+      [0.036, 0.042, 0.045, 0.045],
+      rawLines([...header, "Play", "0 Flute", "36 =110 Flute", "Flute", "187 : 110 Flute"]),
+    )
+    expect(result.instruments.map((i) => `${i.name} ${i.key} ${i.voice}`)).toEqual(["trumpet Bb 1"])
+  })
+
   it("keeps a percussion part's umbrella label when the header kept only its equipment", () => {
     const result = parse(
       "Arranged by MICHAEL SWEENEY\nMarimba",
