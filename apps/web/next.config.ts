@@ -14,7 +14,7 @@ const config: NextConfig = {
   // patches Node internals through OpenTelemetry, which only works on the real
   // node_modules copy — a bundled one would init a client the route code never
   // sees (lib/log.ts).
-  serverExternalPackages: ["@notegruva/core", "@notegruva/telemetry", "@sentry/node", "sharp", "unpdf", "pdfjs-dist", "@gutenye/ocr-node", "@gutenye/ocr-common", "ppu-paddle-ocr", "ppu-ocv", "@napi-rs/canvas", "pg"],
+  serverExternalPackages: ["@notegruva/vlm", "@notegruva/core", "@notegruva/telemetry", "@sentry/node", "sharp", "unpdf", "pdfjs-dist", "@gutenye/ocr-node", "@gutenye/ocr-common", "ppu-paddle-ocr", "ppu-ocv", "@napi-rs/canvas", "pg"],
   experimental: {
     serverActions: {
       bodySizeLimit: "50mb",

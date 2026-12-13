@@ -9,6 +9,7 @@ kill_timeout = '1m0s'
     NEXT_PUBLIC_WORKOS_REDIRECT_URI = 'https://notegruva-elrond1999.fly.dev/callback'
 
 [env]
+  NOTESTUDIO_ENABLED = "true"
   APP_URL = 'https://notegruva-elrond1999.fly.dev'
   BLOB_PATH_PREFIX = 'library'
   DB_POOL_MAX = '5'

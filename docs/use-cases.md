@@ -583,3 +583,6 @@ ExternalBulkSync
 - **Multi-ensemble** — support for multiple ensembles (bands, orchestras, choirs, schools) within one deployment.
 
 (Searching, browsing, and sharing parts with musicians are the *destination archive's* job, not Notegruva's — this tool's responsibility ends once a set is synced.)
+
+### Notestudio
+On staging, members can open MusicXML, listen to individual parts or the ensemble, edit notes and download MusicXML and PDF. An administrator can order a paid reading of a single scanned part after reviewing its image and the estimated cost. The result is a draft to check against the scan.

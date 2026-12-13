@@ -90,6 +90,9 @@ importers:
       '@notegruva/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
+      '@notegruva/vlm':
+        specifier: workspace:*
+        version: link:../../packages/vlm
       '@radix-ui/themes':
         specifier: ^3.3.0
         version: 3.3.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -144,6 +147,9 @@ importers:
       unpdf:
         specifier: ^1.6.0
         version: 1.6.0(@napi-rs/canvas@1.0.13)
+      verovio:
+        specifier: 6.4.1
+        version: 6.4.1
     devDependencies:
       '@commander-js/extra-typings':
         specifier: ^14.0.0
@@ -5343,6 +5349,10 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  verovio@6.4.1:
+    resolution: {integrity: sha512-+5exuA63AC0FHFo0L/4BlcF6EpEOWIp81pwz/afMupxss/tsrdVLxX8Pqh9QFzUOXcB4mP9Box4xc+hrkKN+LA==}
+    engines: {node: '>= 14.18.0'}
 
   vfile-location@5.0.3:
     resolution: {integrity: sha512-5yXvWDEgqeiYiBe1lbxYF7UMAIm/IcopxMHrMQDq3nvKcjPKIhZklUKL+AE7J7uApI4kwe2snsK+eI6UTj9EHg==}
@@ -11008,6 +11018,8 @@ snapshots:
   valibot@1.4.1(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
+
+  verovio@6.4.1: {}
 
   vfile-location@5.0.3:
     dependencies:
