@@ -59,7 +59,7 @@ export const UnplacedPages: StoryFn = () => (
     {...base}
     status="voices_complete"
     statusDetail="22 av 22 stemmer"
-    statusWarning="5 sider uten stemme"
+    statusWarning="5 ukategorisert"
     controls={trash}
   />
 )
@@ -187,7 +187,7 @@ export const InContext: StoryFn = () => (
     <NoteSetCardView {...base} title="Finlandia" status="failed" statusDetail={null} controls={trash} />
     <NoteSetCardView {...base} title="Highland Cathedral" status="missing_voices" statusDetail="mangler Tuba, Horn 2" newMarker="set" controls={trash} />
     <NoteSetCardView {...base} controls={trash} />
-    <NoteSetCardView {...base} title="All I Want for Christmas Is You" statusDetail="22 av 22 stemmer" statusWarning="5 sider uten stemme" controls={trash} />
+    <NoteSetCardView {...base} title="All I Want for Christmas Is You" statusDetail="22 av 22 stemmer" statusWarning="5 ukategorisert" controls={trash} />
     <NoteSetCardView {...base} title="Amazing Grace" status="approved" statusDetail={null} controls={trash} />
     <NoteSetCardView {...base} title="Nessun dorma" status="syncing" statusDetail={null} sync={{ detail: "Kobler til Styreportalen", percent: 2 }} />
     <NoteSetCardView {...base} title="Gabriel's Oboe" status="synced" statusDetail={null} controls={trash} />

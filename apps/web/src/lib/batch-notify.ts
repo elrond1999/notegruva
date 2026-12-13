@@ -64,7 +64,7 @@ export interface ReadySet {
   status: NoteSetStatus;
   /** The status's one-line detail (which voices are missing, found/total). */
   statusDetail: string | null;
-  /** "5 sider uten stemme": pages with no voice, said after the status
+  /** "5 ukategorisert": pages with no voice, said after the status
    *  (`noteSetStatusWarning`). */
   statusWarning: string | null;
 }
@@ -96,8 +96,8 @@ interface MailLine {
 }
 
 /** "Mangler stemmer: mangler Tuba, Horn 2", as the set's own page says it,
- *  with the warning last: "Klar til godkjenning: 22 av 22 stemmer, 5 sider
- *  uten stemme". */
+ *  with the warning last: "Klar til godkjenning: 22 av 22 stemmer, 5
+ *  ukategorisert". */
 export function statusLine(
   set: Pick<ReadySet, "status" | "statusDetail" | "statusWarning">,
 ): string {

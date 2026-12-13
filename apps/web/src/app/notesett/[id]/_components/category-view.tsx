@@ -477,7 +477,7 @@ export function CategoryView({
     .map((s) => ({ ...s, rows: s.rows.filter((r) => rowMatchesFilter(r, filter)) }))
     .filter((s) => s.rows.length > 0);
   const visibleScoreRow = scoreRow && rowMatchesFilter(scoreRow, filter) ? scoreRow : null;
-  // The same rule the status warning counts by ("5 sider uten stemme").
+  // The same rule the status warning counts by ("5 ukategorisert").
   const uncategorized = sortPages(unplacedPages(sections, pages, summary.scoreRow));
 
   const hasUncategorized = uncategorized.length > 0;

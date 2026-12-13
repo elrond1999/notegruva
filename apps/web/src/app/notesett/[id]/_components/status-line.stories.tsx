@@ -35,7 +35,7 @@ export const UnplacedPages: StoryFn = () => (
   <StatusLine
     status="voices_complete"
     detail="22 av 22 stemmer"
-    warning="5 sider uten stemme"
+    warning="5 ukategorisert"
     approval={null}
     actions={approve}
   />
@@ -46,7 +46,7 @@ export const UnplacedPagesApproved: StoryFn = () => (
   <StatusLine
     status="approved"
     detail={null}
-    warning="1 side uten stemme"
+    warning="1 ukategorisert"
     rescan={["Horn 2"]}
     approval={{ approvedAt: "2026-10-16T12:02:00Z", approvedBy: "dirigent@korps.no" }}
     actions={unapprove}

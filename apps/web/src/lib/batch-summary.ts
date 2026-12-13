@@ -34,7 +34,7 @@ export interface BatchSetSummary {
   /** Where the set stands in the workflow (lib/note-set-status.ts). */
   status: NoteSetStatus
   statusDetail: string | null
-  /** "5 sider uten stemme", shown beside the status (`noteSetStatusWarning`). */
+  /** "5 ukategorisert", shown beside the status (`noteSetStatusWarning`). */
   statusWarning: string | null
   newMarker: NewMarker
   pagesAddedAfterSync: boolean

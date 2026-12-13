@@ -184,8 +184,8 @@ describe("pages with no voice", () => {
   const unplaced = (n: number): VoiceSummary => ({ ...complete, unplaced: n })
 
   it("words one page and several", () => {
-    expect(unplacedPagesText(1)).toBe("1 side uten stemme")
-    expect(unplacedPagesText(5)).toBe("5 sider uten stemme")
+    expect(unplacedPagesText(1)).toBe("1 ukategorisert")
+    expect(unplacedPagesText(5)).toBe("5 ukategorisert")
   })
 
   it("never changes the status, the detail or the sign-off", () => {
@@ -199,9 +199,9 @@ describe("pages with no voice", () => {
   it("warns beside every status of an analyzed set", () => {
     const s = set({ voiceSummary: unplaced(5) })
     for (const status of ["missing_voices", "voices_complete", "approved", "syncing", "synced"] as const) {
-      expect(noteSetStatusWarning(s, status)).toBe("5 sider uten stemme")
+      expect(noteSetStatusWarning(s, status)).toBe("5 ukategorisert")
     }
-    expect(noteSetStatusWarning(set({ voiceSummary: unplaced(1) }), "voices_complete")).toBe("1 side uten stemme")
+    expect(noteSetStatusWarning(set({ voiceSummary: unplaced(1) }), "voices_complete")).toBe("1 ukategorisert")
   })
 
   it("stays quiet when the count is out of date, zero or not known", () => {

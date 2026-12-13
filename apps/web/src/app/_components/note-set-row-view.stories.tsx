@@ -53,7 +53,7 @@ const rows: NoteSetRowViewProps[] = [
     voicesFound: 18,
     voicesTotal: 18,
   },
-  { ...base, id: "r", fileCount: 30, statusWarning: "2 sider uten stemme" },
+  { ...base, id: "r", fileCount: 30, statusWarning: "2 ukategorisert" },
   {
     ...base,
     id: "m1",
