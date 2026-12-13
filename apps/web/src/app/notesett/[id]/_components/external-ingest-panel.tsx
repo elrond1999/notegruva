@@ -30,6 +30,8 @@ interface ExternalIngestStatusRowProps {
   match: SetMatch | null
   /** The last check found nothing to send since the previous sync. */
   upToDate: boolean
+  /** The check waits its turn behind another Styreportalen job. */
+  waiting: boolean
   pipelineDone: boolean
   hasTitle: boolean
   /** The human sign-off that gates the sync (lib/note-set-approval.ts). */
@@ -46,7 +48,8 @@ interface ExternalIngestStatusRowProps {
  * when nothing useful needs saying:
  *  - idle and never-ingested → null
  *  - logging-in → the login form (email + password)
- *  - checking-voices → the sync card's check step: "Sjekker stemmer…" + cancel
+ *  - checking-voices → the sync card's check step: "Sjekker stemmer…" (or
+ *    "Venter på tur" while another job runs) + cancel
  *  - confirm → on a first upload, the existing entry it goes into (or the
  *    choice between several); on a re-sync, the parts it sends; the voices
  *    to create, each with a checkbox
@@ -65,6 +68,7 @@ export function ExternalIngestStatusRow({
   changes,
   match,
   upToDate,
+  waiting,
   pipelineDone,
   hasTitle,
   approved,
@@ -77,7 +81,7 @@ export function ExternalIngestStatusRow({
   }
 
   if (phase === "checking-voices") {
-    return <SyncCheckCard onCancel={onCancel} />
+    return <SyncCheckCard waiting={waiting} onCancel={onCancel} />
   }
 
   if (phase === "confirm") {

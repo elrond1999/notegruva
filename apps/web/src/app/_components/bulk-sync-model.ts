@@ -156,7 +156,7 @@ export function bulkQueueItem(run: BulkSyncRun): SyncQueueItem {
   }
   switch (run.state) {
     case "checking":
-      return { ...base, status: "checking", error: null, finishedAt: null }
+      return { ...base, status: "checking", waiting: !run.takenAt, error: null, finishedAt: null }
     case "confirm":
       return {
         ...base,

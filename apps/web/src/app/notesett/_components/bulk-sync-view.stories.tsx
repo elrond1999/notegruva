@@ -23,6 +23,7 @@ const base: BulkSyncState = {
   matches: [],
   error: null,
   runId: null,
+  waiting: false,
   queued: false,
   notApproved: [],
 }

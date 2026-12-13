@@ -43,6 +43,8 @@ const ended: SyncQueueItem[] = [
 ]
 /** Just after "Last opp": the server checks the set against the portal. */
 const checking = item("g", "Loch Lomond", "checking")
+/** A check behind the job that runs: the sync machine does one at a time. */
+const checkWaiting = item("k", "The winner takes it all", "checking", { waiting: true })
 /** The check found something to choose: the upload waits for the answer. */
 const needsAnswer = item("h", "Sæterjentens Søndag", "confirm", {
   confirm: {
@@ -84,7 +86,7 @@ const bulkBase = {
     { id: "s4", title: "Loch Lomond" },
   ],
 }
-const bulkChecking = bulkQueueItem({ ...bulkBase, state: "checking" })
+const bulkChecking = bulkQueueItem({ ...bulkBase, state: "checking", takenAt: bulkBase.startedAt })
 const bulkConfirm: BulkSyncRun = {
   ...bulkBase,
   state: "confirm",
@@ -215,7 +217,10 @@ export const FailedOpen: StoryFn = () => <Bar activity={sync(ended)} startOpen /
 export const Published: StoryFn = () => <Bar activity={sync(allDone)} />
 
 /** "Last opp" was pressed and the page left: the check goes on, and shows here. */
-export const CheckingOpen: StoryFn = () => <Bar activity={sync([checking, running])} startOpen />
+export const CheckingOpen: StoryFn = () => <Bar activity={sync([checking, checkWaiting])} startOpen />
+
+/** An upload runs: a new check waits its turn behind it, not beside it. */
+export const CheckWaitsForUpload: StoryFn = () => <Bar activity={sync([running, checkWaiting])} startOpen />
 
 /** The check waits for an answer: the pill asks for it on every page. */
 export const NeedsAnswer: StoryFn = () => <Bar activity={sync([needsAnswer, running])} />

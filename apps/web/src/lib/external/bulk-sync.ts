@@ -30,7 +30,7 @@ import { db } from "@/db/index"
 import { externalBulkSyncs, noteSets } from "@/db/schema"
 import { logger } from "@/lib/log"
 import { checkBeforeSync } from "./sync-check"
-import { kickSyncQueue, queueCheckedSyncs, type QueueRejection } from "./sync-queue"
+import { kickSyncQueue, queueCheckedSyncs, type QueueRejection, waitedFrom } from "./sync-queue"
 import type { SyncPages } from "./types"
 
 const log = logger("external-voices")
@@ -91,7 +91,7 @@ export async function startBulkCheck(
           AND (
             (
               "external_bulk_syncs"."run"->>'takenAt' IS NULL
-              AND "external_bulk_syncs"."run"->>'startedAt' > ${lost}
+              AND ${waitedFrom('"external_bulk_syncs"."run"')} > ${lost}
             )
             OR "external_bulk_syncs"."run"->>'takenAt' > ${stale}
           )

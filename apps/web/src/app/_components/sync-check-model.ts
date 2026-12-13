@@ -23,9 +23,10 @@ interface CheckBase {
 export type SyncCheck =
   /**
    * Waiting for the sync machine (no `takenAt`), or the sync machine is
-   * reading the portal (`takenAt`: when it took the check, ISO).
+   * reading the portal (`takenAt`: when it took the check, ISO). While it
+   * waits behind another job, the drain stamps `waitSeenAt` now and then.
    */
-  | (CheckBase & { state: "checking"; takenAt?: string })
+  | (CheckBase & { state: "checking"; takenAt?: string; waitSeenAt?: string })
   /** The director has to answer before the upload is queued. */
   | (CheckBase & {
       state: "confirm"
@@ -46,6 +47,8 @@ export const CHECK_STALE_MS = 3 * 60_000
 /**
  * A check no sync machine took for this long was lost (a kick that never
  * arrived). Longer than a boot of the sync machine plus a check before it.
+ * Counted from the last `waitSeenAt`, so waiting behind an upload (the drain
+ * runs one job at a time) does not count.
  */
 export const CHECK_UNTAKEN_MS = 10 * 60_000
 
@@ -63,7 +66,8 @@ export function readChecking(
   now: number,
 ): { takenAt?: string } | { stoppedAt: string; error: typeof CHECK_STOPPED } {
   const takenAt = typeof value.takenAt === "string" ? value.takenAt : undefined
-  const from = Date.parse(takenAt ?? startedAt)
+  const waitSeenAt = typeof value.waitSeenAt === "string" ? value.waitSeenAt : undefined
+  const from = takenAt ? Date.parse(takenAt) : Math.max(Date.parse(startedAt), Date.parse(waitSeenAt ?? startedAt) || 0)
   const limit = takenAt ? CHECK_STALE_MS : CHECK_UNTAKEN_MS
   if (now - from < limit) return takenAt ? { takenAt } : {}
   return { stoppedAt: new Date(from + limit).toISOString(), error: CHECK_STOPPED }

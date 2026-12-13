@@ -17,7 +17,7 @@ import type { Browser } from "playwright"
 import { logger } from "@/lib/log"
 import { fakeLogin, fakePortalEnabled } from "./fake-portal"
 import { launchChromium } from "./launcher"
-import { acquire, CHECK_BROWSER } from "./mutex"
+import { acquire, LOGIN_BROWSER } from "./mutex"
 import { forgetLogin, saveLogin } from "./saved-login"
 import { saveSession } from "./session-store"
 import { captureStorageState, signInWithPassword } from "./styreportalen/pages/login"
@@ -93,9 +93,9 @@ export async function runPortalLogin(login: PortalLogin): Promise<LoginAnswer> {
     return { status: 200, body: { capturedAt: new Date().toISOString(), remembered: false } }
   }
 
-  // The slot a check uses too, never an upload's: a login does not wait for an
-  // upload that can take an hour, only for a check (seconds).
-  const mutex = await acquire(CHECK_BROWSER)
+  // A slot of its own, not the queue's: a person waits at the form, so a
+  // login does not wait for an upload that can take an hour.
+  const mutex = await acquire(LOGIN_BROWSER)
   let browser: Browser | null = null
   try {
     browser = await launchChromium({ headless: true })

@@ -1,16 +1,17 @@
 /**
  * Tiny in-memory FIFO mutex. Each Chromium the app starts holds one of the
- * two browser slots, so a machine runs at most one of each: an upload
- * (`UPLOAD_BROWSER`), and a check or a portal login (`CHECK_BROWSER`), which
- * then never waits for an upload that can take an hour. Cross-VM concurrency
- * is handled separately via Postgres advisory locks.
+ * two browser slots, so a machine runs at most one of each: the queue's job
+ * (`JOB_BROWSER`: a check or an upload, one at a time), and a portal login
+ * (`LOGIN_BROWSER`), where a person waits at the form and which so never
+ * waits for an upload that can take an hour. Cross-VM concurrency is handled
+ * separately via Postgres advisory locks.
  * See `docs/spec/external-sync.md`, *Sync queue* → *Browsers on the sync machine*.
  */
 
-/** The slot an upload holds. */
-export const UPLOAD_BROWSER = "browser"
-/** The slot a check before an upload, or a portal login, holds. */
-export const CHECK_BROWSER = "browser-check"
+/** The slot the sync queue's job holds: a check before an upload, or an upload. */
+export const JOB_BROWSER = "browser"
+/** The slot a portal login holds. */
+export const LOGIN_BROWSER = "browser-login"
 
 type Resolver = () => void
 

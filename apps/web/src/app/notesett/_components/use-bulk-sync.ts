@@ -61,6 +61,8 @@ export interface BulkSyncState {
   error: IngestError | null
   /** The stored run on the server while it is checked, waits for an answer or has failed. */
   runId: string | null
+  /** The run's check waits its turn: the sync machine runs another job first. */
+  waiting: boolean
   /** Whether the server's sync queue holds the run's sets. */
   queued: boolean
   /** Sets left out because none of their voices has an approved page. */
@@ -84,6 +86,7 @@ const IDLE: BulkSyncState = {
   matches: [],
   error: null,
   runId: null,
+  waiting: false,
   queued: false,
   notApproved: [],
 }
@@ -174,6 +177,7 @@ function showRun(run: BulkSyncRun & { state: "checking" | "confirm" }): void {
   update({
     phase: run.state === "checking" ? "checking-voices" : "confirm-voices",
     runId: run.id,
+    waiting: run.state === "checking" && !run.takenAt,
     error: null,
     proposedVoices: run.state === "confirm" ? run.voices : [],
     matches: run.state === "confirm" ? run.matches : [],
@@ -193,7 +197,8 @@ function applyRun(run: BulkSyncRun | null): void {
   if (isBulkRunOpen(run)) {
     const phase = run.state === "checking" ? "checking-voices" : "confirm-voices"
     // Nothing new: keep the state as it is, so the form is not drawn again.
-    if (run.id === state.runId && phase === state.phase) followRun()
+    const waiting = run.state === "checking" && !run.takenAt
+    if (run.id === state.runId && phase === state.phase && waiting === state.waiting) followRun()
     else showRun(run)
     return
   }
@@ -242,7 +247,7 @@ function followRun(): void {
 
 /** Start the stored run over the sets in `state.items`. */
 async function startRun(signal: AbortSignal): Promise<void> {
-  update({ phase: "checking-voices", error: null, runId: null })
+  update({ phase: "checking-voices", error: null, runId: null, waiting: false })
   const result = await startBulkCheck(
     state.items.filter((i) => i.state !== "failed").map((i) => i.id),
     runPages,

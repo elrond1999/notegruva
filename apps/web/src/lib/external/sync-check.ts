@@ -32,7 +32,7 @@ import { readVoiceNames } from "@/lib/voice-names"
 import { portalSink } from "./browser-sink"
 import { ExternalIngestError } from "./errors"
 import { loadIngestFiles } from "./ingest-files"
-import { acquire, CHECK_BROWSER } from "./mutex"
+import { acquire, JOB_BROWSER } from "./mutex"
 import { planEntryMatches } from "./styreportalen/entry-match"
 import type { ArchiveEntry, MatchSet } from "./styreportalen/entry-match"
 import {
@@ -115,8 +115,9 @@ export async function checkBeforeSync(input: {
   const synced =
     firstUploads.length > 0 ? await syncedEntries([...new Set(rows.map((r) => r.orgId))]) : []
 
-  // Same per-VM lock as login and sync: one browser at a time.
-  const handle = await acquire(CHECK_BROWSER)
+  // The sync queue's browser: the drain runs one job at a time, and outside
+  // it (dev, tests) this still keeps a check from running beside an upload.
+  const handle = await acquire(JOB_BROWSER)
 
   // Cost telemetry: the portal read is the part that runs a browser.
   const readStart = performance.now()

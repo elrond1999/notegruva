@@ -358,6 +358,44 @@ describe.skipIf(!hasTestDb)("sync queue kick", () => {
     await vi.waitFor(() => expect(killMock).toHaveBeenCalledWith(process.pid, "SIGTERM"), { timeout: 3000 })
   })
 
+  it("on the sync machine, runs one job at a time: a check waits for the upload, then goes before the next one", async () => {
+    process.env.FLY_PROCESS_GROUP = "sync"
+    process.env.SYNC_URL = "http://notegruva.flycast:8081"
+    const a = await ready("org-a", "First")
+    const b = await ready("org-a", "Checked")
+    const c = await ready("org-a", "Second")
+    await queueSyncs("org-a", [
+      { noteSetId: a, request: REQUEST },
+      { noteSetId: c, request: REQUEST },
+    ])
+    const checkOf = async (id: string) => (await row(id)).externalSyncCheck as { state?: string; takenAt?: string } | null
+    let finishFirst: () => void = () => {}
+    const checkWhenSecondStarted: Array<{ state?: string; takenAt?: string } | null> = []
+    const result = { externalId: "abcdefghij12", externalUrl: "u", ingestedAt: new Date(), warnings: [] }
+    ingest
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = () => resolve(result))))
+      .mockImplementationOnce(async () => {
+        checkWhenSecondStarted.push(await checkOf(b))
+        return result
+      })
+
+    kickSyncQueue({ force: true })
+    await vi.waitFor(() => expect(ingest).toHaveBeenCalledTimes(1))
+    // A check comes in while the first upload runs: it waits, it does not run beside it.
+    const check = { state: "checking", id: "check-b", startedAt: new Date().toISOString(), pages: "all" }
+    await connectTestDb().update(noteSets).set({ externalSyncCheck: check }).where(eq(noteSets.id, b))
+    kickSyncQueue({ force: true })
+    await settle()
+    expect((await checkOf(b))?.takenAt).toBeUndefined()
+    expect((await listSyncQueue("org-a")).find((i) => i.id === b)).toMatchObject({ status: "checking", waiting: true })
+
+    finishFirst()
+    await vi.waitFor(async () => expect((await row(c)).externalIngestStatus).toBe("done"))
+    // The check ran before the second upload started.
+    expect(checkWhenSecondStarted).toHaveLength(1)
+    expect(checkWhenSecondStarted[0]?.state === "checking" && !checkWhenSecondStarted[0]?.takenAt).toBe(false)
+  })
+
   it("on the sync machine, stops when it cannot read the queue", async () => {
     process.env.FLY_PROCESS_GROUP = "sync"
     process.env.SYNC_IDLE_EXIT_MS = "200"

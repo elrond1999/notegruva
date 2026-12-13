@@ -42,14 +42,28 @@ export function SyncFlowCard({ step, children }: { step: SyncFlowStep; children:
   )
 }
 
-/** The check step: a spinner, what it waits for, and a way out. */
-export function SyncCheckCard({ note, onCancel }: { note?: string; onCancel: () => void }) {
+/**
+ * The check step: a spinner, what it waits for, and a way out. `waiting`:
+ * the sync machine runs another job first (one at a time), so the check has
+ * not started.
+ */
+export function SyncCheckCard({
+  note,
+  waiting = false,
+  onCancel,
+}: {
+  note?: string
+  waiting?: boolean
+  onCancel: () => void
+}) {
   return (
     <SyncFlowCard step="check">
       <Flex align="center" gap="3">
-        <NoteSpinner size={18} label="Sjekker" />
+        <NoteSpinner size={18} label={waiting ? "Venter" : "Sjekker"} />
         <Text size="2" style={{ flex: 1 }}>
-          Sjekker stemmer og oppføringer i Styreportalen…
+          {waiting
+            ? "Venter på tur. Sjekken av stemmer og oppføringer i Styreportalen starter når det som kjører nå er ferdig."
+            : "Sjekker stemmer og oppføringer i Styreportalen…"}
           {note && <Text color="gray"> {note}</Text>}
         </Text>
         <Button variant="soft" size="1" color="gray" onClick={onCancel}>

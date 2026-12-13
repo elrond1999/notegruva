@@ -267,7 +267,7 @@ function QueueRow({
           : ROW_STYLE
       }
     >
-      <RowMark status={item.status} />
+      <RowMark status={item.status === "checking" && item.waiting ? "queued" : item.status} />
       <Flex direction="column" gap="1" style={{ minWidth: 0 }}>
         <Text size="2" truncate onClick={onNavigate}>
           {/* A bulk upload's row stands for several sets: it leads to the list. */}
