@@ -667,6 +667,15 @@ describe("page-clef fallback", () => {
     expect(result.instruments[0]).toMatchObject({ name: "baritone", clef: "treble" })
   })
 
+  it("does not attach a template-detected C clef to a euphonium page", () => {
+    // Cirque Du Soleil (2026-12-13): page 2 of the euphonium part read "c"
+    // from the template detector while page 1 read "bass", so the part was
+    // shown as two short voices. Euphonium editions are treble or bass only.
+    const result = parse("EUPHONIUM - 2", undefined, undefined, undefined, "c")
+    expect(result.instruments[0]).toMatchObject({ name: "euphonium", pageIndex: 2 })
+    expect(result.instruments[0].clef).toBeUndefined()
+  })
+
   it("keeps the OCR-derived clef when one is present, ignoring the page clef", () => {
     // The OCR was clear about (T.C.) — don't let a mis-detected page clef
     // override an explicit disambiguator on the label itself.

@@ -291,6 +291,23 @@ describe("computeVoiceValidationSummary — same name, different clef", () => {
     expect(labels).toContain("cornet (Bb)")
   })
 
+  it("shows a two-page B.C. part under a clef-less overview line as one row", () => {
+    // Cirque Du Soleil (set _rDeer8HeaXi37XzfWECr): the overview says only
+    // "Euphonium". After clef consensus both pages carry the bass clef, the
+    // scan adds the B.C. variant, and the empty overview line is covered.
+    const bc1 = { name: "euphonium", key: "", voice: 1, clef: "bass" }
+    const expected: ExpectedInstrument[] = [
+      { name: "euphonium", key: "", voice: 1, source: "overview", raw: "Euphonium" },
+      { ...bc1, source: "overview-variant", raw: "" },
+    ]
+    const summary = computeVoiceValidationSummary(expected, [instrumentPage("p1", bc1), instrumentPage("p2", bc1)])
+    const rows = summary.orderedRows.filter((r) => r.instrument.name === "euphonium")
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0].pages.map((p) => p.id)).toEqual(["p1", "p2"])
+    expect(summary.missingNames).toEqual([])
+  })
+
   it("gives each clef its own row when the overview text is the same", () => {
     const expected: ExpectedInstrument[] = [
       { ...bc, source: "overview", raw: "Euphonium" },

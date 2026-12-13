@@ -349,6 +349,9 @@ what the page had before. Used 2026-11-12 on set `rgvFSS4Ao0BPPYCjjuIaz`: two pa
 another checkout's with `--env-file=<abs path>`. Seen 2026-10-26
 (set `xwAKftfzn4yBveZz9j6N4`, a Clarinet 2 page labelled oboe).
 
+**One baritone/euphonium part shown as two short voices** ("euphonium" and "euphonium (BC)", one page each, both "kan mangle sider"): the clef is part of these voices' identity, and page 2's header ("EUPHONIUM - 2") prints none, so it took the template clef (extract `result->>'detectedClef'`), often a misread `c` or `percussion`. Also read `note_sets.expected_instruments`: a clef-less overview line ("Euphonium") plus a scan-added `overview-variant` with a clef gives each page its own slot in `match-expected.ts`. Fixed 2026-12-13 (`attachPageClef` takes only treble/bass; `lib/clef-consensus.ts` gives a clef-less page the clef its voice agrees on); sets analyzed before need "Kjør på nytt → Analyse". Sets still split this way (3 on 2026-12-13: Cirque Du Soleil, Kleine Speelmuziek, PLAY (warm-ups)):
+`prod-sql.sh "with p as (select note_set_id, assigned_instrument->>'name' n, coalesce(assigned_instrument->>'key','') k, assigned_instrument->>'voice' v, assigned_instrument->>'clef' c from files where duplicate_of_id is null and ignored_at is null and assigned_instrument_source='auto' and assigned_instrument->>'name' in ('baritone','euphonium')) select note_set_id, n, v, k, string_agg(coalesce(c,'-'),',') from p group by 1,2,3,4 having count(distinct c) filter (where c in ('treble','bass'))=1 and count(*) filter (where c is null or c not in ('treble','bass'))>0"`
+
 **Every part gets the same instrument, and the set title is the subtitle line.** A word of
 the song title was read as an instrument alias, so the title line became the label and the
 next header line became the title. The parser lets an alias match the start of a longer
