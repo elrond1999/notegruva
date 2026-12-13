@@ -11,7 +11,6 @@
  * straight to the DOM, not through React, so the page keeps up with the finger.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { flushSync } from "react-dom"
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import {
   clampView,
@@ -48,16 +47,6 @@ const SETTLE_MS = 200
 const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)"
 /** No move for this long before lifting means the finger had stopped. */
 const STOPPED_AFTER_MS = 100
-/** The longest a turn waits past its slide for the incoming page to be decoded. */
-const DECODE_WAIT_MS = 400
-
-/** Decode the images in `el` ahead of time, off the main thread, so they draw at
- *  once when they come into view. Gives up after `ms`. */
-function decodeImages(el: Element | null | undefined, ms: number): Promise<void> {
-  const images = el ? [...el.querySelectorAll("img")] : []
-  const decoded = Promise.all(images.map((img) => img.decode().catch(() => undefined)))
-  return Promise.race([decoded.then(() => undefined), new Promise<void>((r) => setTimeout(r, ms))])
-}
 
 const PANEL_TRANSFORM: Record<SwipeDirection, string> = {
   prev: `translateX(calc(-100% - ${PANEL_GAP_PX}px))`,
@@ -111,6 +100,7 @@ export function PageGestureStage({
   const view = useRef<ZoomView>(NO_ZOOM)
   const lastTap = useRef<Tap | null>(null)
   const turning = useRef(false)
+  const turnTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastTouchAt = useRef(0)
   const targetsRef = useRef(targets)
   targetsRef.current = targets
@@ -189,25 +179,11 @@ export function PageGestureStage({
 
   useEffect(
     () => () => {
+      if (turnTimer.current) clearTimeout(turnTimer.current)
       dropWaitingTap()
     },
     [dropWaitingTap],
   )
-
-  // The neighbours sit out of view, so Safari decodes them only when a swipe
-  // drags them in, on the main thread, and the swipe stutters. Decode them now.
-  const neighbourKey = touchSeen
-    ? (Object.keys(PANEL_TRANSFORM) as SwipeDirection[]).filter((d) => targets[d]).join(",") + resetKey
-    : ""
-  useEffect(() => {
-    if (!neighbourKey) return
-    const track = trackRef.current
-    // After the browser has had a frame to start loading them.
-    const frame = requestAnimationFrame(() => {
-      for (const panel of track?.querySelectorAll("[data-swipe-panel]") ?? []) void decodeImages(panel, 10_000)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [neighbourKey])
 
   const startPinch = useCallback(() => {
     const [a, b] = [...pointers.current.values()]
@@ -239,24 +215,19 @@ export function PageGestureStage({
       }
       turning.current = true
       showSwipe(g.axis, Math.sign(delta) * (size + PANEL_GAP_PX), TURN_MS)
-      const panel = trackRef.current?.querySelector(`[data-swipe-panel="${direction}"]`)
-      const slideMs = reducedMotion() ? 0 : TURN_MS
-      const slid = new Promise<void>((r) => setTimeout(r, slideMs))
-      // The incoming page is drawn from the same URL after the swap, so once it is
-      // decoded here it shows at once instead of blank. A page still loading does
-      // not hold the turn long: it shows its preview until it is in.
-      void Promise.all([slid, decodeImages(panel, slideMs + DECODE_WAIT_MS)]).then(() => {
-        if (!stageRef.current) return
-        // Read now, not at release: the list can reorder under an open lightbox,
-        // and `go` navigates by its place in the list. Committed before the next
-        // frame, so the slid page is never drawn in its old place for a frame.
-        flushSync(() => targetsRef.current[direction]?.go())
-        // After React has painted the new page (the card is often remounted).
-        requestAnimationFrame(() => {
-          turning.current = false
-          showSwipe(g.axis, 0, 0)
-        })
-      })
+      turnTimer.current = setTimeout(
+        () => {
+          // Read now, not at release: the list can reorder under an open lightbox,
+          // and `go` navigates by its place in the list.
+          targetsRef.current[direction]?.go()
+          // After React has painted the new page (the card is often remounted).
+          requestAnimationFrame(() => {
+            turning.current = false
+            showSwipe(g.axis, 0, 0)
+          })
+        },
+        reducedMotion() ? 0 : TURN_MS,
+      )
     },
     [boxSize, showSwipe],
   )
@@ -440,7 +411,6 @@ export function PageGestureStage({
               <div
                 key={direction}
                 aria-hidden="true"
-                data-swipe-panel={direction}
                 style={{ position: "absolute", inset: 0, transform: PANEL_TRANSFORM[direction], pointerEvents: "none" }}
               >
                 {target.image}
