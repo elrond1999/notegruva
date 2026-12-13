@@ -281,6 +281,7 @@ The director asked on 2026-11-12 to take drag and drop out: on a phone a finger 
 - **A callback that a gesture handler calls goes through a ref.** In `page-gesture-stage.tsx` an inline `onZoomed` made `showView` a new function each render, so the effect resetting the zoom ran on every render and the first zoom undid itself (seen 2026-11-06, caught by `gesture-check.mjs`, not by the types or the unit tests).
 - **Fingers rarely lift together.** Pointer-up comes once per finger, so a pinch must settle when the first finger lifts too, or a pinch that ended below fit stays small.
 - **Decide by `e.pointerType`, per pointer, not by device.** A laptop with a touch screen has both. `(hover: none)` is for layout only.
+- **The lightbox's "full" image is the scan at full size, not 2000 px.** The `cleaned` blob is never downscaled (the fixture scans are 3,200 to 4,700 px wide, 2 to 9 MB, up to ~120 MB decoded), while `pageImageSources` labels it `2000w`, so an iPad (retina, over 900 px wide) always loads it. The owner reported (2026-12-13) slow loads, stutter while swiping, a blank page after the swipe and a jump when the page lands on iPad. Each turn also remounts `PageCard` (`key={groupId}`), so the image the neighbour panel had decoded is dropped. Keep both in mind before blaming the gesture code.
 - Validate with `gesture-check.mjs` and real iOS Safari (preview-ui, *Touch gestures in the lightbox*).
 
 ## Visual states (Storybook)
