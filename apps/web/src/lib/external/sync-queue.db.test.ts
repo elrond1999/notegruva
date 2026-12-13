@@ -299,6 +299,32 @@ describe.skipIf(!hasTestDb)("sync queue kick", () => {
     expect((await row(a)).externalIngestStatus).toBe("queued")
   })
 
+  it("on web, wakes the sync machine for a stored check, and does not run it there", async () => {
+    process.env.FLY_PROCESS_GROUP = "web"
+    process.env.SYNC_URL = "http://notegruva.flycast:8081"
+    const a = await ready("org-a")
+    const check = { state: "checking", id: "check-a", startedAt: new Date().toISOString(), pages: "all" }
+    await connectTestDb().update(noteSets).set({ externalSyncCheck: check }).where(eq(noteSets.id, a))
+
+    kickSyncQueue({ force: true })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await settle()
+    // Not taken on web: the sync machine takes it.
+    expect((await row(a)).externalSyncCheck).toEqual(check)
+  })
+
+  it("on web, does not wake the sync machine for a check that was lost long ago", async () => {
+    process.env.FLY_PROCESS_GROUP = "web"
+    process.env.SYNC_URL = "http://notegruva.flycast:8081"
+    const a = await ready("org-a")
+    const startedAt = new Date(Date.now() - 60 * 60_000).toISOString()
+    const check = { state: "checking", id: "check-a", startedAt, pages: "all" }
+    await connectTestDb().update(noteSets).set({ externalSyncCheck: check }).where(eq(noteSets.id, a))
+    kickSyncQueue({ force: true })
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it("on web, does not wake the sync machine when nothing waits", async () => {
     process.env.FLY_PROCESS_GROUP = "web"
     process.env.SYNC_URL = "http://notegruva.flycast:8081"

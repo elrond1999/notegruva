@@ -8,7 +8,8 @@
  * stores it for the org (bulk-sync.ts), one set stores it on the set.
  *
  * A single set's check is stored on the set (`startSyncCheck`): the
- * server runs it in the background and writes what it found to
+ * machine that runs the sync queue takes it (check-queue.ts; on Fly the
+ * `sync` machine, never `web`) and writes what it found to
  * `note_sets.external_sync_check`. Nothing to choose: the upload is queued at
  * once. Else the check waits as `confirm` until the director answers, on the
  * set's page or in the header's activity pill, so leaving the page loses
@@ -31,7 +32,7 @@ import { readVoiceNames } from "@/lib/voice-names"
 import { portalSink } from "./browser-sink"
 import { ExternalIngestError } from "./errors"
 import { loadIngestFiles } from "./ingest-files"
-import { acquire } from "./mutex"
+import { acquire, CHECK_BROWSER } from "./mutex"
 import { planEntryMatches } from "./styreportalen/entry-match"
 import type { ArchiveEntry, MatchSet } from "./styreportalen/entry-match"
 import {
@@ -115,7 +116,7 @@ export async function checkBeforeSync(input: {
     firstUploads.length > 0 ? await syncedEntries([...new Set(rows.map((r) => r.orgId))]) : []
 
   // Same per-VM lock as login and sync: one browser at a time.
-  const handle = await acquire("browser")
+  const handle = await acquire(CHECK_BROWSER)
 
   // Cost telemetry: the portal read is the part that runs a browser.
   const readStart = performance.now()
@@ -207,9 +208,10 @@ async function syncedEntries(orgIds: string[]): Promise<ArchiveEntry[]> {
 }
 
 /**
- * Start a stored check of one set and return at once; the check goes on in
- * this process. A check already open on the set is replaced (its run can no
- * longer write). False when the set is queued or uploading.
+ * Store a check of one set and return at once; the machine that runs the
+ * sync queue takes it (check-queue.ts). A check already open on the set is
+ * replaced (its run can no longer write). False when the set is queued or
+ * uploading.
  */
 export async function startSyncCheck(
   orgId: string,
@@ -234,12 +236,10 @@ export async function startSyncCheck(
     )
     .returning({ id: noteSets.id })
   if (rows.length === 0) return false
-  // Not awaited: the director's request ends here and the check goes on. If
-  // this machine stops first, the check reads as failed once it is stale
+  // On Fly this wakes the sync machine; in dev the check runs in this
+  // process. If no machine takes it, it reads as failed once it is lost
   // (`readSyncCheck`).
-  void runSyncCheck(orgId, noteSetId, check).catch((err) =>
-    log.error("stored sync check failed", err, { noteSetId }),
-  )
+  kickSyncQueue({ force: true })
   return true
 }
 

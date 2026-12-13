@@ -6,8 +6,9 @@
  * A bulk upload asks one question for many sets (one voice list, one entry
  * choice per set, sets with the same title in one entry), so its check is no
  * column of one set. It is one row per org in `external_bulk_syncs`
- * (`BulkSyncRun`, app/_components/bulk-sync-model.ts). The server runs the
- * check in the background and writes what it found there. Nothing to choose:
+ * (`BulkSyncRun`, app/_components/bulk-sync-model.ts). The machine that runs
+ * the sync queue takes the check (check-queue.ts; on Fly the `sync` machine,
+ * never `web`) and writes what it found there. Nothing to choose:
  * the sets go to the sync queue at once. Else the run waits as `confirm`
  * until someone answers, on `/notesett` or in the header's activity pill, so
  * leaving the page loses nothing. Once the sets are queued the row is gone
@@ -23,13 +24,13 @@ import {
   type BulkSyncRun,
 } from "@/app/_components/bulk-sync-model"
 import type { EntryTargets, ProposedVoice, SetMatch } from "@/app/_components/external-sync"
-import { CHECK_STALE_MS } from "@/app/_components/sync-check-model"
+import { CHECK_STALE_MS, CHECK_UNTAKEN_MS } from "@/app/_components/sync-check-model"
 import type { SyncQueueItem } from "@/app/_components/sync-queue-model"
 import { db } from "@/db/index"
 import { externalBulkSyncs, noteSets } from "@/db/schema"
 import { logger } from "@/lib/log"
 import { checkBeforeSync } from "./sync-check"
-import { queueCheckedSyncs, type QueueRejection } from "./sync-queue"
+import { kickSyncQueue, queueCheckedSyncs, type QueueRejection } from "./sync-queue"
 import type { SyncPages } from "./types"
 
 const log = logger("external-voices")
@@ -53,7 +54,8 @@ export async function bulkQueueItems(orgId: string, now = Date.now()): Promise<S
 
 /**
  * Start a run over `sets` (already checked to be the org's and uploadable,
- * in upload order) and return at once; the check goes on in this process.
+ * in upload order) and return at once; the machine that runs the sync queue
+ * takes its check (check-queue.ts).
  * Null when the org has a run that is still checking or waits for an answer:
  * that one is shown instead, so two questions never cover the same sets. A
  * run that failed, or whose check lost its machine, is replaced.
@@ -72,7 +74,10 @@ export async function startBulkCheck(
   }
   // ISO times in UTC sort as text. The table is named in full: inside
   // ON CONFLICT a bare column is ambiguous with `excluded`.
+  // Open as `readBulkRun` reads it: not taken and not lost yet, or taken and
+  // not stale yet.
   const stale = new Date(Date.now() - CHECK_STALE_MS).toISOString()
+  const lost = new Date(Date.now() - CHECK_UNTAKEN_MS).toISOString()
   const rows = await db
     .insert(externalBulkSyncs)
     .values({ orgId, run })
@@ -83,16 +88,22 @@ export async function startBulkCheck(
         "external_bulk_syncs"."run"->>'state' = 'confirm'
         OR (
           "external_bulk_syncs"."run"->>'state' = 'checking'
-          AND "external_bulk_syncs"."run"->>'startedAt' > ${stale}
+          AND (
+            (
+              "external_bulk_syncs"."run"->>'takenAt' IS NULL
+              AND "external_bulk_syncs"."run"->>'startedAt' > ${lost}
+            )
+            OR "external_bulk_syncs"."run"->>'takenAt' > ${stale}
+          )
         )
       )`,
     })
     .returning({ orgId: externalBulkSyncs.orgId })
   if (rows.length === 0) return null
-  // Not awaited: the director's request ends here and the check goes on. If
-  // this machine stops first, the run reads as failed once it is stale
+  // On Fly this wakes the sync machine; in dev the check runs in this
+  // process. If no machine takes it, it reads as failed once it is lost
   // (`readBulkRun`).
-  void runBulkCheck(orgId, run).catch((err) => log.error("stored bulk check failed", err, { runId: run.id }))
+  kickSyncQueue({ force: true })
   return run
 }
 

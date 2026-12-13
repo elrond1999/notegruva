@@ -38,7 +38,7 @@ import {
 } from "@/app/_components/sync-steps"
 import type { IngestError, IngestWarning, SyncStoppedAt } from "@/app/_components/external-sync"
 import type { SyncQueueItem } from "@/app/_components/sync-queue-model"
-import { readSyncCheck, type SyncCheck } from "@/app/_components/sync-check-model"
+import { CHECK_STALE_MS, CHECK_UNTAKEN_MS, readSyncCheck, type SyncCheck } from "@/app/_components/sync-check-model"
 import { logger } from "@/lib/log"
 import { recordExternalSync, SyncStepClock, type ExternalSyncOutcome } from "@/lib/metrics/external"
 import { isApprovalCurrent } from "@/lib/note-set-approval"
@@ -53,7 +53,7 @@ import {
 } from "./errors"
 import { hasPartToSend, loadIngestFiles } from "./ingest-files"
 import { isShuttingDown } from "../shutdown"
-import { acquire } from "./mutex"
+import { acquire, UPLOAD_BROWSER } from "./mutex"
 import { voicesComplete } from "./styreportalen/complete-flag"
 import { partsSentSince, readExternalParts } from "./styreportalen/notefil-plan"
 import { readSyncPages, type IngestPayload, type IngestProgress, type SyncPages } from "./types"
@@ -396,20 +396,51 @@ async function hasClaimableSync(): Promise<boolean> {
   return rowsOf(result).length > 0
 }
 
-/** Whether any set is queued or running, live or not: work the sync machine must see to. */
+/**
+ * SQL that is true while some check before an upload is open for a machine
+ * to see to (check-queue.ts): not taken and not lost yet, or taken and not
+ * stale yet. ISO times in UTC sort as text.
+ */
+function openCheckSql(now = Date.now()) {
+  const untaken = new Date(now - CHECK_UNTAKEN_MS).toISOString()
+  const taken = new Date(now - CHECK_STALE_MS).toISOString()
+  const open = (col: string) => {
+    const c = sql.raw(col)
+    return sql`(
+      ${c}->>'state' = 'checking'
+      AND (
+        (${c}->>'takenAt' IS NULL AND ${c}->>'startedAt' > ${untaken})
+        OR ${c}->>'takenAt' > ${taken}
+      )
+    )`
+  }
+  return sql`(
+    EXISTS (SELECT 1 FROM note_sets WHERE ${open("external_sync_check")})
+    OR EXISTS (SELECT 1 FROM external_bulk_syncs WHERE ${open("run")})
+  )`
+}
+
+/**
+ * Whether there is work the sync machine must see to: a set queued or
+ * running, live or not, or an open check before an upload.
+ */
 async function hasPendingSync(): Promise<boolean> {
   const result = await db.execute(sql`
-    SELECT 1 FROM note_sets
-    WHERE external_ingest_status = 'queued'
-       OR (external_ingest_status = 'running' AND external_ingest_run_id IS NOT NULL)
-    LIMIT 1`)
+    SELECT 1 WHERE EXISTS (
+      SELECT 1 FROM note_sets
+      WHERE external_ingest_status = 'queued'
+         OR (external_ingest_status = 'running' AND external_ingest_run_id IS NOT NULL)
+    ) OR ${openCheckSql()}`)
   return rowsOf(result).length > 0
 }
 
 const STATE_KEY = Symbol.for("@notegruva/web#syncQueue")
 type QueueState = {
   draining: boolean
+  /** The checks before an upload drain apart from the uploads (check-queue.ts). */
+  checking: boolean
   lastIdleKick: number
+  lastIdleCheck: number
   lastForward: number
   recheck: ReturnType<typeof setTimeout> | null
   idleExit: ReturnType<typeof setTimeout> | null
@@ -422,7 +453,9 @@ function queueState(): QueueState {
   const g = globalThis as GlobalWithQueue
   g[STATE_KEY] ??= {
     draining: false,
+    checking: false,
     lastIdleKick: 0,
+    lastIdleCheck: 0,
     lastForward: 0,
     recheck: null,
     idleExit: null,
@@ -478,6 +511,7 @@ export function kickSyncQueue(opts: { force?: boolean } = {}): void {
     forwardKick(state, opts)
     return
   }
+  kickChecks(state, opts)
   if (state.draining) return
   if (!opts.force && Date.now() - state.lastIdleKick < IDLE_KICK_MS) return
   state.draining = true
@@ -487,6 +521,28 @@ export function kickSyncQueue(opts: { force?: boolean } = {}): void {
     .catch((err) => log.error("sync queue drain failed", err))
     .finally(() => {
       state.draining = false
+      scheduleIdleExit()
+    })
+}
+
+/**
+ * Run the open checks before an upload, unless they already run in this
+ * process. Apart from the uploads, with a browser slot of their own
+ * (`CHECK_BROWSER`), so a check never waits for an upload that can take an
+ * hour: a person waits for its answer.
+ */
+function kickChecks(state: QueueState, opts: { force?: boolean }): void {
+  if (state.checking) return
+  if (!opts.force && Date.now() - state.lastIdleCheck < IDLE_KICK_MS) return
+  state.checking = true
+  if (state.idleExit) clearTimeout(state.idleExit)
+  state.idleExit = null
+  void import("./check-queue")
+    .then(({ drainChecks }) => drainChecks())
+    .catch((err) => log.error("check drain failed", err))
+    .finally(() => {
+      state.checking = false
+      state.lastIdleCheck = Date.now()
       scheduleIdleExit()
     })
 }
@@ -547,7 +603,7 @@ async function exitIfIdle(): Promise<void> {
   // sync machine may ever stop itself.
   if (process.env.FLY_PROCESS_GROUP !== "sync") return
   const state = queueState()
-  if (state.draining) return
+  if (state.draining || state.checking) return
   // A failed lookup counts as an empty queue, as on a worker: a database that
   // stays down must not keep the machine up. What waits is kicked again by the
   // next page that shows it.
@@ -640,9 +696,9 @@ export async function runClaimedSync(claimed: ClaimedSync, runId: string): Promi
     const request = readSyncRequest(noteSet.externalSyncRequest)
     const target = noteSet.externalId ?? (await targetEntry(orgId, request))
 
-    // One Chromium per machine: a voice check or a login on this machine
-    // finishes first.
-    const mutex = await acquire("browser")
+    // One upload's Chromium per machine. A check or a login has a slot of
+    // its own (`CHECK_BROWSER`) and does not wait for this one.
+    const mutex = await acquire(UPLOAD_BROWSER)
     try {
       await runSink({ noteSet, request, target, runId, abort })
     } finally {
