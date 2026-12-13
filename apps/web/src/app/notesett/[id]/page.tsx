@@ -164,6 +164,8 @@ export default async function NoteSetPage({
   })
 
   return (
+    <>
+    {process.env.NOTESTUDIO_ENABLED === "true" && <a href={`/notestudio?sett=${encodeURIComponent(id)}`} style={{display:"inline-block",padding:"12px 0",fontWeight:600}}>Åpne Notestudio →</a>}
     <NoteSetDetail
       noteSet={{
         id: noteSet.id,
@@ -226,5 +228,6 @@ export default async function NoteSetPage({
         </Suspense>
       }
     />
+    </>
   )
 }

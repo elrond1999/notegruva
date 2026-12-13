@@ -1,3 +1,4 @@
+import { aiAllowed } from "./ai-policy.js"
 import { getImageOps } from "@notegruva/image"
 import type { VlmProvider, VlmReply, VlmRequest } from "./types.js"
 
@@ -39,7 +40,7 @@ function responseText(response: ResponsesReply): string | null {
     .trim() || null
 }
 
-export function createOpenAiVlmProvider(): VlmProvider {
+export function createOpenAiVlmProvider(mode: "ocr" | "studio" = "ocr"): VlmProvider {
   return {
     name: "openai",
 
@@ -48,6 +49,7 @@ export function createOpenAiVlmProvider(): VlmProvider {
     },
 
     async transcribe({ image, prompt, maxTokens }: VlmRequest): Promise<VlmReply> {
+      if (mode === "studio" && !aiAllowed()) return { text: null }
       const apiKey = process.env.OPENAI_API_KEY?.trim()
       const serviceTier = resolveServiceTier()
       if (!apiKey || !serviceTier) return { text: null }
@@ -68,12 +70,12 @@ export function createOpenAiVlmProvider(): VlmProvider {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: MODEL,
-          service_tier: serviceTier,
+          model: mode === "studio" ? "gpt-6.2-sol" : MODEL,
+          service_tier: mode === "studio" ? "default" : serviceTier,
           store: false,
           // Each scan is a one-shot request with no reusable image prefix.
           prompt_cache_options: { mode: "explicit" },
-          reasoning: { effort: "none" },
+          reasoning: { effort: mode === "studio" ? "medium" : "none" },
           max_output_tokens: maxTokens ?? 1024,
           instructions: prompt,
           input: [{
@@ -86,7 +88,7 @@ export function createOpenAiVlmProvider(): VlmProvider {
           }],
         }),
         redirect: "error",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(mode === "studio" ? 180_000 : TIMEOUT_MS),
       })
       if (!response.ok) {
         await response.body?.cancel().catch(() => {})

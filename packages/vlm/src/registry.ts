@@ -23,7 +23,7 @@ export function registerVlmProvider(name: string, factory: VlmProviderFactory): 
 
 registerVlmProvider(DEFAULT_PROVIDER, createAnthropicVlmProvider)
 registerVlmProvider("gemini", createGeminiVlmProvider)
-registerVlmProvider("openai", createOpenAiVlmProvider)
+registerVlmProvider("openai", () => createOpenAiVlmProvider())
 
 /**
  * Resolve the active VLM provider. Selected by `VLM_PROVIDER`, falling back to
