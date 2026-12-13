@@ -26,6 +26,7 @@ import { withOrgFeature } from "@/lib/org-features"
 import { getStorage } from "@/lib/storage"
 import { storedExtract } from "@/lib/stored-extract"
 import { reconcileKeysWithinVoice } from "@/lib/key-consensus"
+import { reconcileClefsWithinVoice } from "@/lib/clef-consensus"
 import { refreshVoiceSummary } from "@/lib/voice-summary"
 import {
   computeExpectedWithVariants,
@@ -34,6 +35,7 @@ import {
   type ScanInstrument,
 } from "@/lib/expected-variants"
 import type { Clef, InstrumentGroupKey, PageType, TurnedLine } from "@notegruva/parser"
+import { hasVariableClef } from "@notegruva/parser"
 import { voiceSlot } from "@/lib/voice-slot"
 import { missingPageParts, moveMergedIds, moveVoiceIds, voiceIdsWithPart } from "@/lib/flex-parts"
 import { parseVoiceNameId, readMergedVoices, readVoiceNames, voiceNameId } from "@/lib/voice-names"
@@ -231,7 +233,8 @@ async function persistAnalyzeResults(
 }
 
 /**
- * Cross-file key consensus within a voice. Publishers sometimes drop the
+ * Cross-file key and clef consensus within a voice (`clef-consensus.ts` for
+ * the clef). Publishers sometimes drop the
  * key designator from page-2 running headers ("1st Alto Saxophone - 2"
  * instead of "1st Eb Alto Saxophone - 2"), so the parser stores an empty
  * key for that page and the two scans split into separate UI rows. Inherit
@@ -279,21 +282,33 @@ async function applyKeyConsensus(noteSetId: string): Promise<number> {
     })
   }
 
-  const updates = reconcileKeysWithinVoice(inputs)
-  for (const u of updates) {
-    const row = rows.find((r) => r.id === u.fileId)
+  // Clef first: a baritone or euphonium page 2 with no clef joins page 1's
+  // voice, and the key consensus below then sees one voice.
+  const changes = new Map<string, { key?: string; clef?: Clef }>()
+  for (const u of reconcileClefsWithinVoice(inputs, hasVariableClef)) {
+    changes.set(u.fileId, { clef: u.newClef })
+  }
+  const withClefs = inputs.map((i) => {
+    const clef = changes.get(i.fileId)?.clef
+    return clef ? { ...i, clef } : i
+  })
+  for (const u of reconcileKeysWithinVoice(withClefs)) {
+    changes.set(u.fileId, { ...changes.get(u.fileId), key: u.newKey })
+  }
+  for (const [fileId, change] of changes) {
+    const row = rows.find((r) => r.id === fileId)
     if (!row) continue
     const inst = row.assignedInstrument as StoredInst | null
     if (!inst) continue
     await db
       .update(files)
       .set({
-        assignedInstrument: { ...inst, key: u.newKey },
+        assignedInstrument: { ...inst, ...change },
         updatedAt: new Date(),
       })
-      .where(eq(files.id, u.fileId))
+      .where(eq(files.id, fileId))
   }
-  return updates.length
+  return changes.size
 }
 
 /**

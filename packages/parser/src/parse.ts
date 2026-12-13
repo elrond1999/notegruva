@@ -436,10 +436,12 @@ export function parse(
  * other instrument has a fixed clef implied by its family; stamping a
  * template-detected clef on those just risks overwriting the implicit answer
  * with a stray glyph misread (e.g. a flute page picking up "bass" from a
- * decorative element).
+ * decorative element). The editions are treble and bass only, so a "c" or
+ * "percussion" reading is a misread that would split one part in two (page 2
+ * of a euphonium part filed apart from its B.C. page 1).
  */
 function attachPageClef(entries: InstrumentEntry[], pageClef: Clef | undefined): InstrumentEntry[] {
-  if (!pageClef || entries.length === 0) return entries
+  if ((pageClef !== "treble" && pageClef !== "bass") || entries.length === 0) return entries
   const distinctNames = new Set(entries.map((e) => e.name))
   if (distinctNames.size !== 1) return entries
   const [name] = distinctNames
