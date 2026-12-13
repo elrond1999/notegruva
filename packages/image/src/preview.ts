@@ -19,3 +19,17 @@ export async function generatePreview(
 ): Promise<Buffer> {
   return getImageOps().toWebp(pngBuffer, maxWidth)
 }
+
+/** How wide the lightbox's display image is at most: sharp on a retina tablet. */
+export const DISPLAY_WIDTH = 1600
+/** WebP quality of the display image (docs/spec/storage-and-database.md). */
+export const DISPLAY_QUALITY = 85
+
+/**
+ * The display image: the cleaned page at screen size for the lightbox, so a
+ * tablet does not load and decode a full scan (median 3474 px wide, 2.9 MB)
+ * for every page it shows. Never enlarged.
+ */
+export async function generateDisplay(pngBuffer: Buffer): Promise<Buffer> {
+  return getImageOps().toWebp(pngBuffer, DISPLAY_WIDTH, DISPLAY_QUALITY)
+}

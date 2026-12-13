@@ -49,11 +49,68 @@ const fakeFileImages: Plugin = {
     server.middlewares.use((req, res, next) => {
       const m = req.url?.match(/^\/api\/files\/([^/?]+)\/image/)
       if (!m) return next()
+      const id = decodeURIComponent(m[1])
+      const variant = new URL(req.url ?? "", "http://x").searchParams.get("variant")
+      const small = variant === "preview" || variant === "raw-preview"
+      if (process.env.FAKE_SCAN === "1" && !small) {
+        fakeScan(id, variant === "display").then(
+          (png) =>
+            setTimeout(() => {
+              res.statusCode = 200
+              res.setHeader("Content-Type", variant === "display" ? "image/webp" : "image/png")
+              res.setHeader("Cache-Control", "private, max-age=86400")
+              res.end(png)
+            }, Number(process.env.FAKE_SCAN_DELAY_MS ?? 0)),
+          next,
+        )
+        return
+      }
       res.statusCode = 200
       res.setHeader("Content-Type", "image/svg+xml")
-      res.end(sheetSvg(decodeURIComponent(m[1])))
+      res.end(sheetSvg(id))
     })
   },
+}
+
+/** `FAKE_SCAN=1`: the big image as a PNG the size of a real scan (3474 px wide,
+ *  the production median on 2026-12-13, with grain so it weighs about as much),
+ *  to measure how the lightbox copes on a tablet. The `display` variant is that
+ *  page at 1600 px, WebP, as `generateDisplay` makes it. Previews stay small SVGs.
+ *  `FAKE_SCAN_DELAY_MS` holds each answer back, like a slow network. */
+const scans = new Map<string, Promise<Buffer>>()
+function fakeScan(id: string, display = false): Promise<Buffer> {
+  if (display) {
+    const key = `display:${id}`
+    let webp = scans.get(key)
+    if (!webp) {
+      webp = fakeScan(id).then(async (png) => {
+        const { default: sharp } = await import("sharp")
+        return sharp(png).resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 85 }).toBuffer()
+      })
+      scans.set(key, webp)
+    }
+    return webp
+  }
+  let png = scans.get(id)
+  if (!png) {
+    png = (async () => {
+      const { default: sharp } = await import("sharp")
+      const landscape = id.includes("landscape")
+      const [w, h] = landscape ? [4660, 3474] : [3474, 4660]
+      const sheet = await sharp(Buffer.from(sheetSvg(id))).resize(w, h).removeAlpha().raw().toBuffer()
+      let seed = [...id].reduce((n, c) => n + c.charCodeAt(0), 1)
+      for (let i = 0; i < sheet.length; i += 3) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff
+        const grain = (seed >> 16) % 3
+        sheet[i] -= grain
+        sheet[i + 1] -= grain
+        sheet[i + 2] -= grain
+      }
+      return sharp(sheet, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer()
+    })()
+    scans.set(id, png)
+  }
+  return png
 }
 
 const config: StorybookConfig = {

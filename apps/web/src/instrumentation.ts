@@ -873,6 +873,10 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     // re-run does not hand them over a second time (lib/run-dedupe.ts).
     await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "handed_over_to_id" text`)
 
+    // The lightbox's screen-size copy of the cleaned page (lib/process-and-store.ts,
+    // storeDisplayImage); null until made.
+    await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "display_blob_url" text`)
+
     // A page of the full score, apart from the instrument list (`overview`):
     // docs/spec.md, *Score pages and instrument lists*.
     await db.execute(sql`ALTER TYPE "page_category" ADD VALUE IF NOT EXISTS 'score'`)

@@ -15,14 +15,34 @@ const source = { width: 1000, height: 1400 }
 const turn: ImageEdit = { rotation: 90, crop: null }
 
 describe("checkImageEditUpload", () => {
-  it("takes a PNG of the edited size and a preview of the preview's size", async () => {
+  it("takes a PNG of the edited size and a preview and display image of their sizes", async () => {
     expect(
-      checkImageEditUpload({ source, edit: turn, cleaned: await png(1400, 1000), preview: await webp(600, 429) }),
-    ).toEqual({ ok: true, previewFormat: "webp" })
-    // Safari writes the preview as PNG.
+      checkImageEditUpload({
+        source,
+        edit: turn,
+        cleaned: await png(1400, 1000),
+        preview: await webp(600, 429),
+        display: await webp(1400, 1000),
+      }),
+    ).toEqual({ ok: true, previewFormat: "webp", displayFormat: "webp" })
+    // Safari writes the small images as PNG.
     expect(
-      checkImageEditUpload({ source, edit: turn, cleaned: await png(1400, 1000), preview: await png(600, 429) }),
-    ).toEqual({ ok: true, previewFormat: "png" })
+      checkImageEditUpload({
+        source,
+        edit: turn,
+        cleaned: await png(1400, 1000),
+        preview: await png(600, 429),
+        display: await png(1400, 1000),
+      }),
+    ).toEqual({ ok: true, previewFormat: "png", displayFormat: "png" })
+  })
+
+  it("sizes the display image to at most 1600 px wide", async () => {
+    const wide = { width: 3400, height: 4600 }
+    const flat: ImageEdit = { rotation: 0, crop: null }
+    const base = { source: wide, edit: flat, cleaned: await png(3400, 4600), preview: await webp(600, 812) }
+    expect(checkImageEditUpload({ ...base, display: await webp(1600, 2165) }).ok).toBe(true)
+    expect(checkImageEditUpload({ ...base, display: await webp(3400, 4600) }).ok).toBe(false)
   })
 
   it("refuses an image of another size (a drawing of a stale image, or not turned)", async () => {
@@ -31,6 +51,7 @@ describe("checkImageEditUpload", () => {
       edit: turn,
       cleaned: await png(1000, 1400),
       preview: await webp(600, 840),
+      display: await webp(1000, 1400),
     })
     expect(check.ok).toBe(false)
   })
@@ -41,6 +62,7 @@ describe("checkImageEditUpload", () => {
       edit: turn,
       cleaned: await png(1400, 1000),
       preview: await webp(1400, 1000),
+      display: await webp(1400, 1000),
     })
     expect(check.ok).toBe(false)
   })
@@ -48,16 +70,21 @@ describe("checkImageEditUpload", () => {
   it("refuses what is not a whole image", async () => {
     const cleaned = await png(1400, 1000)
     const preview = await webp(600, 429)
+    const display = await webp(1400, 1000)
     const jpeg = await sharp({ create: { width: 1400, height: 1000, channels: 3, background: "#fff" } }).jpeg().toBuffer()
-    expect(checkImageEditUpload({ source, edit: turn, cleaned: jpeg, preview }).ok).toBe(false)
-    expect(checkImageEditUpload({ source, edit: turn, cleaned: cleaned.subarray(0, 100), preview }).ok).toBe(false)
-    expect(checkImageEditUpload({ source, edit: turn, cleaned, preview: preview.subarray(0, 50) }).ok).toBe(false)
-    expect(checkImageEditUpload({ source, edit: turn, cleaned: new Uint8Array(0), preview }).ok).toBe(false)
+    expect(checkImageEditUpload({ source, edit: turn, cleaned: jpeg, preview, display }).ok).toBe(false)
+    expect(checkImageEditUpload({ source, edit: turn, cleaned: cleaned.subarray(0, 100), preview, display }).ok).toBe(false)
+    expect(checkImageEditUpload({ source, edit: turn, cleaned, preview: preview.subarray(0, 50), display }).ok).toBe(false)
+    expect(checkImageEditUpload({ source, edit: turn, cleaned: new Uint8Array(0), preview, display }).ok).toBe(false)
+    expect(checkImageEditUpload({ source, edit: turn, cleaned, preview, display: display.subarray(0, 50) }).ok).toBe(false)
   })
 
   it("refuses an image over the upload limit", async () => {
     const big = new Uint8Array(MAX_EDIT_UPLOAD_BYTES + 1)
-    expect(checkImageEditUpload({ source, edit: turn, cleaned: big, preview: await webp(600, 429) }).ok).toBe(false)
+    expect(
+      checkImageEditUpload({ source, edit: turn, cleaned: big, preview: await webp(600, 429), display: await webp(1400, 1000) })
+        .ok,
+    ).toBe(false)
   })
 
   it("refuses an edit over the canvas limit, which the browser never draws", async () => {
@@ -67,6 +94,7 @@ describe("checkImageEditUpload", () => {
       edit: { rotation: 0, crop: { left: 0, top: 0, width: 4500, height: 4500 } },
       cleaned: await png(4500, 4500),
       preview: await webp(600, 600),
+      display: await webp(1600, 1600),
     })
     expect(check.ok).toBe(false)
   })

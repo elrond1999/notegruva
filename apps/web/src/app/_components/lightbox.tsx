@@ -37,6 +37,7 @@ import {
 import { errorMessage } from "@/lib/error-message";
 import { isSelectKey, SELECT_KEY_LABEL, selectedCountText, type LightboxSelection } from "./lightbox-selection";
 import { editableImageUrl, fileImageUrl } from "@/lib/file-image";
+import { DISPLAY_WIDTH } from "@/lib/image-edit-geometry";
 import type { VoiceHeadingParts } from "@/lib/voice-heading";
 import { LightboxTitle, type VoiceRename } from "@/app/_components/voice-name-editor";
 import { useRouter } from "next/navigation";
@@ -961,12 +962,13 @@ const isDev = process.env.NODE_ENV !== "production";
 /** The big image's sources for one page. Shared by `PageCard` and the
  *  proximity preloader so both ask for the exact same URLs. `placeholder` is
  *  the small preview shown until the full image loads (cleaned pages only;
- *  the raw view has no matching preview). */
+ *  the raw view has no matching preview). `zoomSrc` is the full-size image a
+ *  zoomed page swaps to. */
 function pageImageSources(
   page: PageEntry,
   showRaw: boolean,
   editedImages: EditedImages,
-): PreloadImage & { placeholder?: string } {
+): PreloadImage & { placeholder?: string; zoomSrc?: string } {
   const v = page.updatedAt;
   const edited = editedImages.get(page.id);
   if (edited?.url && !showRaw) return { src: edited.url };
@@ -978,13 +980,16 @@ function pageImageSources(
     return { src: fileImageUrl(page.id, "raw", v) };
   }
   const preview = fileImageUrl(page.id, "preview", v);
-  const cleaned = fileImageUrl(page.id, "cleaned", v);
+  const display = fileImageUrl(page.id, "display", v);
   return {
-    src: cleaned,
-    srcSet: `${preview} 600w, ${cleaned} 2000w`,
+    // The screen-size copy, never the full scan: that is several MB and, on a
+    // tablet, about 64 MB once decoded (docs/spec/architecture.md, *Page images*).
+    src: display,
+    srcSet: `${preview} 600w, ${display} ${DISPLAY_WIDTH}w`,
     // On a phone or small tablet the page fills the width.
     sizes: "(max-width: 900px) 100vw, 45vw",
     placeholder: preview,
+    zoomSrc: fileImageUrl(page.id, "cleaned", v),
   };
 }
 
@@ -1013,7 +1018,12 @@ function PageImage({
   /** Drawn over the page itself and zoomed with it. */
   overlay?: React.ReactNode;
 }) {
-  const { src, srcSet, sizes, placeholder } = sources;
+  const { srcSet, sizes } = sources;
+  // Zoomed: the full-size image, whatever the screen would pick, with the
+  // screen-size one (already in) behind it until it arrives.
+  const zooming = sharpest === true && sources.zoomSrc !== undefined;
+  const src = zooming ? (sources.zoomSrc ?? sources.src) : sources.src;
+  const placeholder = zooming ? sources.src : sources.placeholder;
   // Drop the placeholder once the full image is in, so it can never peek out
   // around an image that renders smaller than its box.
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);

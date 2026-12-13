@@ -27,6 +27,12 @@ It covers every staff with a grey block and keeps the rest of the scan: title, p
 
 **What no hook can stop:** a browser screenshot of the real app with pages in view (a note set, the staging area, the lightbox). Do not take one. Read the page as text (`read_page`, `get_page_text`), or shoot the same view in Storybook.
 
+**A video or photo from the user (a phone filming the iPad, a screen recording):** the mask is made for scans and does not cover it. On 2026-12-13 a 360x480 phone video of the lightbox came out "masked, 0 to 3 staves covered" with whole staves still in view: the staves are small, blurred, tilted and lie on a screen, not on paper. So do not open its frames, masked or not. Instead:
+
+- Ask the user what they saw (stutter while the finger moves, a hitch when the page lands, a blank or blurry page, slow taps), and reproduce it in Storybook or an emulated device, where the pages are fake.
+- Numbers from the frames are fine, the pixels are not. There is no ffmpeg on this Mac; `swift .claude/skills/diagnose/video-frames.swift <video> <empty dir>` writes one PNG a second with AVFoundation and prints duration, size and fps. Use the frames only for measured numbers (for example frame-to-frame difference to time a hitch), never Read them.
+- If the video shows nothing but app chrome (a menu, a dialog), a frame can be marked with `mark-image.mjs --not-sheet` after a check that reports no staves, but a video of a note set always has pages in view.
+
 **Changing the mask** (`packages/core/src/mask/`): measure before you look. A mask you just changed may not cover what it should, and then a masked copy is an unmasked page.
 
 1. `mask.pixel.test.ts` runs on a made-up sheet (`fixtures/synthetic-sheet.ts`) that knows which of its pixels are music, so a test can demand that every one is covered. Add the case you are fixing there first (a new `SyntheticOptions` switch).
@@ -296,6 +302,10 @@ from stage_timings where stage = 'llm.call' and recorded_at > now() - interval '
 select detail->'machine'->>'id' machine, duration_ms/1000 life_s, detail->>'pagesProcessed' pages, recorded_at
 from stage_timings where stage = 'machine.life' order by recorded_at desc limit 20;
 ```
+
+### Cost of a page image variant (added 2026-12-13)
+
+`image-variant-cost.mts` (header has the commands) measures what a new stored copy of each page would weigh and take to make, on a random prod sample. 2026-12-13, 200 pages: cleaned is the full scan (median 3474x4660, 2.86 MB PNG); WebP 1600 px q85 is median 201 KB and 230 ms on one Mac core, so about 1.3 GB for all 7,263 pages. HEAD requests (as in the storage numbers below) are enough when only the stored size matters.
 
 ### What does the service cost a month, and each org? (added 2026-11-23)
 

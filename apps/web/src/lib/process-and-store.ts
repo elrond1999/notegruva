@@ -8,7 +8,7 @@ import { createId } from "@/lib/ids"
 import { keepOriginalIfDue, keepSliceOriginal } from "@/lib/original-scan"
 import { checkScanCut } from "@/lib/scan-cut"
 import { editedSinceReadBegan, imageEditAfterRead } from "@/lib/image-edits"
-import { generatePreview } from "@notegruva/core/preview"
+import { generateDisplay, generatePreview } from "@notegruva/core/preview"
 import { executeExtractStage } from "@notegruva/core/pipeline/stages/extract-stage"
 import type { CleanAnalysis } from "@notegruva/core/clean"
 import type { OrientAnalysis } from "@notegruva/core/orient"
@@ -16,6 +16,31 @@ import { countStaffSystems, detectFinalBarline, detectRehearsalMarks } from "@no
 import { pipeline } from "@notegruva/core/pipeline"
 import { timed } from "@notegruva/telemetry"
 import { eq } from "drizzle-orm"
+import { logger } from "@/lib/log"
+
+const log = logger("pipeline")
+
+/**
+ * Makes and stores the page's display image, the cleaned page at screen size
+ * for the lightbox (docs/spec/storage-and-database.md, *Blob categories*).
+ * Null when that fails: the page is not failed for it, and the lightbox shows
+ * the cleaned page instead. A caller that just stored a new cleaned page
+ * writes the null too, so an old display image never shows a page that changed.
+ */
+export async function storeDisplayImage(
+  id: string,
+  cleanedBuffer: Buffer,
+  storage: BlobStorage,
+  ctx: { noteSetId: string; fileId: string },
+): Promise<string | null> {
+  try {
+    const display = await timed({ stage: "display", ...ctx }, () => generateDisplay(cleanedBuffer))
+    return await timed({ stage: "upload.display", ...ctx }, () => storage.upload(id, "display", display))
+  } catch (err) {
+    log.warn("display image not stored, the lightbox shows the cleaned page", { fileId: id, error: String(err) })
+    return null
+  }
+}
 
 /**
  * Process a single image buffer through the full pipeline
@@ -30,13 +55,14 @@ export async function processAndStore(
   const { cleanedBuffer, previewBuffer, cleanAnalysis, orientAnalysis, extractResult } =
     await processFileBuffer(buffer, { noteSetId, fileId: id })
 
-  const [cleanedBlobUrl, previewBlobUrl] = await Promise.all([
+  const [cleanedBlobUrl, previewBlobUrl, displayBlobUrl] = await Promise.all([
     timed({ stage: "upload.cleaned", noteSetId, fileId: id }, () =>
       storage.upload(id, "cleaned", cleanedBuffer),
     ),
     timed({ stage: "upload.preview", noteSetId, fileId: id }, () =>
       storage.upload(id, "preview", previewBuffer),
     ),
+    storeDisplayImage(id, cleanedBuffer, storage, { noteSetId, fileId: id }),
   ])
 
   const analysisResult = {
@@ -55,6 +81,7 @@ export async function processAndStore(
     .set({
       cleanedBlobUrl,
       previewBlobUrl,
+      displayBlobUrl,
       cleanAnalysis: analysisResult,
       status: "done",
       // A re-run by hand (lib/rerun-pages.ts) is done: this was the full read.
@@ -126,11 +153,16 @@ export async function processExtractOnly(
     ),
   ])
 
-  // An edit saved during this read already stored its own preview: this one
-  // shows the old image and must not replace it.
-  const previewBlobUrl = (await editedSinceReadBegan(id, readStartedAt))
-    ? undefined
-    : await timed({ stage: "upload.preview", ...ctx }, () => storage.upload(id, "preview", previewBuffer))
+  // An edit saved during this read already stored its own preview and display
+  // image: these show the old image and must not replace them.
+  const edited = await editedSinceReadBegan(id, readStartedAt)
+  const [previewBlobUrl, displayBlobUrl] = edited
+    ? [undefined, undefined]
+    : await Promise.all([
+        timed({ stage: "upload.preview", ...ctx }, () => storage.upload(id, "preview", previewBuffer)),
+        // The cleaned page did not change: a failed display image keeps the old one.
+        storeDisplayImage(id, cleanedBuffer, storage, ctx).then((url) => url ?? undefined),
+      ])
 
   const sr = await db.query.stageRuns.findFirst({
     where: (sr, { and, eq }) => and(eq(sr.fileId, id), eq(sr.stage, "extract")),
@@ -153,6 +185,7 @@ export async function processExtractOnly(
     .update(files)
     .set({
       ...(previewBlobUrl ? { previewBlobUrl } : {}),
+      ...(displayBlobUrl ? { displayBlobUrl } : {}),
       status: "done",
       imageEditedAt: imageEditAfterRead(readStartedAt),
       // The vision re-run asked for is done (lib/rerun-pages.ts).
@@ -209,9 +242,10 @@ export async function processCleanedAndStore(
     detectRehearsalMarks(cleanedBuffer, ctx).catch((): { marks: null } => ({ marks: null })),
   ])
 
-  const [cleanedBlobUrl, previewBlobUrl] = await Promise.all([
+  const [cleanedBlobUrl, previewBlobUrl, displayBlobUrl] = await Promise.all([
     timed({ stage: "upload.cleaned", ...ctx }, () => storage.upload(id, "cleaned", cleanedBuffer)),
     timed({ stage: "upload.preview", ...ctx }, () => storage.upload(id, "preview", previewBuffer)),
+    storeDisplayImage(id, cleanedBuffer, storage, ctx),
   ])
 
   const analysisResult = {
@@ -230,6 +264,7 @@ export async function processCleanedAndStore(
     .set({
       cleanedBlobUrl,
       previewBlobUrl,
+      displayBlobUrl,
       cleanAnalysis: analysisResult,
       status: "done",
       updatedAt: new Date(),

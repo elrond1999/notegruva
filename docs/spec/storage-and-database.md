@@ -16,7 +16,7 @@ The `BlobStorage` interface (`apps/web/src/lib/storage/types.ts`) provides:
 
 ### Blob categories
 
-Each page produces up to four blobs (keyed by file id), plus one shared per-upload `source` blob for PDFs (keyed by `sourceId`):
+Each page produces several blobs (keyed by file id), plus one shared per-upload `source` blob for PDFs (keyed by `sourceId`):
 
 | Category | Content | Format |
 |----------|---------|--------|
@@ -26,6 +26,7 @@ Each page produces up to four blobs (keyed by file id), plus one shared per-uplo
 | `raw-preview` | Small preview of the raw scan | WebP, 600px width |
 | `cleaned` | Processed image after orient + clean | PNG |
 | `preview` | Small preview of the cleaned image | WebP |
+| `display` | The cleaned image at screen size, for the lightbox: at most 1,600 px wide, never enlarged. Made with the preview, recorded in `files.display_blob_url`. A page without one shows `cleaned` | WebP, quality 85 |
 | `bars` | The bar facts the OMR service read from the page (see *Batch ingestion* → *Matching by music*). A reduced copy of the notes: never printed by tooling | JSON |
 | `source` | The original uploaded PDF, stored once and shared by all its page rows (source-PDF fan-out) | PDF |
 

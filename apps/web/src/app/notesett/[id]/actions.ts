@@ -42,6 +42,7 @@ import {
   IMAGE_EDIT_FIELDS,
   MAX_EDIT_UPLOAD_BYTES,
   MAX_PREVIEW_UPLOAD_BYTES,
+  MAX_DISPLAY_UPLOAD_BYTES,
   PREVIEW_WIDTH,
   editRegion,
   normalizeRotation,
@@ -385,7 +386,7 @@ export async function applyImageEdit(fileId: string, edit: ImageEdit, fallbackRe
   const seen = await observe(file.noteSetId, [fileId])
 
   const sharp = (await import("sharp")).default
-  const { generatePreview } = await import("@notegruva/core/preview")
+  const { generateDisplay, generatePreview } = await import("@notegruva/core/preview")
 
   const storage = getStorage(file.noteSet.storageMode)
   const original = await storage.read(fileId, "cleaned")
@@ -400,9 +401,12 @@ export async function applyImageEdit(fileId: string, edit: ImageEdit, fallbackRe
     pipeline = pipeline.extract(editRegion({ width: meta.width ?? 0, height: meta.height ?? 0 }, edit))
   }
   const cleanedBuffer = await pipeline.png().toBuffer()
-  const previewBuffer = await generatePreview(cleanedBuffer, PREVIEW_WIDTH)
+  const [previewBuffer, displayBuffer] = await Promise.all([
+    generatePreview(cleanedBuffer, PREVIEW_WIDTH),
+    generateDisplay(cleanedBuffer),
+  ])
 
-  await storeEditedImages(storage, fileId, cleanedBuffer, previewBuffer)
+  await storeEditedImages(storage, fileId, cleanedBuffer, previewBuffer, displayBuffer)
   await recordManualAction({
     action: "page.image.edit",
     orgId,
@@ -428,12 +432,13 @@ export type StoreImageEditResult =
 
 /**
  * Store a rotate + crop edit the browser already drew (lib/image-edit-render.ts):
- * the full-size cleaned PNG and the 600 px preview. The web machine only
+ * the full-size cleaned PNG, the 1600 px display image and the 600 px preview. The web machine only
  * checks and stores them, so an edit costs it no image work (docs/spec.md,
  * *Image edits* and *Fast requests on the web machine*). The checks read
  * headers only: whole PNG (and WebP) files of exactly the size the edit of
- * the stored image gives (lib/image-edit-upload.ts). A preview the browser
- * could only write as PNG (Safari) is turned into WebP here, a 600 px image.
+ * the stored image gives (lib/image-edit-upload.ts). A preview or display
+ * image the browser could only write as PNG (Safari) is turned into WebP
+ * here, at most 1600 px wide.
  * When a check fails nothing is stored and the answer says so, and the
  * lightbox falls back to `applyImageEdit`. Access is checked like there; a
  * refusal throws.
@@ -446,10 +451,15 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
   if (!edit) return { stored: false, reason: "bad edit" }
   const cleanedFile = form.get(IMAGE_EDIT_FIELDS.cleaned)
   const previewFile = form.get(IMAGE_EDIT_FIELDS.preview)
-  if (!(cleanedFile instanceof Blob) || !(previewFile instanceof Blob)) {
+  const displayFile = form.get(IMAGE_EDIT_FIELDS.display)
+  if (!(cleanedFile instanceof Blob) || !(previewFile instanceof Blob) || !(displayFile instanceof Blob)) {
     return { stored: false, reason: "missing image" }
   }
-  if (cleanedFile.size > MAX_EDIT_UPLOAD_BYTES || previewFile.size > MAX_PREVIEW_UPLOAD_BYTES) {
+  if (
+    cleanedFile.size > MAX_EDIT_UPLOAD_BYTES ||
+    previewFile.size > MAX_PREVIEW_UPLOAD_BYTES ||
+    displayFile.size > MAX_DISPLAY_UPLOAD_BYTES
+  ) {
     return { stored: false, reason: "image too big" }
   }
 
@@ -465,10 +475,11 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
     return { stored: false, reason: "page changed since the editor opened" }
   }
   const storage = getStorage(file.noteSet.storageMode)
-  const [head, cleanedBytes, previewBytes] = await Promise.all([
+  const [head, cleanedBytes, previewBytes, displayBytes] = await Promise.all([
     storage.readHead(fileId, "cleaned", 64),
     cleanedFile.arrayBuffer(),
     previewFile.arrayBuffer(),
+    displayFile.arrayBuffer(),
   ])
   // Not a PNG: a blank page keeps its upload as it came (clean/index.ts).
   const source = readPngSize(head, false)
@@ -476,19 +487,21 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
 
   const cleaned = Buffer.from(cleanedBytes)
   let preview: Buffer = Buffer.from(previewBytes)
-  const check = checkImageEditUpload({ source, edit, cleaned, preview })
+  let display: Buffer = Buffer.from(displayBytes)
+  const check = checkImageEditUpload({ source, edit, cleaned, preview, display })
   if (!check.ok) {
     log.warn("browser image edit refused, the server makes it", { fileId, reason: check.reason })
     return { stored: false, reason: check.reason }
   }
   const seen = await observe(file.noteSetId, [fileId])
-  if (check.previewFormat === "png") {
-    // At most PREVIEW_WIDTH wide (checked), so this is a small image.
-    const { generatePreview } = await import("@notegruva/core/preview")
-    preview = await generatePreview(preview, PREVIEW_WIDTH)
+  if (check.previewFormat === "png" || check.displayFormat === "png") {
+    // At most PREVIEW_WIDTH and DISPLAY_WIDTH wide (checked), so small images.
+    const { generateDisplay, generatePreview } = await import("@notegruva/core/preview")
+    if (check.previewFormat === "png") preview = await generatePreview(preview, PREVIEW_WIDTH)
+    if (check.displayFormat === "png") display = await generateDisplay(display)
   }
 
-  await storeEditedImages(storage, fileId, cleaned, preview)
+  await storeEditedImages(storage, fileId, cleaned, preview, display)
   await recordManualAction({
     action: "page.image.edit",
     orgId,
@@ -501,17 +514,19 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
   return { stored: true }
 }
 
-/** Stores the two images of an edit and stamps the page; both edit paths
+/** Stores the three images of an edit and stamps the page; both edit paths
  *  end here, then record the action. */
 async function storeEditedImages(
   storage: BlobStorage,
   fileId: string,
   cleaned: Buffer,
   preview: Buffer,
+  display: Buffer,
 ) {
-  const [cleanedUrl, previewUrl] = await Promise.all([
+  const [cleanedUrl, previewUrl, displayUrl] = await Promise.all([
     storage.upload(fileId, "cleaned", cleaned),
     storage.upload(fileId, "preview", preview),
+    storage.upload(fileId, "display", display),
   ])
 
   await db
@@ -519,6 +534,7 @@ async function storeEditedImages(
     .set({
       cleanedBlobUrl: cleanedUrl,
       previewBlobUrl: previewUrl,
+      displayBlobUrl: displayUrl,
       // The approval was for the image as it was (lib/page-verdict.ts).
       pageApprovedAt: null,
       pageApprovedBy: null,
@@ -1229,7 +1245,7 @@ export async function deleteFile(fileId: string) {
   if (!file) return
   const seen = await observe(file.noteSetId, [fileId])
 
-  const urls = [file.rawBlobUrl, file.cleanedBlobUrl, file.previewBlobUrl].filter(
+  const urls = [file.rawBlobUrl, file.cleanedBlobUrl, file.previewBlobUrl, file.displayBlobUrl].filter(
     (u): u is string => u != null,
   )
   // A page that failed early can have an original and nothing else.

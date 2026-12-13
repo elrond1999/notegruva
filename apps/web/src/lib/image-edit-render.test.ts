@@ -3,7 +3,10 @@ import sharp from "sharp"
 import { createCanvas, loadImage } from "@napi-rs/canvas"
 import { drawEdit, drawingFailed, type DrawContext } from "./image-edit-render"
 import {
+  DISPLAY_QUALITY,
+  DISPLAY_WIDTH,
   PREVIEW_WIDTH,
+  displaySize,
   editOutputSize,
   editRegion,
   previewSize,
@@ -41,7 +44,10 @@ async function bySharp(png: Buffer, edit: ImageEdit): Promise<Buffer> {
 }
 
 /** The browser's drawing, encoded as the browser does it. */
-async function byCanvas(png: Buffer, edit: ImageEdit): Promise<{ cleaned: Buffer; preview: Buffer; source: Size }> {
+async function byCanvas(
+  png: Buffer,
+  edit: ImageEdit,
+): Promise<{ cleaned: Buffer; preview: Buffer; display: Buffer; source: Size }> {
   const image = await loadImage(png)
   const source = { width: image.width, height: image.height }
   const region = editRegion(source, edit)
@@ -53,10 +59,18 @@ async function byCanvas(png: Buffer, edit: ImageEdit): Promise<{ cleaned: Buffer
     edit,
     region,
   )
+  const d = displaySize(region)
+  const mid = createCanvas(d.width, d.height)
+  mid.getContext("2d").drawImage(canvas, 0, 0, d.width, d.height)
   const p = previewSize(region)
   const small = createCanvas(p.width, p.height)
-  small.getContext("2d").drawImage(canvas, 0, 0, p.width, p.height)
-  return { cleaned: await canvas.encode("png"), preview: await small.encode("webp", 80), source }
+  small.getContext("2d").drawImage(mid, 0, 0, p.width, p.height)
+  return {
+    cleaned: await canvas.encode("png"),
+    preview: await small.encode("webp", 80),
+    display: await mid.encode("webp", 85),
+    source,
+  }
 }
 
 interface Pixels {
@@ -144,8 +158,14 @@ describe("the browser's drawing of an edit matches sharp's", () => {
 
       // And the server takes what the browser made.
       expect(
-        checkImageEditUpload({ source: drawn.source, edit: c.edit, cleaned: drawn.cleaned, preview: drawn.preview }),
-      ).toEqual({ ok: true, previewFormat: "webp" })
+        checkImageEditUpload({
+          source: drawn.source,
+          edit: c.edit,
+          cleaned: drawn.cleaned,
+          preview: drawn.preview,
+          display: drawn.display,
+        }),
+      ).toEqual({ ok: true, previewFormat: "webp", displayFormat: "webp" })
     })
   }
 })
@@ -178,6 +198,16 @@ describe("geometry", () => {
     for (const [w, h] of [[2480, 3508], [1001, 1413], [3508, 2480]] as const) {
       const webp = await generatePreview(await testPage(w, h), PREVIEW_WIDTH)
       expect(readWebpSize(webp)).toEqual(previewSize({ width: w, height: h }))
+    }
+  })
+
+  it("makes the display image the size generateDisplay makes, with the same width and quality", async () => {
+    const preview = await import("@notegruva/core/preview")
+    expect(preview.DISPLAY_WIDTH).toBe(DISPLAY_WIDTH)
+    expect(preview.DISPLAY_QUALITY / 100).toBe(DISPLAY_QUALITY)
+    for (const [w, h] of [[3474, 4660], [1201, 1700], [4660, 3474]] as const) {
+      const webp = await preview.generateDisplay(await testPage(w, h))
+      expect(readWebpSize(webp)).toEqual(displaySize({ width: w, height: h }))
     }
   })
 })

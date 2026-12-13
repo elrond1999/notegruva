@@ -124,6 +124,7 @@ const PAGE_CATEGORIES: ReadonlySet<BlobCategory> = new Set<BlobCategory>([
   "raw-preview",
   "cleaned",
   "preview",
+  "display",
   "bars",
 ])
 

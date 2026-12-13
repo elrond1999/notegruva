@@ -6,8 +6,10 @@
  */
 import {
   MAX_CANVAS_PIXELS,
+  MAX_DISPLAY_UPLOAD_BYTES,
   MAX_EDIT_UPLOAD_BYTES,
   MAX_PREVIEW_UPLOAD_BYTES,
+  displaySize,
   editOutputSize,
   previewSize,
   type Crop,
@@ -104,13 +106,33 @@ export function parseImageEdit(json: unknown): ImageEdit | null {
 }
 
 export type UploadCheck =
-  | { ok: true; previewFormat: "webp" | "png" }
+  | { ok: true; previewFormat: "webp" | "png"; displayFormat: "webp" | "png" }
   | { ok: false; reason: string }
+
+/** A small image (preview or display) of exactly `expected` size, WebP or PNG. */
+function checkSmall(
+  name: string,
+  bytes: Uint8Array,
+  max: number,
+  expected: Size,
+): { ok: true; format: "webp" | "png" } | { ok: false; reason: string } {
+  if (bytes.length === 0 || bytes.length > max) return { ok: false, reason: `${name} bytes ${bytes.length}` }
+  const webp = readWebpSize(bytes)
+  const got = webp ?? readPngSize(bytes)
+  if (!got) return { ok: false, reason: `${name} is not a whole WebP or PNG` }
+  if (got.width !== expected.width || got.height !== expected.height) {
+    return {
+      ok: false,
+      reason: `${name} is ${got.width}x${got.height}, expected ${expected.width}x${expected.height}`,
+    }
+  }
+  return { ok: true, format: webp ? "webp" : "png" }
+}
 
 /**
  * Whether the browser's images are what the edit of a `source`-sized image
- * gives: a whole PNG of exactly the edited size, and a WebP or PNG preview of
- * exactly the preview's size, both under the upload limits. The browser
+ * gives: a whole PNG of exactly the edited size, and a WebP or PNG display
+ * image and preview of exactly their sizes, all under the upload limits. The browser
  * works the sizes out with the same geometry, so any difference means it
  * drew something else (or a stale image), and the server makes the image
  * itself instead.
@@ -120,13 +142,11 @@ export function checkImageEditUpload(input: {
   edit: ImageEdit
   cleaned: Uint8Array
   preview: Uint8Array
+  display: Uint8Array
 }): UploadCheck {
-  const { source, edit, cleaned, preview } = input
+  const { source, edit, cleaned, preview, display } = input
   if (cleaned.length === 0 || cleaned.length > MAX_EDIT_UPLOAD_BYTES) {
     return { ok: false, reason: `cleaned bytes ${cleaned.length}` }
-  }
-  if (preview.length === 0 || preview.length > MAX_PREVIEW_UPLOAD_BYTES) {
-    return { ok: false, reason: `preview bytes ${preview.length}` }
   }
   const expected = editOutputSize(source, edit)
   if (expected.width * expected.height > MAX_CANVAS_PIXELS) {
@@ -140,15 +160,9 @@ export function checkImageEditUpload(input: {
       reason: `cleaned is ${got.width}x${got.height}, edit gives ${expected.width}x${expected.height}`,
     }
   }
-  const webp = readWebpSize(preview)
-  const previewGot = webp ?? readPngSize(preview)
-  if (!previewGot) return { ok: false, reason: "preview is not a whole WebP or PNG" }
-  const previewExpected = previewSize(expected)
-  if (previewGot.width !== previewExpected.width || previewGot.height !== previewExpected.height) {
-    return {
-      ok: false,
-      reason: `preview is ${previewGot.width}x${previewGot.height}, expected ${previewExpected.width}x${previewExpected.height}`,
-    }
-  }
-  return { ok: true, previewFormat: webp ? "webp" : "png" }
+  const previewCheck = checkSmall("preview", preview, MAX_PREVIEW_UPLOAD_BYTES, previewSize(expected))
+  if (!previewCheck.ok) return previewCheck
+  const displayCheck = checkSmall("display", display, MAX_DISPLAY_UPLOAD_BYTES, displaySize(expected))
+  if (!displayCheck.ok) return displayCheck
+  return { ok: true, previewFormat: previewCheck.format, displayFormat: displayCheck.format }
 }

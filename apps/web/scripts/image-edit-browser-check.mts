@@ -61,7 +61,14 @@ const files: Record<string, { type: string; body: string | Buffer }> = {
           const r = await renderImageEdit(img, edit);
           const ms = Math.round(performance.now() - t0);
           if (typeof r === "string") return { failure: r };
-          return { ms, cleaned: await b64(r.cleaned), preview: await b64(r.preview), previewType: r.preview.type };
+          return {
+            ms,
+            cleaned: await b64(r.cleaned),
+            preview: await b64(r.preview),
+            previewType: r.preview.type,
+            display: await b64(r.display),
+            displayType: r.display.type,
+          };
         };
         window.ready = true;
       </script>`,
@@ -131,6 +138,7 @@ for (const [engine, type] of engines) {
     }
     const cleaned = Buffer.from(String(r.cleaned), "base64")
     const preview = Buffer.from(String(r.preview), "base64")
+    const display = Buffer.from(String(r.display), "base64")
     const expected = await bySharp(edit)
     await writeFile(join(outDir, `${engine}-${name}.png`), cleaned)
     await writeFile(join(outDir, `sharp-${name}.png`), expected)
@@ -146,13 +154,13 @@ for (const [engine, type] of engines) {
     const ca = redCentre(a)
     const cb = redCentre(b)
     const shift = Math.hypot(ca.x - cb.x, ca.y - cb.y)
-    const check = checkImageEditUpload({ source: { width: WIDTH, height: HEIGHT }, edit, cleaned, preview })
+    const check = checkImageEditUpload({ source: { width: WIDTH, height: HEIGHT }, edit, cleaned, preview, display })
     const ok = sameSize && diff <= maxMeanDiff && shift < 2 && check.ok
     if (!ok) failed = true
     console.log(
       `${ok ? "ok  " : "FAIL"} ${engine.padEnd(8)} ${name.padEnd(14)} ${a.width}x${a.height} (sharp ${b.width}x${b.height})` +
         ` diff ${diff.toFixed(2)} shift ${shift.toFixed(2)}px png ${(cleaned.length / 1e6).toFixed(1)} MB` +
-        ` preview ${r.previewType} ${check.ok ? "accepted" : `REFUSED: ${check.reason}`} ${r.ms} ms`,
+        ` preview ${r.previewType} display ${r.displayType} ${check.ok ? "accepted" : `REFUSED: ${check.reason}`} ${r.ms} ms`,
     )
   }
   await browser.close()

@@ -650,6 +650,9 @@ export const files = pgTable(
   scanCut: jsonb("scan_cut"),
   cleanedBlobUrl: text("cleaned_blob_url"),
   previewBlobUrl: text("preview_blob_url"),
+  /** The cleaned page at screen size for the lightbox (WebP, at most 1600 px
+   *  wide). Null until made: the image route then serves the cleaned page. */
+  displayBlobUrl: text("display_blob_url"),
   cleanAnalysis: jsonb("clean_analysis"),
   duplicateOfId: text("duplicate_of_id"),
   // The scan this page gave its place to when dedupe replaced it: its
