@@ -748,7 +748,7 @@ function buildPageSummary(pages: PageEntry[]): VoiceRowsSummary {
 
 /**
  * The pages with no voice: what the set's page lists under "Ukategorisert",
- * and what the status warns about ("5 sider uten stemme"). A page is unplaced
+ * and what the status warns about ("5 ukategorisert"). A page is unplaced
  * when it is shown (not ignored, not a duplicate of another page), sits in no
  * voice row nor the score row, and is neither a cover nor an overview page.
  *

@@ -20,7 +20,7 @@ const { subject, text, html } = composeBatchEmail(
       kind: "new",
       status: "voices_complete",
       statusDetail: "14 av 14 stemmer",
-      statusWarning: "5 sider uten stemme",
+      statusWarning: "5 ukategorisert",
     },
     {
       id: "b",

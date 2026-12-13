@@ -112,7 +112,7 @@ export const ReadyWithWarning = () => (
     approved={false}
     title="Kleine Speelmuziek"
     arranger={null}
-    warning="19 sider uten stemme"
+    warning="19 ukategorisert"
   />
 );
 

@@ -40,7 +40,7 @@ export interface NoteSetCardViewProps {
   status: NoteSetStatus
   /** One line of context for the status, shown on hover: "mangler Tuba". */
   statusDetail?: string | null
-  /** A warning shown beside the status: "5 sider uten stemme"
+  /** A warning shown beside the status: "5 ukategorisert"
    *  (`noteSetStatusWarning`). */
   statusWarning?: string | null
   /** Synced, then given new pages by batch sorting: the archive is behind. */

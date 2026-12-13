@@ -29,7 +29,7 @@ export interface StatusLineProps {
    *  warning only: approving and uploading still work. The voice table's
    *  chips list them; this line only says how many. */
   rescan?: readonly string[]
-  /** Pages with no voice: "5 sider uten stemme" (`noteSetStatusWarning`). A
+  /** Pages with no voice: "5 ukategorisert" (`noteSetStatusWarning`). A
    *  warning only, like `rescan`. */
   warning?: string | null
   /** The approve / un-approve control; a slot, since it needs server actions. */

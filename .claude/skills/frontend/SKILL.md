@@ -64,7 +64,7 @@ const STATUS_COLOR: Record<string, "orange" | "green" | "red"> = {
 
 A note set's stage is always shown with `NoteSetStatusBadge` (`app/_components/note-set-status-badge.tsx`), on every surface including the home page card. Don't render it as plain colored text: the director asked for badges because text does not stand out. *Publisert* (`solid: true` in `NOTE_SET_STATUS_TEXT`) is the only filled badge, with a check mark (`CheckMark`); keep the other stages soft so the end of the workflow stands apart.
 
-A fact about a set that needs a look but is not a stage (pages with no voice, "5 sider uten stemme") is a warning beside the status, never a new status: its text comes from `noteSetStatusWarning()` in `lib/note-set-status.ts`, and it shows as an amber soft `Badge` next to the status badge on cards and lists, and as orange medium text in the set's `StatusLine` (like the rescan note). A new surface that shows the status shows the warning too.
+A fact about a set that needs a look but is not a stage (pages with no voice, "5 ukategorisert") is a warning beside the status, never a new status: its text comes from `noteSetStatusWarning()` in `lib/note-set-status.ts`, and it shows as an amber soft `Badge` next to the status badge on cards and lists, and as orange medium text in the set's `StatusLine` (like the rescan note). A new surface that shows the status shows the warning too.
 
 ## Server and client code
 

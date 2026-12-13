@@ -238,14 +238,14 @@ export function pendingImageEditsText(count: number): string {
 /** Why approval and sync are refused while image edits wait. */
 export const PENDING_IMAGE_EDITS_REASON = "Analyser notesettet på nytt etter bildeendringene først"
 
-/** "1 side uten stemme", "5 sider uten stemme". */
+/** "1 ukategorisert", "5 ukategorisert". */
 export function unplacedPagesText(count: number): string {
-  return `${count} ${count === 1 ? "side" : "sider"} uten stemme`
+  return `${count} ukategorisert`
 }
 
 /**
  * A warning that goes next to the status, on every surface that shows it:
- * the set has pages with no voice ("5 sider uten stemme"). It never changes
+ * the set has pages with no voice ("5 ukategorisert"). It never changes
  * the status and never blocks approval; a set can be "Klar til godkjenning"
  * and still carry it. Null when there is nothing to warn about, when the
  * stored summary does not know the count, and while the set is not analyzed
