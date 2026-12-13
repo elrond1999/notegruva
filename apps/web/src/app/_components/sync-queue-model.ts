@@ -19,6 +19,12 @@ export interface SyncQueueItem {
    * (sync-check-model.ts).
    */
   status: "checking" | "confirm" | "queued" | "running" | "done" | "failed"
+  /**
+   * On `checking`: no machine took the check yet. It waits its turn behind
+   * the job that runs (the sync machine does one at a time), so it reads
+   * "Venter på tur", not "Sjekker".
+   */
+  waiting?: boolean
   /** While running: how far it is. */
   progress: SyncProgressState | null
   error: Pick<IngestError, "code" | "message" | "sessionExpired"> | null
@@ -155,6 +161,7 @@ function rowDetail(item: SyncQueueItem): { detail: string; percent: number | nul
     case "queued":
       return activeSyncLine(item.status, item.progress)
     case "checking":
+      if (item.waiting) return { detail: "Venter på tur", percent: null }
       return { detail: "Sjekker stemmer og oppføringer i Styreportalen", percent: null }
     case "confirm":
       return {

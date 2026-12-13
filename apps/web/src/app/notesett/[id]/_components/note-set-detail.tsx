@@ -1220,6 +1220,7 @@ export function NoteSetDetail({
               changes={ingest.changes}
               match={ingest.match}
               upToDate={ingest.upToDate}
+              waiting={ingest.waiting}
               pipelineDone={pipelineDone}
               hasTitle={hasTitle}
               approved={approved}

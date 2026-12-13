@@ -42,6 +42,13 @@ describe("readSyncCheck", () => {
     expect(lost?.state === "failed" && lost.error.code).toBe("CHECK_STOPPED")
   })
 
+  it("does not count the time a check waits behind another job", () => {
+    const waiting = { state: "checking", id: "c", pages: "all", startedAt: at(CHECK_UNTAKEN_MS * 5) }
+    expect(readSyncCheck({ ...waiting, waitSeenAt: at(60_000) }, NOW)?.state).toBe("checking")
+    const lost = readSyncCheck({ ...waiting, waitSeenAt: at(CHECK_UNTAKEN_MS + 1) }, NOW)
+    expect(lost?.state === "failed" && lost.error.code).toBe("CHECK_STOPPED")
+  })
+
   it("keeps a check that waits for an answer however old it is", () => {
     const stored = { state: "confirm", id: "c", startedAt: at(7 * 24 * 60 * 60_000), pages: "all", voices: [], changes: null, match: null }
     expect(readSyncCheck(stored, NOW)?.state).toBe("confirm")

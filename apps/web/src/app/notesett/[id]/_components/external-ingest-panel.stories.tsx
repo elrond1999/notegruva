@@ -13,6 +13,7 @@ const base = {
   changes: null,
   match: null,
   upToDate: false,
+  waiting: false,
   pipelineDone: true,
   hasTitle: true,
   approved: true,
@@ -137,6 +138,11 @@ export const DoneWithOldFileKept: StoryFn = () => (
 
 export const CheckingVoices: StoryFn = () => (
   <ExternalIngestStatusRow {...base} phase="checking-voices" />
+)
+
+/** Another Styreportalen job runs first, so the check has not started. */
+export const CheckWaiting: StoryFn = () => (
+  <ExternalIngestStatusRow {...base} phase="checking-voices" waiting />
 )
 
 export const ConfirmVoices: StoryFn = () => (

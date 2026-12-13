@@ -111,6 +111,14 @@ describe("the check before an upload", () => {
     expect(rows[2].detail).toBe("Sjekker stemmer og oppføringer i Styreportalen")
   })
 
+  it("says a check that no machine took yet waits its turn", () => {
+    const rows = queueRows([item("a", "checking", { waiting: true }), item("b", "checking")])
+    expect(rows.map((r) => [r.item.id, r.detail])).toEqual([
+      ["a", "Venter på tur"],
+      ["b", "Sjekker stemmer og oppføringer i Styreportalen"],
+    ])
+  })
+
   it("says nothing was uploaded when the check found nothing new", () => {
     const unchanged = item("a", "done", { unchanged: true })
     expect(queueRows([unchanged])[0].detail).toBe("Ingen endringer siden forrige opplasting")

@@ -53,7 +53,7 @@ import {
 } from "./errors"
 import { hasPartToSend, loadIngestFiles } from "./ingest-files"
 import { isShuttingDown } from "../shutdown"
-import { acquire, UPLOAD_BROWSER } from "./mutex"
+import { acquire, JOB_BROWSER } from "./mutex"
 import { voicesComplete } from "./styreportalen/complete-flag"
 import { partsSentSince, readExternalParts } from "./styreportalen/notefil-plan"
 import { readSyncPages, type IngestPayload, type IngestProgress, type SyncPages } from "./types"
@@ -397,6 +397,16 @@ async function hasClaimableSync(): Promise<boolean> {
 }
 
 /**
+ * SQL for when a check not taken yet last counted as alive (ISO text): when
+ * the drain last saw it wait behind a job (`waitSeenAt`, check-queue.ts),
+ * else when it was started. As `readChecking` reads it.
+ */
+export function waitedFrom(col: string) {
+  const c = sql.raw(col)
+  return sql`coalesce(${c}->>'waitSeenAt', ${c}->>'startedAt')`
+}
+
+/**
  * SQL that is true while some check before an upload is open for a machine
  * to see to (check-queue.ts): not taken and not lost yet, or taken and not
  * stale yet. ISO times in UTC sort as text.
@@ -409,7 +419,7 @@ function openCheckSql(now = Date.now()) {
     return sql`(
       ${c}->>'state' = 'checking'
       AND (
-        (${c}->>'takenAt' IS NULL AND ${c}->>'startedAt' > ${untaken})
+        (${c}->>'takenAt' IS NULL AND ${waitedFrom(col)} > ${untaken})
         OR ${c}->>'takenAt' > ${taken}
       )
     )`
@@ -437,10 +447,9 @@ async function hasPendingSync(): Promise<boolean> {
 const STATE_KEY = Symbol.for("@notegruva/web#syncQueue")
 type QueueState = {
   draining: boolean
-  /** The checks before an upload drain apart from the uploads (check-queue.ts). */
-  checking: boolean
+  /** A forced kick came while the drain ran: it may have looked already, so look again after. */
+  again: boolean
   lastIdleKick: number
-  lastIdleCheck: number
   lastForward: number
   recheck: ReturnType<typeof setTimeout> | null
   idleExit: ReturnType<typeof setTimeout> | null
@@ -453,9 +462,8 @@ function queueState(): QueueState {
   const g = globalThis as GlobalWithQueue
   g[STATE_KEY] ??= {
     draining: false,
-    checking: false,
+    again: false,
     lastIdleKick: 0,
-    lastIdleCheck: 0,
     lastForward: 0,
     recheck: null,
     idleExit: null,
@@ -511,38 +519,23 @@ export function kickSyncQueue(opts: { force?: boolean } = {}): void {
     forwardKick(state, opts)
     return
   }
-  kickChecks(state, opts)
-  if (state.draining) return
+  if (state.draining) {
+    if (opts.force) state.again = true
+    return
+  }
   if (!opts.force && Date.now() - state.lastIdleKick < IDLE_KICK_MS) return
   state.draining = true
+  state.again = false
   if (state.idleExit) clearTimeout(state.idleExit)
   state.idleExit = null
   void drain()
     .catch((err) => log.error("sync queue drain failed", err))
     .finally(() => {
       state.draining = false
-      scheduleIdleExit()
-    })
-}
-
-/**
- * Run the open checks before an upload, unless they already run in this
- * process. Apart from the uploads, with a browser slot of their own
- * (`CHECK_BROWSER`), so a check never waits for an upload that can take an
- * hour: a person waits for its answer.
- */
-function kickChecks(state: QueueState, opts: { force?: boolean }): void {
-  if (state.checking) return
-  if (!opts.force && Date.now() - state.lastIdleCheck < IDLE_KICK_MS) return
-  state.checking = true
-  if (state.idleExit) clearTimeout(state.idleExit)
-  state.idleExit = null
-  void import("./check-queue")
-    .then(({ drainChecks }) => drainChecks())
-    .catch((err) => log.error("check drain failed", err))
-    .finally(() => {
-      state.checking = false
-      state.lastIdleCheck = Date.now()
+      if (state.again) {
+        kickSyncQueue({ force: true })
+        return
+      }
       scheduleIdleExit()
     })
 }
@@ -568,15 +561,33 @@ function forwardKick(state: QueueState, opts: { force?: boolean }): void {
   })().catch((err) => log.warn("sync kick forward failed", { error: String(err) }))
 }
 
+/** How often the drain tells the checks that wait that it is alive (check-queue.ts). */
+const WAIT_SEEN_MS = 60_000
+
+/**
+ * Run the queue's jobs one at a time until none is left (docs/spec/external-sync.md,
+ * *Sync queue* → *One job at a time*): an open check first, since a person
+ * waits for its answer, else the next upload. A check never runs beside an
+ * upload, and never stops one that has started.
+ */
 async function drain(): Promise<void> {
   const state = queueState()
-  if (await hasClaimableSync()) {
+  const { markChecksWaiting, runNextCheck } = await import("./check-queue")
+  const seen = setInterval(() => {
+    markChecksWaiting().catch((err: unknown) => log.warn("could not mark waiting checks", { error: String(err) }))
+  }, WAIT_SEEN_MS)
+  seen.unref?.()
+  try {
     for (;;) {
+      if (await runNextCheck()) continue
+      if (!(await hasClaimableSync())) break
       const runId = randomUUID()
       const claimed = await claimNextSync(runId)
       if (!claimed) break
       await runClaimedSync(claimed, runId)
     }
+  } finally {
+    clearInterval(seen)
   }
   state.lastIdleKick = Date.now()
   await scheduleRecheck()
@@ -603,7 +614,7 @@ async function exitIfIdle(): Promise<void> {
   // sync machine may ever stop itself.
   if (process.env.FLY_PROCESS_GROUP !== "sync") return
   const state = queueState()
-  if (state.draining || state.checking) return
+  if (state.draining) return
   // A failed lookup counts as an empty queue, as on a worker: a database that
   // stays down must not keep the machine up. What waits is kicked again by the
   // next page that shows it.
@@ -696,9 +707,9 @@ export async function runClaimedSync(claimed: ClaimedSync, runId: string): Promi
     const request = readSyncRequest(noteSet.externalSyncRequest)
     const target = noteSet.externalId ?? (await targetEntry(orgId, request))
 
-    // One upload's Chromium per machine. A check or a login has a slot of
-    // its own (`CHECK_BROWSER`) and does not wait for this one.
-    const mutex = await acquire(UPLOAD_BROWSER)
+    // The queue's Chromium, one job per machine. A login has a slot of its
+    // own (`LOGIN_BROWSER`) and does not wait for this one.
+    const mutex = await acquire(JOB_BROWSER)
     try {
       await runSink({ noteSet, request, target, runId, abort })
     } finally {
@@ -1043,7 +1054,7 @@ function checkItem(
   const base = { id: r.id, title: r.title, progress: null, externalUrl: r.externalUrl, leftOut: 0 }
   switch (check.state) {
     case "checking":
-      return { ...base, status: "checking", error: null, finishedAt: null }
+      return { ...base, status: "checking", waiting: !check.takenAt, error: null, finishedAt: null }
     case "confirm":
       return {
         ...base,

@@ -61,7 +61,7 @@ export function BulkSyncView({
   }
 
   if (phase === "checking-voices") {
-    return <SyncCheckCard note={`(${state.items.length} notesett)`} onCancel={onCancel} />
+    return <SyncCheckCard note={`(${state.items.length} notesett)`} waiting={state.waiting} onCancel={onCancel} />
   }
 
   if (phase === "confirm-voices") {
