@@ -7,7 +7,7 @@
  * image. Appending a `v` derived from the file's `updatedAt` busts that cache
  * the moment the file is edited, while unchanged files keep their long cache.
  */
-export type FileImageVariant = "preview" | "cleaned" | "raw" | "raw-full" | "original"
+export type FileImageVariant = "preview" | "display" | "cleaned" | "raw" | "raw-full" | "original"
 
 export function fileImageUrl(
   id: string,

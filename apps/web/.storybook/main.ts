@@ -53,11 +53,11 @@ const fakeFileImages: Plugin = {
       const variant = new URL(req.url ?? "", "http://x").searchParams.get("variant")
       const small = variant === "preview" || variant === "raw-preview"
       if (process.env.FAKE_SCAN === "1" && !small) {
-        fakeScan(id).then(
+        fakeScan(id, variant === "display").then(
           (png) =>
             setTimeout(() => {
               res.statusCode = 200
-              res.setHeader("Content-Type", "image/png")
+              res.setHeader("Content-Type", variant === "display" ? "image/webp" : "image/png")
               res.setHeader("Cache-Control", "private, max-age=86400")
               res.end(png)
             }, Number(process.env.FAKE_SCAN_DELAY_MS ?? 0)),
@@ -74,10 +74,23 @@ const fakeFileImages: Plugin = {
 
 /** `FAKE_SCAN=1`: the big image as a PNG the size of a real scan (3474 px wide,
  *  the production median on 2026-12-13, with grain so it weighs about as much),
- *  to measure how the lightbox copes on a tablet. Previews stay small SVGs.
+ *  to measure how the lightbox copes on a tablet. The `display` variant is that
+ *  page at 1600 px, WebP, as `generateDisplay` makes it. Previews stay small SVGs.
  *  `FAKE_SCAN_DELAY_MS` holds each answer back, like a slow network. */
 const scans = new Map<string, Promise<Buffer>>()
-function fakeScan(id: string): Promise<Buffer> {
+function fakeScan(id: string, display = false): Promise<Buffer> {
+  if (display) {
+    const key = `display:${id}`
+    let webp = scans.get(key)
+    if (!webp) {
+      webp = fakeScan(id).then(async (png) => {
+        const { default: sharp } = await import("sharp")
+        return sharp(png).resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 85 }).toBuffer()
+      })
+      scans.set(key, webp)
+    }
+    return webp
+  }
   let png = scans.get(id)
   if (!png) {
     png = (async () => {

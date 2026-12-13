@@ -1,6 +1,6 @@
 # A display-size image for the lightbox
 
-Status: proposed <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-13
 
 ## Why
@@ -28,8 +28,11 @@ Measured on those 200 pages (`.claude/skills/diagnose/image-variant-cost.mts`): 
 - 1,600 px at WebP quality 85 (2026-12-13, measured). 1,400 px at quality 75 is 127 KB but soft on a 12.9" iPad held upright (1,024 css px × 2). 2,000 px is 278 KB and only better when zoomed, where the cleaned page takes over anyway.
 - The cleaned page is left out of the `srcset` (2026-12-13). An iPad upright is 820 to 1,024 css px wide at 2× density, so a browser would pick a 1,600 px display copy over the cleaned page only some of the time. With two candidates (preview 600w, display 1600w) the display copy is always the biggest it can pick.
 - A column, `files.display_blob_url`, like `preview_blob_url` (2026-12-13). The image route must know, without a request to the bucket, whether a page has one, so it can fall back to the cleaned page.
-- Safari cannot write WebP from a canvas, so an edit saved in Safari sends a 1,600 px PNG and the server turns it into WebP, as it already does for the 600 px preview (2026-12-13). That is under a second of work on the `web` machine and keeps *Fast requests on the web machine* true for the heavy part.
+- Safari cannot write WebP from a canvas, so an edit saved in Safari sends a 1,600 px PNG and the server turns it into WebP, as it already does for the 600 px preview (2026-12-13). That is under a second of work on the `web` machine and keeps *Fast requests on the web machine* true for the heavy part. The display upload may be up to 6 MB (Safari's PNG), which with the 40 MB cleaned limit and the 4 MB preview stays inside the server action's 50 MB body limit.
+- The backfill runs on the owner's Mac, not on a worker (owner, 2026-12-13): no Fly cost.
+- The backfill does not bump `files.updated_at`. A browser that opened a page before the backfill keeps the cached redirect of its `display` URL to the cleaned page for up to a day (the redirect's `Cache-Control`), then gets the display image. Bumping it would refetch every image of every page, and a page that changed meanwhile is told apart by that column.
+- A display image that fails to be made or stored does not fail the page: the column stays null (or, after a new cleaned page, is set to null) and the lightbox shows the cleaned page.
 
 ## Open questions
 
-1. Run the backfill on your Mac (no Fly cost, about 30 minutes with a few in parallel) or on a worker machine? I suggest the Mac.
+None.

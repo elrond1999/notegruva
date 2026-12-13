@@ -31,6 +31,7 @@ export type BlobCategory =
   | "raw-preview"
   | "cleaned"
   | "preview"
+  | "display"
   | "source"
   | "email-hold"
   | "external-debug"
@@ -43,6 +44,7 @@ export const BLOB_CATEGORY_META: Record<BlobCategory, { ext: string; contentType
   "raw-preview": { ext: "webp", contentType: "image/webp" },
   cleaned: { ext: "png", contentType: "image/png" },
   preview: { ext: "webp", contentType: "image/webp" },
+  display: { ext: "webp", contentType: "image/webp" },
   source: { ext: "pdf", contentType: "application/pdf" },
   "email-hold": { ext: "bin", contentType: "application/octet-stream" },
   "external-debug": { ext: "zip", contentType: "application/zip" },

@@ -14,7 +14,7 @@ export { SharpImageOps, getImageOps, registerImageOps } from "./ops.js"
 export { computeDHash, hammingDistance, DHASH_THRESHOLD } from "./dhash.js"
 
 // Preview generation.
-export { generatePreview, toBrowserImage } from "./preview.js"
+export { generatePreview, generateDisplay, DISPLAY_WIDTH, DISPLAY_QUALITY, toBrowserImage } from "./preview.js"
 
 // NCC template matching.
 export {

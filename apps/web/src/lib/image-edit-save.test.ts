@@ -7,6 +7,7 @@ const edit: ImageEdit = { rotation: 90, crop: null }
 const rendered: RenderedEdit = {
   cleaned: new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
   preview: new Blob([new Uint8Array([4])], { type: "image/webp" }),
+  display: new Blob([new Uint8Array([9])], { type: "image/webp" }),
   size: { width: 3, height: 1 },
 }
 

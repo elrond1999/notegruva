@@ -192,6 +192,8 @@ describe.skipIf(!hasTestDb)("image edits that wait for a re-analysis", () => {
       f.set("edit", JSON.stringify({ rotation: 90, crop: null }))
       f.set("cleaned", new Blob([new Uint8Array(cleaned)], { type: "image/png" }), "cleaned.png")
       f.set("preview", new Blob([new Uint8Array(preview)], { type: previewType }), "preview")
+      // A page this small is its own display image too.
+      f.set("display", new Blob([new Uint8Array(preview)], { type: previewType }), "display")
       return f
     }
 
@@ -209,6 +211,7 @@ describe.skipIf(!hasTestDb)("image edits that wait for a re-analysis", () => {
       const storage = getStorage("local")
       expect((await storage.read(fileIds[0], "cleaned")).equals(cleaned)).toBe(true)
       expect((await storage.read(fileIds[0], "preview")).equals(preview)).toBe(true)
+      expect((await storage.read(fileIds[0], "display")).equals(preview)).toBe(true)
       const row = await fileOf(fileIds[0])
       expect(row.imageEditedAt).not.toBeNull()
       expect(row.pageApprovedAt).toBeNull()
@@ -219,14 +222,16 @@ describe.skipIf(!hasTestDb)("image edits that wait for a re-analysis", () => {
       expect(action.after).toMatchObject({ rotation: 90, crop: null, madeBy: "browser" })
     })
 
-    it("turns a PNG preview (Safari) into WebP", async () => {
+    it("turns a PNG preview and display image (Safari) into WebP", async () => {
       const { fileIds } = await seedSet(1)
       const result = await storeImageEdit(
         form(fileIds[0], await image(20, 40, "png"), await image(20, 40, "png"), "image/png"),
       )
       expect(result).toEqual({ stored: true })
-      const meta = await sharp(await getStorage("local").read(fileIds[0], "preview")).metadata()
-      expect([meta.format, meta.width, meta.height]).toEqual(["webp", 20, 40])
+      for (const category of ["preview", "display"] as const) {
+        const meta = await sharp(await getStorage("local").read(fileIds[0], category)).metadata()
+        expect([meta.format, meta.width, meta.height]).toEqual(["webp", 20, 40])
+      }
     })
 
     it("stores nothing when the image is not the edit's size, so the server can make it", async () => {
@@ -243,6 +248,8 @@ describe.skipIf(!hasTestDb)("image edits that wait for a re-analysis", () => {
       await applyImageEdit(fileIds[0], { rotation: 90, crop: null }, "refused: wrong size")
       const turned = await sharp(await getStorage("local").read(fileIds[0], "cleaned")).metadata()
       expect([turned.width, turned.height]).toEqual([20, 40])
+      const display = await sharp(await getStorage("local").read(fileIds[0], "display")).metadata()
+      expect([display.format, display.width, display.height]).toEqual(["webp", 20, 40])
       const [action] = await connectTestDb().select().from(manualActions).where(eq(manualActions.noteSetId, noteSetId))
       expect(action.after).toMatchObject({ madeBy: "server", fallbackReason: "refused: wrong size" })
     })

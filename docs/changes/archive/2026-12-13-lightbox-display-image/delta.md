@@ -64,7 +64,7 @@ Was:
 
 Becomes:
 
-> all three files must be whole PNG or WebP files, under the byte limits (40 MB for the cleaned image, 4 MB for each of the others), and exactly the size the edit gives for the stored image
+> all three files must be whole PNG or WebP files, under the byte limits (40 MB for the cleaned image, 6 MB for the display image, 4 MB for the preview), and exactly the size the edit gives for the stored image
 
 ## docs/use-cases.md
 
