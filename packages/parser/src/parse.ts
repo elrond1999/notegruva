@@ -156,6 +156,12 @@ const HEADER_LABEL_MAX_Y = 0.15
  *  cue, never how a part page names itself in its header. */
 const ABBREVIATED_NAME = /\b[a-z]{1,5}\.(?![a-z])/i
 
+/** Initials in brackets after a label: "(B.B.)" (brass band, treble clef),
+ *  "(T.C.)", "(B.C.)". A clef note on a written-out label, no abbreviated name. */
+const BRACKETED_INITIALS = /\(\s*(?:[a-z]\.\s*){1,3}\)/gi
+
+const isAbbreviated = (raw: string): boolean => ABBREVIATED_NAME.test(raw.replace(BRACKETED_INITIALS, ""))
+
 const nameParts = (entry: InstrumentEntry): string[] => entry.name.split("+")
 
 /**
@@ -173,7 +179,7 @@ function isHeaderLabel(
   // it was read as a credit in the header text, Pie Jesu 2026-11-30).
   if (filtered.entries.length === 0 || filtered.distinctNames === 0 || !yPositions) return false
   const inHeader = [...filtered.matchedIndices].every((i) => (yPositions[i] ?? 1) <= HEADER_LABEL_MAX_Y)
-  return inHeader && filtered.entries.every((e) => !ABBREVIATED_NAME.test(e.raw))
+  return inHeader && filtered.entries.every((e) => !isAbbreviated(e.raw))
 }
 
 /**
