@@ -11,6 +11,8 @@ send, accept, resend, revoke; each also at `.../invitation/<verb>.md`).
 - Accepting soon after sending counts as email verification.
 
 ## Calls (Node SDK, `getWorkOS().userManagement`)
+SDK 9.3.1 types (to check a signature): `node_modules/.pnpm/@workos-inc+node@9.3.1/node_modules/@workos-inc/node/lib/workos-*.d.mts` from the repo root; grep `interface Invitation {` or the method name. `apps/web/node_modules` has no `@workos-inc/node` of its own (it comes through authkit-nextjs).
+
 - `listInvitations({ email })` or `({ organizationId })`: the invitations, all states. Filter `state === "pending"` yourself.
 - `getInvitation(id)`, `findInvitationByToken(token)`.
 - `acceptInvitation(id)`: activates the membership, no sign-in. WorkOS says **the app must check the invitation is meant for the accepting user** (compare emails). After it, call `forgetMemberships(userId)`, or `listMemberships` serves the old list for up to 60 s.
