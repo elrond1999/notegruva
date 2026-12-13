@@ -14,7 +14,6 @@ import { PortalLoginSaved } from "./_components/portal-login-saved"
 import { savedLoginInfo } from "@/lib/external/saved-login"
 import { formatWhen } from "@/lib/batch-labels"
 import { ScanGuide } from "../_components/scan-guide"
-import { AccountBar } from "./_components/account-bar"
 
 type Tab = "medlemmer" | "sftp" | "epost" | "styreportalen" | "skanning" | "kostnad"
 
@@ -55,7 +54,6 @@ export default async function InnstillingerPage({
         <h1 className="editorial-title" style={{ fontSize: "clamp(36px, 5vw, 56px)", margin: 0 }}>
           {TAB_LABEL[active]}
         </h1>
-        <AccountBar orgId={orgId} />
       </Flex>
 
       <TabNav.Root>

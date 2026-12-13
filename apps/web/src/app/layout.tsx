@@ -4,7 +4,7 @@ import { withAuth } from "@workos-inc/authkit-nextjs";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fraunces, Inter_Tight } from "next/font/google";
-import { AuthControls } from "./_components/auth-controls";
+import { UserMenu } from "./_components/user-menu";
 import { resolveOrgContext, isDirector } from "../lib/auth";
 import { OrgPicker } from "./_components/org-picker";
 import { DemoOffer } from "./_components/demo-offer";
@@ -96,8 +96,8 @@ export default async function RootLayout({
                 once an org is active, so they don't fire org-scoped requests
                 while the user is still picking (or has no org). With an org,
                 the bar is short (owner, 2026-11-28): the activity pill while
-                something runs, Filer and the cog. Sign-out and the org switch
-                live in Innstillinger. */}
+                something runs, Filer, the cog for the org's settings and the
+                user menu for the person's own (sign-out, the org switch). */}
             {user && (
               <Flex align="center" gap="3" style={{ marginLeft: "auto" }}>
                 {orgCtx?.status === "ok" ? (
@@ -113,12 +113,13 @@ export default async function RootLayout({
                         <GearIcon />
                       </Link>
                     </IconButton>
+                    <UserMenu currentOrgId={orgCtx.orgId} />
                     <DevResetButton />
                   </>
                 ) : (
-                  // No settings page without an org: keep sign-out here so
-                  // nobody is trapped on the org picker or the demo offer.
-                  <AuthControls />
+                  // No settings page without an org; the user menu still has
+                  // sign-out, so nobody is trapped on the picker or demo offer.
+                  <UserMenu currentOrgId={null} />
                 )}
               </Flex>
             )}
