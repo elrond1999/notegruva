@@ -315,6 +315,8 @@ running app before calling it done — and prefer reusing an existing control
 - One `<component>.stories.tsx` beside the component. `export default { title } satisfies Meta`, one named export per state, typed `StoryFn` (both types from `@storybook/nextjs-vite`). Every named export is a story, so keep helpers unexported.
 - Use `.args` + `argTypes` range controls for the numeric states (progress counts, step index) so a reviewer can scrub the whole range in the browser.
 - Cover the awkward states, not just the happy one: zero/empty denominators, the just-started tick, the last step.
+- A menu's open state can be a story of its own: give the view a `defaultOpen` prop passed to `DropdownMenu.Root`, and wrap the story in a `minHeight` box so the portal'd menu is inside the shot (`user-menu-view.stories.tsx`, 2026-12-13). A submenu still needs `--act 'click:text=<trigger>'`.
+- A component that takes server actions as props (`onSignOut={signOutAction}` from a server wrapper) stays storyable: the story passes `async () => {}`. Keep the `"use server"` import in the server wrapper, not in the view.
 - `.storybook/preview.tsx` wraps every story in the app's `<Theme accentColor="bronze" grayColor="sand" …>` inside `.page-shell`, so colors and the page background match production. Its Theme toolbar button switches light and dark. Note the app `Theme` uses **bronze** as accent while some progress UI is explicitly `orange`; check both read well together.
 
 ## The one hard constraint
