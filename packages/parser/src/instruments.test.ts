@@ -1656,6 +1656,20 @@ describe("glued list lines: two rows of an instrument list read as one line", ()
   })
 })
 
+describe("contrabass clarinet written in two words", () => {
+  it("is not read as the bass clarinet inside it", () => {
+    // Set INYEtGXDfGgNaAMVd95KU prints "Eb Contra Bass Clarinet" and "Bb Contra Bass Clarinet"
+    // next to a "Bb Bass Clarinet" part.
+    for (const label of ["Eb Contra Bass Clarinet", "Bb Contra-Bass Clarinet", "Kontrabass klarinett"]) {
+      expect(matchInstruments([label]).entries.map((e) => e.name)).toEqual(["contrabass clarinet"])
+    }
+    expect(matchInstruments(["Bb Contra Bass Clarinet"]).entries).toMatchObject([
+      { name: "contrabass clarinet", key: "Bb" },
+    ])
+    expect(matchInstruments(["Bb Bass Clarinet"]).entries.map((e) => e.name)).toEqual(["bass clarinet"])
+  })
+})
+
 describe("readCutLabel: a label the scanner cut at the left edge", () => {
   it("names every instrument whose name ends the way the line begins", () => {
     // "B♭ CLARINET 3" with its left end cut off (set rgvFSS4Ao0BPPYCjjuIaz).

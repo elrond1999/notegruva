@@ -82,7 +82,7 @@ const INSTRUMENTS: InstrumentDef[] = [
   { canonical: "bassoon", aliases: ["bassoon", "fagott", "fagot", "bsn."] },
 
   // Woodwinds — clarinets
-  { canonical: "contrabass clarinet", aliases: ["contrabass clarinet", "kontrabassklarinett"] },
+  { canonical: "contrabass clarinet", aliases: ["contrabass clarinet", "contra bass clarinet", "contra-bass clarinet", "kontrabassklarinett", "kontrabass klarinett"] },
   { canonical: "bass clarinet", aliases: ["bass clarinet", "bass clarinct", "bassklarinett", "basklarinet", "bas klarinet", "b. cl.", "b.cl.", "bcl."] },
   { canonical: "alto clarinet", aliases: ["alto clarinet", "altklarinett", "alt klarinet", "altklarinet", "a. cl.", "a.cl."] },
   { canonical: "clarinet", aliases: ["clarinet", "klarinett", "klarinet", "cl."] },
