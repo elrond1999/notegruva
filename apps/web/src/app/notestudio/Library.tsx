@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react"
 import { Badge, Button, Card, Checkbox, Dialog, Flex, Heading, Text } from "@radix-ui/themes"
 import { estimate, type Library, type Revision, type Voice } from "@/lib/studio/types"
+import { matchParts } from "./match-parts"
 import { readScore } from "./score"
 
 const endpoint = "/api/notestudio/read"
@@ -94,7 +95,11 @@ export function Shelf({
   useEffect(() => {
     confirm("")
   }, [snapshot])
-  const ensemble = selected.filter((v) => !v.score && current(v))
+  // Match only the score. Keep the separate reading order and its estimate intact.
+  const parts = selected.filter((v) => !v.score && current(v))
+  const { bars, ensemble, skipped, switched } = matchParts(
+    parts.map((v) => ({ current: current(v), versions: ready(v) })),
+  )
   async function act(task: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -123,14 +128,10 @@ export function Shelf({
   }
   async function compose() {
     if (ensemble.length > 40) throw Error("Velg inntil 40 stemmer.")
-    const items = await Promise.all(ensemble.map((v) => load(data.id, current(v))))
+    const items = await Promise.all(ensemble.map((version) => load(data.id, version)))
     const lines = items.map((item) => ({ name: item.name, score: readScore(item.xml), sound: "Piano" }))
-    const counts = lines.map((l) => l.score.bars.length)
-    if (new Set(counts).size !== 1)
-      throw Error(
-        "Ulikt antall takter. Kontroller opptakt, repetisjoner og flertaktspauser før du lager partitur. " +
-          lines.map((l, i) => l.name + " (" + counts[i] + ")").join(", "),
-      )
+    if (lines.some((line) => line.score.bars.length !== bars))
+      throw Error("Taktantallet i MusicXML stemmer ikke med arkivet.")
     const mismatches = lines[0].score.bars.flatMap((bar, i) =>
       lines.some((l) => Math.abs(l.score.bars[i].beats - bar.beats) > 0.01) ? [i + 1] : [],
     )
@@ -185,7 +186,7 @@ export function Shelf({
               {chosen.length} valgt · {pages.length} sider til lesing
             </Text>
             <Button
-              title="Bruk de valgte versjonene som har MusicXML"
+              title="Bruk versjoner med samme antall takter"
               variant="soft"
               disabled={busy || ensemble.length < 2}
               onClick={() => act(compose)}
@@ -193,7 +194,15 @@ export function Shelf({
               Lag partitur ({ensemble.length})
             </Button>
           </Flex>
-          {ensemble.length > 0 && ensemble.length < chosen.length && (
+          {parts.length >= 2 && ensemble.length < 2 ? (
+            <Text size="2" role="status">Ingen av de valgte stemmene har samme taktantall.</Text>
+          ) : ensemble.length >= 2 && (skipped.length > 0 || switched.length > 0) ? (
+            <Text size="2" role="status">
+              Partituret får {bars} takter.{" "}
+              {switched.map((r) => `Bruker ${method(r.source)}-versjonen av ${r.name}. `)}
+              {skipped.length > 0 && `${skipped.join(", ")} er utelatt fordi taktantallet er ulikt.`}
+            </Text>
+          ) : ensemble.length > 0 && ensemble.length < chosen.length && (
             <Text size="1">Partituret bruker bare valgte stemmer med MusicXML.</Text>
           )}
           {data.admin ? (
