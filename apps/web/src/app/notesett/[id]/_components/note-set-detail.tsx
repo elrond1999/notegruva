@@ -986,11 +986,7 @@ export function NoteSetDetail({
                   disabled={ingestTooltip !== null || ingestBusy}
                   title={ingestTooltip ?? undefined}
                   className={ingestTooltip !== null ? "hide-on-mobile" : undefined}
-                  approvedDisabledReason={
-                    validationSummary && hasApprovedPage(validationSummary)
-                      ? null
-                      : "Ingen sider er godkjent ennå. Godkjenn sidene, eller velg Last opp alle stemmer i menyen ved siden av."
-                  }
+                  noneApproved={!(validationSummary && hasApprovedPage(validationSummary))}
                   allNote={
                     pageReview.total > 0
                       ? `${pageReview.approved} av ${pageReview.total} sider er godkjent`

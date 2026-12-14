@@ -204,6 +204,20 @@ or a timer is proven running or held), with Playwright selectors (css, `text=`, 
 `key:Control+a` does not select a field's text on macOS (it moves the caret, so a
 following `type:` appends; seen 2026-11-03). Use `key:Meta+a`, or give the field
 select-on-focus as the voice-name field does.
+A step that opens `window.confirm` (or alert, prompt) prints its text, then the tool
+answers it: `--dialogs accept` or `--dialogs dismiss` (the default). `--console` prints
+the story's `console.log` lines, so a story whose callback logs its argument shows what
+the click sent. Before 2026-12-14 a confirm was dismissed without a word, so a shot
+could not tell a click that asked from one that did nothing:
+
+```bash
+node ../../.claude/skills/preview-ui/shot.mjs --port 61123 --dialogs accept --console \
+  --act 'click:button:text-is("Last opp til Styreportalen")' 'wait:300' \
+  --stories upload-button--nothing-approved
+# confirm (accept): Ingen sider er godkjent ennå. ...
+# console.log: start all
+```
+
 This is how a click rule (range selection, a toggle, a keyboard shortcut) gets proven
 from the user's side instead of by reading the handler. Shift-click range selection on
 the home page's cards was validated this way (2026-10-26):
