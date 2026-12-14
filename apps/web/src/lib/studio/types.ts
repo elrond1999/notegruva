@@ -32,6 +32,11 @@ export function shiftFor(name: string, key: string, clef?: string) {
   const k = key.replace("♭", "b")
   if (/piccolo/i.test(name)) return k === "Db" ? 13 : 12
   if (clef === "bass") return 0
+  // Written C4 sounds as Bb1 or Eb2 on brass band treble-clef tubas.
+  if (clef === "treble" && /^tuba$/i.test(name)) {
+    if (k === "Bb") return -26
+    if (k === "Eb") return -21
+  }
   if (k === "Bb") return /tenor sax|bass clarinet|euphonium|baritone|trombone/i.test(name) ? -14 : -2
   if (k === "Eb") return /clarinet|cornet/i.test(name) ? 3 : /baritone sax/i.test(name) ? -21 : -9
   return k === "F" ? -7 : 0

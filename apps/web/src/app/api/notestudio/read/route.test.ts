@@ -96,6 +96,21 @@ it("preserves tempo, uncertain bars, percussion, transposition and page order", 
   expect(shiftFor("piccolo", "Db")).toBe(13)
   expect(estimate(2, false)).toContain("1,20")
 })
+it.each([
+  ["Bb", -26],
+  ["Eb", -21],
+  ["B♭", -26],
+  ["E♭", -21],
+] as const)("writes the full concert shift for %s treble-clef tuba", (key, expected) => {
+  const shift = shiftFor("tuba", key, "treble")
+  const xml = combinePages([page], { ...voice, name: "Tuba", shift })
+  expect(xml).toContain(`<chromatic>${expected}</chromatic>`)
+  expect(shiftFor("tuba", key, "bass")).toBe(0)
+})
+it("keeps treble-clef cornet transposition independent of tuba", () => {
+  expect(shiftFor("cornet", "Bb", "treble")).toBe(-2)
+  expect(shiftFor("cornet", "Eb", "treble")).toBe(3)
+})
 it("rejects markup, external references and unaligned staves", () => {
   expect(() => transcript(JSON.stringify({ ...example, bars: ["<script/>"] }))).toThrow()
   expect(() => cleanXML(page.replace("<note>", "<note><image/>"))).toThrow()
