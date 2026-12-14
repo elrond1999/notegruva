@@ -134,7 +134,10 @@ async function tryExtractEmbeddedImage(
     return {}
   }
 
-  if (images.length !== 1) {
+  // unpdf counts only paintImageXObject. A scanner can store the whole
+  // foreground (including part names and dynamics) as separate 1-bit masks.
+  // Inspect the same cached operator list before returning a bare raster.
+  if (images.length !== 1 || await needsComposite(pdf, pageNumber)) {
     // Composite the overlays, but do not magnify a full-page phone scan
     // whose pixel dimensions already match its (oversized) PDF frame.
     const nativeSize = width * height > 2_000_000 && width * height <= 32_000_000
@@ -154,6 +157,21 @@ async function tryExtractEmbeddedImage(
     .png()
     .toBuffer()
   return { embedded }
+}
+
+async function needsComposite(pdf: PDFDocumentProxy, pageNumber: number): Promise<boolean> {
+  const { OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs")
+  const page = await pdf.getPage(pageNumber)
+  const { fnArray, argsArray } = await page.getOperatorList()
+  const overlays = new Set([
+    OPS.paintImageMaskXObject, OPS.paintImageMaskXObjectGroup, OPS.paintImageMaskXObjectRepeat,
+    OPS.paintSolidColorImageMask, OPS.paintInlineImageXObject, OPS.paintInlineImageXObjectGroup,
+    OPS.paintImageXObjectRepeat, OPS.showText, OPS.showSpacedText, OPS.nextLineShowText,
+    OPS.nextLineSetSpacingShowText, OPS.shadingFill,
+  ])
+  // A clip-only path is common around a full-page scan and paints nothing.
+  return fnArray.some((op, i) => overlays.has(op) ||
+    (op === OPS.constructPath && argsArray[i]?.[0] !== OPS.endPath))
 }
 
 /**
