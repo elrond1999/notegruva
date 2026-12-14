@@ -9,7 +9,7 @@ import { engrave } from "./engrave"
 import "./studio.css"
 import { Shelf, send, type Item } from "./Library"
 import type { Library } from "@/lib/studio/types"
-import { parallelChecks, agreement, compareLine, joinParts, reviewKey, sounding, splitParts } from "./ensemble"
+import { unequalBars, parallelChecks, agreement, compareLine, joinParts, reviewKey, sounding, splitParts } from "./ensemble"
 
 export type Source = {
   label: string
@@ -413,6 +413,7 @@ function Workspace({
     (part.group === undefined ? "" : "import." + part.group + ".") + key(part, 0) + "." + i
   const confirmed = (i: number) => pilot && reviews[reviewId(i)] === reviewKey(score.bars[i - 1])
   const results = useMemo(() => score.bars.map((b, i) => agreement(b, homr, i, n)), [score, homr, n])
+  const uneven = useMemo(() => unequalBars(ensemble), [ensemble])
   const peerIssues = useMemo(() => parallelChecks(ensemble, part.name), [ensemble, part])
   const issues = useMemo(
     () =>
@@ -797,6 +798,22 @@ function Workspace({
           <button onClick={() => download(joinParts(ordered), part.filename || "partitur")}>
             ↓ Partitur · {ensemble.length} stemmer
           </button>
+        </div>
+      )}
+      {full && uneven.length > 0 && (
+        <div className="ns-row ns-review">
+          <span>Stemmene har ulik taktlengde i {uneven.length === 1 ? "én takt" : `${uneven.length} takter`}.</span>
+          {uneven.length <= 3 ? (
+            uneven.map((i) => (
+              <button key={i} aria-current={bar === i ? "location" : undefined} onClick={() => go(i)}>
+                Takt {i}
+              </button>
+            ))
+          ) : (
+            <button onClick={() => go(uneven.find((i) => i > bar) ?? uneven[0])}>
+              Gå til neste avvik
+            </button>
+          )}
         </div>
       )}
       {pilot && panel && (

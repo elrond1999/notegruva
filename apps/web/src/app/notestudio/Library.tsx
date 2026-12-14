@@ -129,19 +129,8 @@ export function Shelf({
   async function compose() {
     if (ensemble.length > 40) throw Error("Velg inntil 40 stemmer.")
     const items = await Promise.all(ensemble.map((version) => load(data.id, version)))
-    const lines = items.map((item) => ({ name: item.name, score: readScore(item.xml), sound: "Piano" }))
-    if (lines.some((line) => line.score.bars.length !== bars))
+    if (items.some((item) => readScore(item.xml).bars.length !== bars))
       throw Error("Taktantallet i MusicXML stemmer ikke med arkivet.")
-    const mismatches = lines[0].score.bars.flatMap((bar, i) =>
-      lines.some((l) => Math.abs(l.score.bars[i].beats - bar.beats) > 0.01) ? [i + 1] : [],
-    )
-    if (
-      mismatches.length &&
-      !window.confirm(
-        "Ulik taktlengde i takt " + mismatches.slice(0, 10).join(", ") + ". Åpne som kontrollutkast likevel?",
-      )
-    )
-      return
     open(items, true)
   }
   return (
