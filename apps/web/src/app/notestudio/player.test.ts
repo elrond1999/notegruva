@@ -68,7 +68,9 @@ it("switches repeats and D.S. independently and ignores missing targets", () => 
   expect(bars([{ fine: true }, { dc: true }, {}])).toEqual([1, 2, 1])
 })
 it("keeps a range playable when it begins inside the second ending", () => {
-  expect(bars([{ times: 2 }, { ending: [2], close: true }], true, true, 2)).toEqual([2])
+  const marks: Signs[] = [{ start: true }, { ending: [1], times: 2, close: true }, { ending: [2], close: true }, {}]
+  expect(bars(marks, true, true, 3)).toEqual([3, 4])
+  expect(bars(marks, true, true, 1)).toEqual([1, 2, 1, 3, 4])
 })
 
 it("sounds a tie once within a measure and across it but reattacks after a jump", () => {

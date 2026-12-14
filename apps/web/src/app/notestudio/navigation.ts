@@ -86,7 +86,8 @@ export function sequence(
     if (step >= limit) return linear()
     const m = marks[bar - 1]
     if (m.start || passes.has(bar)) pass = passes.get(bar) ?? 1
-    if (m.ending) skip = repeats && !m.ending.includes(returned ? 2 : pass)
+    // The first selected bar can be a later ending whose repeat is outside the range.
+    if (m.ending) skip = step > 0 && repeats && !m.ending.includes(returned ? 2 : pass)
     const play = !skip
     if (m.close || m.times) skip = false
     if (!play) {
