@@ -31,7 +31,13 @@ propose it.
 2. `cp -r docs/changes/_template docs/changes/<name>` and fill in `proposal.md`
    and `delta.md`. Leave `tasks.md` as it is for now.
 3. In the delta, quote the real sentences that go away. Do not write the delta
-   from memory of the documents.
+   from memory of the documents. Then run
+   `python3 .claude/skills/spec-change/check-delta.py docs/changes/<name>/delta.md`:
+   it lists every "Was:" line the documents do not hold word for word. On
+   2026-12-14 it caught two of about 40 quotes with a word dropped. Also grep
+   both documents for the feature's UI words (button names, stage names) and
+   its code names: the first draft of that delta missed the home page's sort
+   order, the filter chips and a bulk button in the selection bar.
 4. Write no code. A spike to answer a question is fine: keep it out of the PR
    and put what it showed under *Decisions*.
 5. The repo is public (dev-env skill): name a note set by its title and a batch
