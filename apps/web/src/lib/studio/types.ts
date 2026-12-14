@@ -1,0 +1,37 @@
+export type Voice = { id: string; name: string; pages: string[]; score: boolean; shift: number }
+export type Revision = {
+  bars: number | null
+  reason: string | null
+  id: string
+  voice: string
+  name: string
+  source: string
+  pages: string[]
+  status: string
+  progress: number
+  cost: number | null
+  approved: boolean
+  date: string
+}
+export type Library = {
+  id: string
+  title: string
+  admin: boolean
+  ai: string
+  homr: string
+  voices: Voice[]
+  versions: Revision[]
+}
+export function estimate(pages: number, homr: boolean, scorePages = 0) {
+  if (homr) return "0 kr i API-kostnad"
+  const format = (n: number) => n.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return "ca. " + format(pages * 0.25) + "–" + format(pages * 0.6 + scorePages * 1.9) + " kr"
+}
+export function shiftFor(name: string, key: string, clef?: string) {
+  const k = key.replace("♭", "b")
+  if (/piccolo/i.test(name)) return k === "Db" ? 13 : 12
+  if (clef === "bass") return 0
+  if (k === "Bb") return /tenor sax|bass clarinet|euphonium|baritone|trombone/i.test(name) ? -14 : -2
+  if (k === "Eb") return /clarinet|cornet/i.test(name) ? 3 : /baritone sax/i.test(name) ? -21 : -9
+  return k === "F" ? -7 : 0
+}

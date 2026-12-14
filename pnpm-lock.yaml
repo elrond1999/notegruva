@@ -108,6 +108,9 @@ importers:
       '@workos-inc/widgets':
         specifier: ^1.20.0
         version: 1.20.0(@radix-ui/themes@3.3.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.104.1(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@xmldom/xmldom':
+        specifier: 0.9.12
+        version: 0.9.12
       drizzle-orm:
         specifier: ^0.45.1
         version: 0.45.1(@cloudflare/workers-types@4.20260702.1)(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.13.1)
@@ -3384,6 +3387,10 @@ packages:
       '@tanstack/react-query': ^5.0.0
       react: '>=18'
       react-dom: '>=18'
+
+  '@xmldom/xmldom@0.9.12':
+    resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
+    engines: {node: '>=14.6'}
 
   acorn@8.16.0:
     resolution: {integrity: sha512-UVJyE9MttOsBQIDKw1skb9nAwQuR5wuGD3+82K6JgJlm/Y+KI92oNsMNGZCYdDsVtRHSak0pcV5Dno5+4jh9sw==}
@@ -8695,6 +8702,8 @@ snapshots:
       graphql-request: 7.1.2(graphql@16.11.0)
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
+
+  '@xmldom/xmldom@0.9.12': {}
 
   acorn@8.16.0: {}
 

@@ -112,3 +112,6 @@ Drizzle Kit generates SQL migration files for reference, but they are **not** ex
 - **Self-referential duplicate tracking** — `files.duplicateOfId` points to the canonical file. Soft-delete via `ignoredAt` timestamp.
 - **Manual override preservation** — `pageCategorySource` and `assignedInstrumentSource` columns distinguish `auto` from `manual` assignments. The analyze stage skips files with `manual` source.
 - **A manual category can rule out a voice**: when a person set a page's category to something other than `instrument`, analysis stores no voice on it, and `voiceUnassignedAt` says when a person took a page off its voice (see *Dedupe* and *Expected instruments*).
+
+### Notestudio
+A `studio_versions` row belongs to a note set. Its voice key is the same instrument identity as the archive, `score` for the conductor score or a generated key for a separate imported part. An order stores the ordered cleaned-page IDs. The queue claims each version with a row lock, records page progress and token usage, and stores one MusicXML document on completion. The library loads metadata and fetches a selected version only within the active organization. One version per voice can be approved. A new reading, correction or import creates another version. Deleting the set cascades to the versions. PDF exports are created in the browser.

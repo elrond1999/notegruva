@@ -120,3 +120,24 @@ One `performance-2x` machine with 4 GB, billed only while it runs. A page
 takes about 15 seconds. The web app writes one `omr.page` row per page and
 the machine's `machine.life` row when it stops; the cost report and the
 *Kostnad* tab show the sum as reading music (**Notelesing**).
+
+### Notestudio local reader
+
+The web app can also invoke `studio.py` for a manually ordered part. This
+separate entry point leaves the matching service and its bar-facts protocol
+unchanged. It uses the same HomrReader, weights and license terms above.
+The script takes an image on stdin and returns MusicXML on stdout. Temporary
+images and XML are private to one invocation. Never forward stdout to logs.
+
+For local development, install the pinned `homr[cpu]==0.7.1` and pre-download
+weights as in the Dockerfile. Set `STUDIO_HOMR_PYTHON` to that interpreter
+and optionally `STUDIO_HOMR_PATH` to its module search path. Start the web
+app from `apps/web` with `NOTESTUDIO_ENABLED=true` and `APP_URL` set to its
+browser origin. The director must confirm the order. The organization must
+have the music flag. In development only, `STUDIO_DEV_MUSIC_ORG` can grant
+manual local homr access to one explicitly opted-in test organization.
+It has no effect on the AI flag or on automatic matching.
+
+The default web image does not include Python, homr or the weights. Leave
+the interpreter unset there. Enabling this option on a host requires provisioning
+the reader and its dependencies alongside the web process first.

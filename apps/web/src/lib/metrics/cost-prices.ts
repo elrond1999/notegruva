@@ -67,6 +67,7 @@ interface ModelPrice {
 const LUNA_MODEL = "gpt-6-luna"
 const MODEL_PRICES: Array<{ prefix: string; price: ModelPrice }> = [
   // https://developers.openai.com/api/docs/pricing (2026-12-11), short context.
+  { prefix: "gpt-6.2-sol", price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } },
   { prefix: LUNA_MODEL, price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 } },
   // Anthropic list prices (claude-api skill table, 2026-10). Haiku 5.5's are
   // for prompts up to 100K tokens, which every call here is.

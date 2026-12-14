@@ -585,4 +585,4 @@ ExternalBulkSync
 (Searching, browsing, and sharing parts with musicians are the *destination archive's* job, not Notegruva's — this tool's responsibility ends once a set is synced.)
 
 ### Notestudio
-On staging, members can open MusicXML, listen to individual parts or the ensemble, edit notes and download MusicXML and PDF. An administrator can order a paid reading of a single scanned part after reviewing its image and the estimated cost. The result is a draft to check against the scan.
+Members open saved versions or local MusicXML, listen, edit, suggest changes to a stored part and export PDF or MusicXML. Directors select one, several or all processed voices, review an estimate and confirm a background reading. They can save revisions, approve one without discarding alternatives, assemble a score from aligned voices and extract individual parts from a score. A scan is always a draft to verify.

@@ -1,62 +1,171 @@
-import { and, eq, isNotNull } from "drizzle-orm"
-import { aiAllowed, createOpenAiVlmProvider } from "@notegruva/vlm"
+import { createHash, randomUUID } from "node:crypto"
+import { and, eq } from "drizzle-orm"
 import { db } from "@/db"
-import { files, noteSets } from "@/db/schema"
-import { directorGuard, getOrgId } from "@/lib/auth"
-import { withOrgFeature } from "@/lib/org-features"
-import { getStorage } from "@/lib/storage"
-import { prompt, transcript } from "./transcript"
+import { studioVersions as versions, noteSets } from "@/db/schema"
+import { directorGuard, getOrgIdOrNull, isDirector } from "@/lib/auth"
+import { library, voices, readerBlock } from "@/lib/studio/library"
+import { kick } from "@/lib/studio/queue"
+import { cleanXML, measureCount } from "@/lib/studio/xml"
 
-const busy = new Set<string>()
-const fail = (status: number) => new Response(null, { status })
+const headers = { "Cache-Control": "private, no-store" }
+const fail = (status: number) => new Response(null, { status, headers })
+export async function GET(request: Request) {
+  if (process.env.NOTESTUDIO_ENABLED !== "true") return fail(404)
+  const org = await getOrgIdOrNull()
+  if (!org) return fail(403)
+  const params = new URL(request.url).searchParams
+  const id = params.get("set") || ""
+  const version = params.get("version")
+  if (version) {
+    const [row] = await db
+      .select({ xml: versions.xml })
+      .from(versions)
+      .innerJoin(noteSets, eq(noteSets.id, versions.setId))
+      .where(
+        and(
+          eq(versions.setId, id),
+          eq(versions.id, version),
+          eq(noteSets.orgId, org),
+          eq(versions.status, "ready"),
+        ),
+      )
+    if (!row?.xml) return fail(404)
+    return new Response(row.xml, {
+      headers: { ...headers, "Content-Type": "application/vnd.recordare.musicxml+xml" },
+    })
+  }
+  const data = await library(id, org, await isDirector())
+  return data ? Response.json(data, { headers }) : fail(404)
+}
 
 export async function POST(request: Request) {
   if (process.env.NOTESTUDIO_ENABLED !== "true") return fail(404)
   if (
     !process.env.APP_URL ||
     request.headers.get("origin") !== new URL(process.env.APP_URL).origin ||
-    request.headers.get("X-Notegruva-Reader") !== "paid" ||
+    request.headers.get("X-Notegruva-Reader") !== "studio" ||
     request.headers.get("content-type") !== "application/json"
   )
     return fail(403)
-  const denied = await directorGuard()
-  if (denied) return denied
+
+  const org = await getOrgIdOrNull()
+  if (!org) return fail(403)
   const body = await request.json().catch(() => null)
-  if (body?.confirmed !== true || typeof body.id !== "string" || !body.id || body.id.length > 128) return fail(400)
-  const orgId = await getOrgId()
-  return withOrgFeature(orgId, "ai", async () => {
-    if (!aiAllowed()) return fail(403)
-    if (!process.env.OPENAI_API_KEY?.trim()) return fail(503)
-    if (busy.has(orgId)) return fail(429)
-    busy.add(orgId)
+  if (typeof body?.set !== "string") return fail(400)
+  if (body.action !== "suggest") {
+    const denied = await directorGuard()
+    if (denied) return denied
+  }
+  const data = await voices(body.set, org)
+  if (!data) return fail(404)
+  const setId = data.set.id
+  if (body.action === "suggest") {
+    if (typeof body.parent !== "string") return fail(400)
+    const parent = await db.query.studioVersions.findFirst({
+      where: and(eq(versions.id, body.parent), eq(versions.setId, setId), eq(versions.status, "ready")),
+      columns: { voice: true, name: true, pages: true },
+    })
+    if (!parent || parent.voice === "score") return fail(404)
     try {
-      const [row] = await db
-        .select({ id: files.id, mode: noteSets.storageMode })
-        .from(files)
-        .innerJoin(noteSets, eq(noteSets.id, files.noteSetId))
-        .where(
-          and(
-            eq(files.id, body.id),
-            eq(noteSets.orgId, orgId),
-            eq(files.status, "done"),
-            isNotNull(files.cleanedBlobUrl),
-          ),
-        )
-      if (!row) return fail(404)
-      const image = await getStorage(row.mode).read(row.id, "cleaned")
-      if (request.signal.aborted) return fail(408)
-      const result = await createOpenAiVlmProvider("studio").transcribe({ image, prompt, maxTokens: 10500 })
-      if (!result.text) return fail(422)
-      return new Response(transcript(result.text), {
-        headers: {
-          "Content-Type": "application/vnd.recordare.musicxml+xml",
-          "Cache-Control": "private, no-store",
-        },
-      })
+      const xml = cleanXML(body.xml)
+      await db
+        .insert(versions)
+        .values({
+          ...parent,
+          setId,
+          id: randomUUID(),
+          xml,
+          bars: measureCount(xml),
+          source: "suggestion",
+          details: { parent: body.parent },
+        })
     } catch {
-      return fail(502)
-    } finally {
-      busy.delete(orgId)
+      return fail(422)
     }
-  })
+    return Response.json({ ok: true }, { headers })
+  }
+  if (body.action === "approve" && typeof body.id === "string") {
+    const target = await db.query.studioVersions.findFirst({
+      where: and(eq(versions.setId, setId), eq(versions.id, body.id), eq(versions.status, "ready")),
+      columns: { voice: true },
+    })
+    if (!target) return fail(404)
+    await db.transaction(async (tx) => {
+      await tx.select({ id: noteSets.id }).from(noteSets).where(eq(noteSets.id, setId)).for("update")
+      await tx
+        .update(versions)
+        .set({ approved: false })
+        .where(and(eq(versions.setId, setId), eq(versions.voice, target.voice)))
+      await tx.update(versions).set({ approved: true }).where(eq(versions.id, body.id))
+    })
+    return Response.json({ ok: true }, { headers })
+  }
+  if (body.action === "save") {
+    if (!Array.isArray(body.items) || !body.items.length || body.items.length > 40) return fail(400)
+    const rows = []
+    try {
+      for (const item of body.items) {
+        if (
+          typeof item.name !== "string" ||
+          !item.name.trim() ||
+          item.name.length > 160 ||
+          typeof item.voice !== "string"
+        )
+          return fail(400)
+        const v = data.list.find((x) => x.id === item.voice)
+        if (!v && item.voice !== "score" && !/^extra:[a-f0-9-]{36}$/.test(item.voice)) return fail(400)
+        const xml = cleanXML(item.xml)
+        rows.push({
+          id: randomUUID(),
+          setId,
+          voice: item.voice,
+          name: v?.name || item.name.trim(),
+          source: "manual",
+          xml,
+          bars: measureCount(xml),
+          pages: v?.pages ?? [],
+        })
+      }
+    } catch {
+      return fail(422)
+    }
+    try {
+      await db.insert(versions).values(rows)
+    } catch {
+      return fail(500)
+    }
+    return Response.json({ ok: true }, { headers })
+  }
+  if (
+    body.action !== "order" ||
+    body.confirmed !== true ||
+    !["openai", "homr"].includes(body.source) ||
+    typeof body.token !== "string" ||
+    !/^[0-9a-f-]{36}$/.test(body.token) ||
+    !Array.isArray(body.selection) ||
+    !body.selection.length ||
+    body.selection.length > data.list.length
+  )
+    return fail(400)
+  if (await readerBlock(org, body.source)) return fail(403)
+  const jobs = []
+  const seen = new Set<string>()
+  for (const item of body.selection) {
+    const v = data.list.find((x) => x.id === item?.id)
+    if (!v || JSON.stringify(v.pages) !== JSON.stringify(item.pages) || v.pages.some((p) => seen.has(p)))
+      return fail(409)
+    for (const id of v.pages) seen.add(id)
+    const id = createHash("sha256")
+      .update(JSON.stringify([setId, body.token, v.id]))
+      .digest("hex")
+    jobs.push({ id, setId, voice: v.id, name: v.name, pages: v.pages, source: body.source, status: "queued" })
+  }
+  try {
+    await db.insert(versions).values(jobs)
+  } catch (error) {
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505") return fail(409)
+    throw error
+  }
+  kick()
+  return Response.json({ ok: true }, { status: 202, headers })
 }

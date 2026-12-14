@@ -1,72 +1,93 @@
 import { it, expect, vi, beforeEach, afterEach } from "vitest"
 import { POST } from "./route"
 import { transcript } from "./transcript"
-
-const f = vi.hoisted(() => ({ director: vi.fn(), allowed: vi.fn(), rows: vi.fn(), read: vi.fn(), send: vi.fn() }))
-vi.mock("@/lib/auth", () => ({ directorGuard: f.director, getOrgId: () => "org" }))
-vi.mock("@/lib/org-features", () => ({
-  withOrgFeature: (_id: string, key: string, call: () => unknown) => {
-    expect(key).toBe("ai")
-    return call()
-  },
+import { combinePages, scoreResponse, cleanXML } from "@/lib/studio/xml"
+import { shiftFor, estimate } from "@/lib/studio/types"
+const f = vi.hoisted(() => ({
+  director: vi.fn(),
+  access: vi.fn(),
+  voices: vi.fn(),
+  insert: vi.fn(),
+  kick: vi.fn(),
 }))
-vi.mock("@/db", () => ({ db: { select: () => ({ from: () => ({ innerJoin: () => ({ where: f.rows }) }) }) } }))
-vi.mock("@/lib/storage", () => ({ getStorage: () => ({ read: f.read }) }))
-vi.mock("@notegruva/vlm", () => ({
-  aiAllowed: f.allowed,
-  createOpenAiVlmProvider: () => ({ transcribe: f.send }),
-}))
+vi.mock("@/lib/auth", () => ({ directorGuard: f.director, getOrgIdOrNull: () => "org" }))
+vi.mock("@/lib/studio/library", () => ({ voices: f.voices, readerBlock: f.access }))
+vi.mock("@/lib/studio/queue", () => ({ kick: f.kick }))
+vi.mock("@/db", () => ({ db: { insert: () => ({ values: f.insert }) } }))
+const voice = { name: "Kornett", id: "v", pages: ["a", "b"], shift: -2, score: false }
 const example = { fifths: -1, beats: 4, beatType: 4, clef: "G", bars: ["Bb4:6 A4:2 R:8"], uncertain: [1] }
-function order(confirmed = true, origin = "https://example.org") {
+const page = transcript(JSON.stringify(example))
+function order(change: object = {}, origin = "https://example.org") {
   return POST(
-    new Request("https://example.org/api/notestudio/read", {
+    new Request(origin, {
       method: "POST",
-      headers: { origin, "X-Notegruva-Reader": "paid", "Content-Type": "application/json" },
-      body: JSON.stringify({ id: "page", confirmed }),
+      headers: { origin, "X-Notegruva-Reader": "studio", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "order",
+        set: "set",
+        token: crypto.randomUUID(),
+        confirmed: true,
+        source: "openai",
+        selection: [voice],
+        ...change,
+      }),
     }),
   )
 }
 beforeEach(() => {
   vi.stubEnv("APP_URL", "https://example.org")
   vi.stubEnv("NOTESTUDIO_ENABLED", "true")
-  vi.stubEnv("OPENAI_API_KEY", "mock")
   f.director.mockResolvedValue(null)
-  f.allowed.mockReturnValue(true)
-  f.rows.mockResolvedValue([{ id: "page", mode: "local" }])
-  f.read.mockResolvedValue(Buffer.from("test"))
-  f.send.mockResolvedValue({ text: JSON.stringify(example) })
+  f.access.mockResolvedValue("")
+  f.voices.mockResolvedValue({ set: { id: "set" }, list: [voice] })
 })
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.resetAllMocks()
 })
-it("requires same origin, confirmation, admin, org opt-in and a matching page", async () => {
-  expect((await order(true, "https://elsewhere.example")).status).toBe(403)
-  expect((await order(false)).status).toBe(400)
+it("requires same origin, confirmation, role, feature and current pages", async () => {
+  expect((await order({}, "https://other.example")).status).toBe(403)
+  expect((await order({ confirmed: false })).status).toBe(400)
   f.director.mockResolvedValueOnce(new Response(null, { status: 403 }))
   expect((await order()).status).toBe(403)
-  f.allowed.mockReturnValueOnce(false)
+  f.access.mockResolvedValueOnce("disabled")
   expect((await order()).status).toBe(403)
-  f.rows.mockResolvedValueOnce([])
+  f.voices.mockResolvedValueOnce(null)
   expect((await order()).status).toBe(404)
+  expect((await order({ selection: [{ id: "v", pages: ["a"] }] })).status).toBe(409)
   vi.stubEnv("NOTESTUDIO_ENABLED", "false")
   expect((await order()).status).toBe(404)
-  expect(f.send).not.toHaveBeenCalled()
-  expect(f.read).not.toHaveBeenCalled()
+  expect(f.insert).not.toHaveBeenCalled()
+  expect(f.kick).not.toHaveBeenCalled()
 })
-it("reads one cleaned image and returns editable MusicXML", async () => {
-  const response = await order()
-  expect(f.read).toHaveBeenCalledWith("page", "cleaned")
-  expect(f.send).toHaveBeenCalledTimes(1)
-  expect(response.headers.get("cache-control")).toContain("no-store")
-  const xml = await response.text()
-  for (const tag of ["<alter>-1</alter>", "<dot/>", "<rest/>", "<words>?</words>"]) expect(xml).toContain(tag)
+it.each(["openai", "homr"])("enqueues one job per voice with %s", async (source) => {
+  expect((await order({ source })).status).toBe(202)
+  expect(f.insert).toHaveBeenCalledWith([expect.objectContaining({ source, voice: "v", pages: ["a", "b"] })])
+  expect(f.kick).toHaveBeenCalledOnce()
 })
-it("never retries or renders markup from the model", async () => {
-  f.send.mockResolvedValueOnce({ text: JSON.stringify({ ...example, bars: ["<script/>"] }) })
-  expect((await order()).status).toBe(502)
-  expect(f.send).toHaveBeenCalledTimes(1)
-})
-it("supports simultaneous drum strikes", () => {
+it("preserves tempo, uncertain bars, percussion, transposition and page order", () => {
+  const xml = combinePages([page, transcript(JSON.stringify({ ...example, bpm: 126 }))], voice)
+  for (const tag of [
+    "<alter>-1</alter>",
+    "<dot/>",
+    "<rest/>",
+    "<words>?</words>",
+    '<measure number="2">',
+    "<chromatic>-2</chromatic>",
+    'tempo="126"',
+  ])
+    expect(xml).toContain(tag)
   expect(transcript(JSON.stringify({ ...example, clef: "P", bars: ["X:16"] }))).toContain("<chord/><unpitched>")
+  expect(shiftFor("piccolo", "Db")).toBe(13)
+  expect(estimate(2, false)).toContain("1,20")
+})
+it("rejects markup, external references and unaligned staves", () => {
+  expect(() => transcript(JSON.stringify({ ...example, bars: ["<script/>"] }))).toThrow()
+  expect(() => cleanXML(page.replace("<note>", "<note><image/>"))).toThrow()
+  const first = { ...example, name: "First", shift: -2 },
+    second = { ...example, name: "Second" }
+  expect(() => scoreResponse(JSON.stringify({ parts: [first, { ...second, bars: ["R:16", "R:16"] }] }))).toThrow()
+  const full = scoreResponse(JSON.stringify({ parts: [first, second] }))
+  expect(cleanXML(full)).toContain('<part id="P2">')
+  expect(() => combinePages([full], voice)).toThrow()
 })

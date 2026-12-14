@@ -72,10 +72,9 @@ export function joinParts(lines: Line[]) {
         .replace("Barytonsaksofon", "Bar.sax")
       info.querySelector("part-name")!.after(abbr)
     }
-    if (i > 0)
-      data.querySelectorAll("print,direction").forEach((el) => {
-        if (!el.querySelector("dynamics") && !el.textContent?.includes("?")) el.remove()
-      })
+    // Page breaks from another part must not force breaks in the full score.
+    // Preserve part-specific markings, including tempo changes and expression.
+    if (i > 0) data.querySelectorAll("print").forEach((el) => el.remove())
     list.append(info)
     doc.documentElement.append(data)
   })

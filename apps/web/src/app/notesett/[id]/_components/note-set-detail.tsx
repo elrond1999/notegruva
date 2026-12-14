@@ -90,6 +90,7 @@ const UPLOAD_GATE_HEARTBEAT_MS = 10_000;
 
 interface NoteSetDetailProps {
   noteSet: {
+    studio?: boolean;
     id: string;
     title: string | null;
     composer: string[] | null;
@@ -1099,6 +1100,11 @@ export function NoteSetDetail({
                 />
                 </div>
                 {activePages.length > 0 && <DownloadButton noteSetId={noteSet.id} />}
+                {noteSet.studio && (
+                  <Button asChild variant="soft">
+                    <Link href={`/notestudio?sett=${encodeURIComponent(noteSet.id)}`}>Notestudio</Link>
+                  </Button>
+                )}
                 <FeedbackButton noteSetId={noteSet.id} />
                 <MoreActionsButton
                   noteSetId={noteSet.id}

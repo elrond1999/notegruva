@@ -102,7 +102,7 @@ export function createOpenAiVlmProvider(mode: "ocr" | "studio" = "ocr"): VlmProv
       const cacheWriteTokens = usage?.input_tokens_details?.cache_write_tokens ?? 0
       return {
         text: responseText(result),
-        model: result.model ?? MODEL,
+        model: result.model ?? (mode === "studio" ? "gpt-6.2-sol" : MODEL),
         serviceTier: result.service_tier,
         usage: usage && {
           inputTokens: Math.max(0, usage.input_tokens - cachedTokens - cacheWriteTokens),

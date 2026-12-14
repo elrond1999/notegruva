@@ -47,6 +47,10 @@ export async function register() {
 
     const { db } = await import("@/db/index")
     await syncSchema(db)
+    if (process.env.NOTESTUDIO_ENABLED === "true" && (!process.env.FLY_PROCESS_GROUP || process.env.FLY_PROCESS_GROUP === "app")) {
+      const { startStudio } = await import("@/lib/studio/queue")
+      startStudio()
+    }
     startVoiceSummaryBackfill()
     startSyncQueue()
     startWorkerLoop()
@@ -753,6 +757,29 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     await db.execute(
       sql`CREATE INDEX IF NOT EXISTS "staging_suggestion_dismissals_org_idx" ON "staging_suggestion_dismissals" ("org_id")`,
     )
+
+    // A confirmed order becomes one version, scoped to the owning set.
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS studio_versions (
+      id text PRIMARY KEY,
+      set_id text NOT NULL REFERENCES note_sets(id) ON DELETE CASCADE,
+      voice text NOT NULL,
+      name text NOT NULL,
+      source text NOT NULL,
+      pages jsonb NOT NULL DEFAULT '[]',
+      status text NOT NULL DEFAULT 'ready',
+      reason text,
+      bars integer,
+      progress integer NOT NULL DEFAULT 0,
+      cost double precision,
+      details jsonb NOT NULL DEFAULT '[]',
+      xml text,
+      approved boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      touched_at timestamptz NOT NULL DEFAULT now()
+    );`)
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS studio_set ON studio_versions(set_id, created_at);`)
+    await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS studio_pending ON studio_versions(set_id,voice) WHERE status IN ('queued','reading');`)
+    await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS studio_selected ON studio_versions(set_id,voice) WHERE approved;`)
 
     // Matching by music: the pages the OMR service is to read
     // (lib/omr-jobs.ts) and what the music said (lib/music-pass.ts).
