@@ -43,6 +43,7 @@ export const ORG_ROW_SETS: readonly OrgRowSet[] = [
   // Reading music: the pages queued or read, and what the music said.
   { table: "omr_jobs", where: (orgId) => sql`file_id in ${orgFiles(orgId)}` },
   byOrg("music_matches"),
+  { table: "studio_versions", where: (orgId) => sql`set_id in ${orgSets(orgId)}` },
   { table: "files", where: (orgId) => sql`note_set_id in ${orgSets(orgId)}` },
   byOrg("note_sets"),
   {
@@ -93,17 +94,20 @@ export async function deleteOrgRows(orgId: string): Promise<RowCounts> {
 
 /** Why deleting the org now would pull rows from under running work, or null. */
 export async function orgBusyReason(orgId: string): Promise<string | null> {
-  const [row] = rowsOf<{ batches: number; syncs: number }>(
+  const [row] = rowsOf<{ batches: number; syncs: number; readings: number }>(
     await db.execute(sql`
       select
         (select count(*)::int from ingest_batches where org_id = ${orgId} and status <> 'grouped') as batches,
         (select count(*)::int from note_sets where org_id = ${orgId}
-          and external_ingest_status in ('queued', 'running')) as syncs
+          and external_ingest_status in ('queued', 'running')) as syncs,
+        (select count(*)::int from studio_versions where set_id in ${orgSets(orgId)}
+          and status in ('queued', 'reading')) as readings
     `),
   )
   const reasons: string[] = []
   if (row?.batches) reasons.push(`${row.batches} batch(es) not yet grouped`)
   if (row?.syncs) reasons.push(`${row.syncs} note set(s) queued or uploading to the archive`)
+  if (row?.readings) reasons.push(`${row.readings} Notestudio reading(s) in progress`)
   return reasons.length > 0 ? reasons.join(", ") : null
 }
 

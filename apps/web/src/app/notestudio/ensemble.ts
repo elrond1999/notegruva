@@ -1,5 +1,13 @@
 import { midi, type Bar, type Score, type Hit } from "./score"
 
+// Compare the live parts so corrections also update the score notice.
+export function unequalBars(lines: { score: Score }[]) {
+  if (lines.length < 2) return []
+  return lines[0].score.bars.flatMap((bar, i) =>
+    lines.some((line) => Math.abs(line.score.bars[i].beats - bar.beats) > 0.01) ? [i + 1] : [],
+  )
+}
+
 function symbol(h: Hit, shift = 0) {
   return h.rest ? "r" : h.drum ? "d" + h.voice : String(midi(h.step, h.octave, h.alter) + shift)
 }
@@ -72,10 +80,9 @@ export function joinParts(lines: Line[]) {
         .replace("Barytonsaksofon", "Bar.sax")
       info.querySelector("part-name")!.after(abbr)
     }
-    if (i > 0)
-      data.querySelectorAll("print,direction").forEach((el) => {
-        if (!el.querySelector("dynamics") && !el.textContent?.includes("?")) el.remove()
-      })
+    // Page breaks from another part must not force breaks in the full score.
+    // Preserve part-specific markings, including tempo changes and expression.
+    if (i > 0) data.querySelectorAll("print").forEach((el) => el.remove())
     list.append(info)
     doc.documentElement.append(data)
   })

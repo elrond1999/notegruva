@@ -1,0 +1,4 @@
+- [x] Reuse processed voice rows and review exact pages and costs.
+- [x] Run confirmed orders and save independent revisions.
+- [x] Assemble scores, extract parts and validate the editor.
+- [x] Check privacy, authorization, dev UI and readers.

@@ -747,3 +747,24 @@ export const stageRunsRelations = relations(stageRuns, ({ one }) => ({
     references: [noteSets.id],
   }),
 }))
+
+// One request becomes an immutable MusicXML revision. Re-reading never
+// replaces an approved edition. The owning set supplies the tenant boundary.
+export const studioVersions = pgTable("studio_versions", {
+  id: text("id").primaryKey(),
+  setId: text("set_id").notNull().references(() => noteSets.id, { onDelete: "cascade" }),
+  voice: text("voice").notNull(),
+  name: text("name").notNull(),
+  source: text("source").notNull(),
+  reason:text("reason"),
+  bars:integer("bars"),
+  pages: jsonb("pages").$type<string[]>().notNull().default([]),
+  status: text("status").notNull().default("ready"),
+  progress: integer("progress").notNull().default(0),
+  cost: doublePrecision("cost"),
+  details: jsonb("details").notNull().default([]),
+  xml: text("xml"),
+  approved: boolean("approved").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  touchedAt: timestamp("touched_at", { withTimezone: true }).defaultNow().notNull(),
+})

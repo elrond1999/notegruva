@@ -1,5 +1,5 @@
 "use client"
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, type ChangeEvent } from "react"
+import { useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, type ChangeEvent } from "react"
 import { readScore, changeNote, lengths, steps, type Hit } from "./score"
 import { savePdf } from "./pdf"
 import { seat } from "./mix"
@@ -7,7 +7,9 @@ import { tempoPlan } from "./tempo"
 import { type Transport, warmBank, play, soloVoice, audition, type Track } from "./player"
 import { engrave } from "./engrave"
 import "./studio.css"
-import { parallelChecks, agreement, compareLine, joinParts, reviewKey, sounding, splitParts } from "./ensemble"
+import { Shelf, send, type Item } from "./Library"
+import type { Library } from "@/lib/studio/types"
+import { unequalBars, parallelChecks, agreement, compareLine, joinParts, reviewKey, sounding, splitParts } from "./ensemble"
 
 export type Source = {
   label: string
@@ -31,6 +33,10 @@ export type Source = {
   }
 }
 export type Part = {
+  parent?: string
+  voice?: string
+  scans?: string[]
+  showScore?: boolean
   name: string
   group?: number
   filename?: string
@@ -72,7 +78,29 @@ const samples: Part[] = []
 function pageImage(id: string) {
   return "/api/files/" + encodeURIComponent(id) + "/image?variant=cleaned&inline=1"
 }
-export default function Studio({ pages, blocked }: { pages: { id: string; name: string }[]; blocked: string }) {
+function instrument(name: string, xml: string) {
+  if (xml.includes("<unpitched>")) return "Slagverk"
+  for (const [pattern, sound] of [
+    [/cornet|kornett|trump/i, "Kornett"],
+    [/piccolo|fl[uø]/i, "Fløyte"],
+    [/clarinet|klarinett/i, "Klarinett"],
+    [/sax|saksofon/i, "Saksofon"],
+    [/horn/i, "Horn"],
+    [/trombone/i, "Trombone"],
+    [/tuba|bass/i, "Bass"],
+  ] as const)
+    if (pattern.test(name)) return sound
+  return "Piano"
+}
+export default function Studio({ initial }: { initial: Library | null }) {
+  const [data, setData] = useState(initial)
+  const [shelf, setShelf] = useState(true)
+  const refresh = useCallback(async () => {
+    if (!initial) return
+    const res = await fetch("/api/notestudio/read?set=" + encodeURIComponent(initial.id), { cache: "no-store" })
+    if (!res.ok) throw Error("Kunne ikke oppdatere arkivet.")
+    setData(await res.json())
+  }, [initial])
   const [parts, setParts] = useState(samples),
     [index, setIndex] = useState(0),
     [source, setSource] = useState(0)
@@ -101,64 +129,47 @@ export default function Studio({ pages, blocked }: { pages: { id: string; name: 
   const [muted, setMuted] = useState<string[]>([])
   const [reviews, setReviews] = useState<Record<string, string>>({})
   const [imports] = useState(() => new Map<Part, string>())
-  const [reading, setReading] = useState(false)
-  const [readerPanel, setReaderPanel] = useState(false)
-  const [selected, setSelected] = useState(0)
-  const photo = pages[selected]
-  const [consent, setConsent] = useState(false)
   const [room, setRoom] = useState(0.52)
   const [levels, setLevels] = useState<Record<string, { level: number; pan: number }>>({})
-  async function scanPage() {
-    if (!photo || !consent || blocked || reading) return
-    setConsent(false)
-    setReading(true)
-    setError("")
-    try {
-      const res = await fetch("/api/notestudio/read", {
-        method: "POST",
-        headers: { "X-Notegruva-Reader": "paid", "Content-Type": "application/json" },
-        body: JSON.stringify({ id: photo.id, confirmed: true }),
+  function load(items: Item[], showScore = false) {
+    const names = new Set<string>()
+    const expanded = items.flatMap((item) => {
+      const xmls = splitParts(item.xml)
+      return xmls.map((xml, i) => {
+        const score = readScore(xml)
+        let name = xmls.length === 1 ? item.name : score.name || "Stemme " + (i + 1)
+        if (names.has(name)) name += " (" + (i + 1) + ")"
+        names.add(name)
+        const voice = xmls.length === 1 ? item.voice : data?.voices.find((v) => v.name === name && !v.score)?.id
+        return {
+          group: parts.length,
+          parent: xmls.length === 1 ? item.parent : undefined,
+          voice: voice || "extra:" + crypto.randomUUID(),
+          scans: item.pages,
+          image: item.pages?.length ? pageImage(item.pages[0]) : undefined,
+          name,
+          showScore,
+          filename: showScore ? data?.title || "Partitur" : name,
+          transpose: score.bars.flatMap((b) => b.hits)[0]?.shift ?? 0,
+          sources: [{ label: "MusicXML", xml }],
+          sound: instrument(name, xml),
+          count: score.bars.length,
+        }
       })
-      if (res.status === 403)
-        throw Error("Mangler tilgang til AI-lesing. Last inn siden på nytt og sjekk organisasjon og rolle.")
-      if (res.status === 503) throw Error("OpenAI er ikke konfigurert på serveren.")
-      if (res.status === 429) throw Error("Leseren jobber med en annen side. Prøv igjen om litt.")
-      if (res.status === 502)
-        throw Error("Lesingen feilet eller ga et ugyldig utkast. Forsøket kan ha kostet penger.")
-      if (!res.ok) throw Error("Kunne ikke tyde én stemme fra dette bildet. Kontroller at riktig side er valgt.")
-      const xml = await res.text()
-      const score = readScore(xml)
-      const image = pageImage(photo.id)
-      const name = photo.name + " · AI-utkast"
-      const next: Part = {
-        name,
-        group: parts.length,
-        filename: name,
-        image,
-        sound: xml.includes("<unpitched>") ? "Slagverk" : "Piano",
-        sources: [
-          {
-            label: "OpenAI",
-            xml,
-            summary:
-              score.bars.length + " takter funnet. Kontroller gjentakelser, fortegn og taktantall før bruk.",
-          },
-        ],
-      }
-      cursor.current = 1
-      setMix(false)
-      setPanel(false)
-      setMuted([])
-      setParts([...parts, next])
-      setIndex(parts.length)
-      setSource(0)
-      setTitle(name)
-      setReaderPanel(false)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setReading(false)
-    }
+    })
+    if (expanded.some((p) => p.count !== expanded[0].count))
+      throw Error("Stemmer med ulikt antall takter må kontrolleres før de kan spilles sammen.")
+    cursor.current = 1
+    setMix(showScore && expanded.length > 1)
+    setPanel(false)
+    setMuted([])
+    setParts([...parts, ...expanded])
+    setIndex(parts.length)
+    setSource(0)
+    setTitle(expanded[0].filename)
+    setShelf(false)
+    window.scrollTo(0, 0)
+    setError("")
   }
   async function open(e: ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]
@@ -166,191 +177,126 @@ export default function Studio({ pages, blocked }: { pages: { id: string; name: 
     if (!f) return
     try {
       if (f.size > 3000000) throw Error("Maksimal størrelse er 3 MB.")
-      const files = splitParts(await f.text())
-      let measureCount = 0
-      const names = new Set<string>()
-      const next = files.map((xml, i) => {
-        const score = readScore(xml)
-        if (i && measureCount !== score.bars.length)
-          throw Error("Partituret må ha samme antall takter i hver stemme.")
-        measureCount = score.bars.length
-        let name = files.length > 1 ? score.name || "Stemme " + (i + 1) : f.name
-        if (names.has(name)) name += " (" + (i + 1) + ")"
-        names.add(name)
-        return {
-          group: parts.length,
-          filename: f.name,
-          name,
-          transpose: score.bars.flatMap((b) => b.hits)[0]?.shift ?? 0,
-          sources: [{ label: "Importert", xml }],
-          sound: score.bars.some((b) => b.hits.some((h) => h.drum)) ? "Slagverk" : "Piano",
-        }
-      })
-      cursor.current = 1
-      setMix(false)
-      setMuted([])
-      setPanel(false)
-      setParts([...parts, ...next])
-      setIndex(parts.length)
-      setSource(0)
-      setTitle(f.name)
-      setError("")
+      const xml = await f.text()
+      load([{ name: f.name, voice: "extra:" + crypto.randomUUID(), xml }], splitParts(xml).length > 1)
     } catch (e) {
       setError((e as Error).message)
     }
   }
   return (
-    <div className="ns">
-      <div className="ns-title">
-        <div>
-          <div className="ns-cap">Notegruva / MusicXML</div>
-          <h1>{title}</h1>
-        </div>
-        <div className="ns-row">
-          {part && (
-            <select
-              aria-label="Stemme"
-              value={index}
-              onChange={(e) => {
-                const i = +e.target.value
-                if (parts[i].group !== part.group) {
-                  cursor.current = 1
-                  setMix(false)
-                  setMuted([])
-                  setPanel(false)
-                }
-                setIndex(i)
-                setSource(parts[i].sources[source]?.label === part?.sources[source]?.label ? source : 0)
-                setTitle(parts[i].filename || parts[i].name)
-                setError("")
-              }}
-            >
-              {parts.map((p, i) => (
-                <option value={i} key={i}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {pages.length > 0 && (
-            <button
-              aria-expanded={readerPanel}
-              onClick={() => {
-                setConsent(false)
-                setReaderPanel(!readerPanel)
-              }}
-            >
-              {reading ? "Leser noter …" : "AI-lesing · betalt"}
-            </button>
-          )}
-          <label className="ns-file">
-            Åpne MusicXML
-            <input type="file" disabled={reading} accept=".musicxml,.xml" onChange={open} />
-          </label>
-        </div>
-      </div>
-      {readerPanel && (
-        <div className="ns-reader">
-          <strong>Les én skannet stemme</strong>
-          {blocked ? (
-            <p role="status">{blocked}</p>
-          ) : (
-            photo && (
-              <>
-                <p>
-                  Én side sendes til OpenAI (GPT-6.2 Sol) med lagring av svaret slått av. Anslag 0,25–0,60 kr per
-                  forsøk. Prisen kan bli høyere, også hvis resultatet ikke kan brukes. Utkastet finnes bare i denne
-                  fanen.
-                </p>
-                <select
-                  aria-label="Skannet side"
-                  style={{ maxWidth: "100%" }}
-                  disabled={reading}
-                  value={selected}
-                  onChange={(e) => {
-                    setConsent(false)
-                    setSelected(+e.target.value)
-                  }}
-                >
-                  {pages.map((page, i) => (
-                    <option key={page.id} value={i}>
-                      {page.name}
-                    </option>
-                  ))}
-                </select>
-                <img
-                  key={photo.id}
-                  src={pageImage(photo.id)}
-                  alt="Valgt noteside"
-                  style={{ display: "block", maxHeight: 380, maxWidth: "100%", marginBlock: 12 }}
-                />
-                <div className="ns-row">
-                  <label>
-                    <input
-                      type="checkbox"
-                      disabled={reading}
-                      checked={consent}
-                      onChange={(e) => setConsent(e.target.checked)}
-                    />{" "}
-                    Jeg har rett til å dele denne siden med OpenAI og godtar kostnaden.
-                  </label>
-                  <button className="ns-play" disabled={reading || !consent} onClick={scanPage}>
-                    {reading ? "Leser …" : "Bestill AI-lesing av én side"}
+    <>
+      {data && shelf && (
+        <>
+          <header className="studio-heading">
+            <div>
+              <span className="editorial-eyebrow">Notestudio</span>
+              <h1>{data.title}</h1>
+            </div>
+            <label className="studio-file">
+              Åpne MusicXML
+              <input className="studio-input" type="file" accept=".musicxml,.xml" onChange={open} />
+            </label>
+          </header>
+          <Shelf data={data} refresh={refresh} open={load} />
+        </>
+      )}
+      {(part || !data) && (
+        <>
+          <div className="ns">
+            <div className="ns-title">
+              <div>
+                <div className="ns-cap">Notestudio</div>
+                <h1>{part ? title : data?.title || "MusicXML"}</h1>
+              </div>
+              <div className="ns-row">
+                {part && data && (
+                  <button
+                    onClick={() => {
+                      setShelf(!shelf)
+                      void refresh().catch(() => setError("Kunne ikke hente arkivet."))
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    {shelf ? "Skjul arkiv" : "Stemmer og partitur"}
                   </button>
-                  {reading && <span role="status">Dette kan ta noen minutter.</span>}
-                </div>
-              </>
-            )
-          )}
-        </div>
+                )}
+                {part && (
+                  <select
+                    aria-label="Stemme"
+                    value={index}
+                    onChange={(e) => {
+                      const i = +e.target.value
+                      if (parts[i].group !== part.group) {
+                        cursor.current = 1
+                        setMix(false)
+                        setMuted([])
+                        setPanel(false)
+                      }
+                      setIndex(i)
+                      setSource(parts[i].sources[source]?.label === part?.sources[source]?.label ? source : 0)
+                      setTitle(parts[i].filename || parts[i].name)
+                      setError("")
+                    }}
+                  >
+                    {parts.map((p, i) => (
+                      <option value={i} key={i}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <label className="ns-file">
+                  Åpne MusicXML
+                  <input type="file" accept=".musicxml,.xml" onChange={open} />
+                </label>
+              </div>
+            </div>
+            {error && <p role="alert">{error}</p>}
+            {part ? (
+              <Workspace
+                library={data}
+                refresh={refresh}
+                key={index + "-" + source}
+                part={part}
+                cursor={cursor}
+                source={source}
+                choose={setSource}
+                session={{
+                  transport,
+                  plan,
+                  room,
+                  setRoom,
+                  levels,
+                  setLevels,
+                  panel,
+                  setPanel,
+                  mix,
+                  setMix,
+                  muted,
+                  setMuted,
+                  reviews,
+                  setReviews,
+                  imports,
+                }}
+                switchPart={(i) => {
+                  setIndex(parts.indexOf(group[i]))
+                  setSource(0)
+                }}
+                samples={group}
+              />
+            ) : (
+              <p>Åpne en lokal .musicxml- eller .xml-fil. Filen behandles i fanen til du velger å lagre.</p>
+            )}
+          </div>
+        </>
       )}
-      {error && <p role="alert">{error}</p>}
-      {part ? (
-        <Workspace
-          key={index + "-" + source}
-          part={part}
-          cursor={cursor}
-          source={source}
-          choose={setSource}
-          session={{
-            transport,
-            plan,
-            room,
-            setRoom,
-            levels,
-            setLevels,
-            panel,
-            setPanel,
-            mix,
-            setMix,
-            muted,
-            setMuted,
-            reviews,
-            setReviews,
-            imports,
-          }}
-          switchPart={(i) => {
-            setIndex(parts.indexOf(group[i]))
-            setSource(0)
-          }}
-          samples={group}
-        />
-      ) : (
-        <div className="ns-welcome">
-          <h2>Åpne en stemme for å begynne</h2>
-          <p>
-            Velg en ukomprimert .musicxml- eller .xml-fil med én eller flere stemmer. MusicXML-filer behandles i
-            nettleseren.{" "}
-            {pages.length
-              ? "Velg AI-lesing for å lage et nytt utkast fra en side i notesettet."
-              : "Åpne Notestudio fra et notesett med ferdigbehandlede sider for AI-lesing."}
-          </p>
-        </div>
-      )}
-    </div>
+      {!part && data && error && <p role="alert">{error}</p>}
+    </>
   )
 }
 function Workspace({
+  library,
+  refresh,
   part,
   source,
   choose,
@@ -359,6 +305,8 @@ function Workspace({
   session,
   switchPart,
 }: {
+  library: Library | null
+  refresh: () => Promise<void>
   switchPart: (i: number) => void
   session: {
     transport: Transport
@@ -391,7 +339,11 @@ function Workspace({
   const [solo, setSolo] = useState("")
   const [xml, setXml] = useState(() => imports.get(part) || input.xml)
   const score = useMemo(() => readScore(xml), [xml])
-  const [full, setFull] = useState(false)
+  const [full, setFull] = useState(
+    !!part.showScore && samples.length > 1 && part === samples[0] && transport.group !== part.group,
+  )
+  const [target, setTarget] = useState(part.voice || "")
+  const [saving, setSaving] = useState(false)
   const [pdf, setPdf] = useState("")
   const [bank, setBank] = useState("Laster instrumenter …")
   const { levels, setLevels } = session
@@ -461,6 +413,7 @@ function Workspace({
     (part.group === undefined ? "" : "import." + part.group + ".") + key(part, 0) + "." + i
   const confirmed = (i: number) => pilot && reviews[reviewId(i)] === reviewKey(score.bars[i - 1])
   const results = useMemo(() => score.bars.map((b, i) => agreement(b, homr, i, n)), [score, homr, n])
+  const uneven = useMemo(() => unequalBars(ensemble), [ensemble])
   const peerIssues = useMemo(() => parallelChecks(ensemble, part.name), [ensemble, part])
   const issues = useMemo(
     () =>
@@ -490,6 +443,22 @@ function Workspace({
   const combined = useMemo(() => (full ? joinParts(ordered) : ""), [full, ordered])
   const partIndex = ordered.findIndex((t) => t.name === part.name)
 
+  async function save(items: Item[]) {
+    if (!library || saving) return
+    setSaving(true)
+    try {
+      await send(
+        library.id,
+        library.admin ? { action: "save", items } : { action: "suggest", parent: part.parent, xml },
+      )
+      setSaved(!library.admin ? "Forslag lagret" : items.length > 1 ? "Stemmer lagret" : "Ny versjon lagret")
+      await refresh()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
   async function exportPdf() {
     setPdf("Lager PDF …")
     try {
@@ -535,7 +504,7 @@ function Workspace({
   }, [score, combined, full])
   useEffect(() => {
     imports.set(part, xml)
-    setSaved("Bare i denne fanen")
+    setSaved(xml === input.xml ? "" : "Endringer bare i fanen")
   }, [xml, part, source, input, samples.length])
   useEffect(() => {
     const root = paper.current
@@ -829,6 +798,22 @@ function Workspace({
           <button onClick={() => download(joinParts(ordered), part.filename || "partitur")}>
             ↓ Partitur · {ensemble.length} stemmer
           </button>
+        </div>
+      )}
+      {full && uneven.length > 0 && (
+        <div className="ns-row ns-review">
+          <span>Stemmene har ulik taktlengde i {uneven.length === 1 ? "én takt" : `${uneven.length} takter`}.</span>
+          {uneven.length <= 3 ? (
+            uneven.map((i) => (
+              <button key={i} aria-current={bar === i ? "location" : undefined} onClick={() => go(i)}>
+                Takt {i}
+              </button>
+            ))
+          ) : (
+            <button onClick={() => go(uneven.find((i) => i > bar) ?? uneven[0])}>
+              Gå til neste avvik
+            </button>
+          )}
         </div>
       )}
       {pilot && panel && (
@@ -1143,6 +1128,67 @@ function Workspace({
         <button disabled={!svg || !!pdf} onClick={exportPdf}>
           {pdf || "↓ PDF"}
         </button>
+        {library && !library.admin && part.parent && part.voice !== "score" && !full && (
+          <>
+            <button disabled={saving || xml === input.xml} onClick={() => save([])}>
+              Foreslå rettelse
+            </button>
+            <span role="status">{saved}</span>
+          </>
+        )}
+        {library?.admin && (
+          <>
+            {!full && (
+              <select aria-label="Lagre på stemme" value={target} onChange={(e) => setTarget(e.target.value)}>
+                {!library.voices.some((v) => v.id === part.voice) && (
+                  <option value={part.voice}>Egen stemme · {part.name}</option>
+                )}
+                {library.voices
+                  .filter((v) => !v.score)
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+              </select>
+            )}
+            <button
+              disabled={saving}
+              className="ns-play"
+              onClick={() =>
+                save([
+                  full
+                    ? { name: "Partitur", voice: "score", xml: combined }
+                    : { name: part.name, voice: target, xml },
+                ])
+              }
+            >
+              {full ? "Lagre partitur" : "Lagre ny versjon"}
+            </button>
+            {full && (
+              <button
+                disabled={saving}
+                onClick={() =>
+                  save(
+                    ordered.map((line, i) => ({ voice: samples[i].voice!, name: line.name, xml: line.score.xml })),
+                  )
+                }
+              >
+                Lagre separate stemmer
+              </button>
+            )}
+            <span role="status">{saved}</span>
+          </>
+        )}
+        {part.scans && part.scans.length > 1 && !full && (
+          <select aria-label="Skannet side" onChange={(e) => setImage(pageImage(e.target.value))}>
+            {part.scans.map((id, i) => (
+              <option key={id} value={id}>
+                Side {i + 1}
+              </option>
+            ))}
+          </select>
+        )}
         {!full && <button onClick={() => download(xml, part.name + "-" + input.label)}>↓ MusicXML</button>}
       </div>
       {trial && (
@@ -1252,7 +1298,7 @@ function Workspace({
         <div>
           <div className="ns-label">
             {full ? "Partitur" : input.label} · takt {bar} · {bank}
-            <span>{saved || "Lokalt utkast"}</span>
+            <span>Kontroller mot skanningen</span>
           </div>
           <div className="ns-pane" ref={paper}>
             {svg ? (
@@ -1292,8 +1338,8 @@ function Workspace({
           Skanningen følger omtrent riktig linje. Utslag i taktlengde og usikre lesninger er kontrollpunkter.
         </p>
         <p>
-          Last ned MusicXML for å beholde en kopi. Egne importerte filer ligger bare i den åpne fanen. Notene
-          settes med Verovio (LGPL-3.0).
+          Last ned MusicXML for en egen kopi. Ulagrede endringer finnes bare i denne fanen. Notene settes med
+          Verovio (LGPL-3.0).
         </p>
       </details>
     </>

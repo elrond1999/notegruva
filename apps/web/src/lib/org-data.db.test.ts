@@ -20,6 +20,9 @@ async function seedOrg(orgId: string) {
   })
   await db.insert(s.ingestBatchDocuments).values({ id: createId(), batchId, name: "scan.pdf", sortStart: 0 })
   await db.insert(s.stagingSuggestionDismissals).values({ fileId, noteSetId, orgId })
+  await db.insert(s.studioVersions).values({
+    id: createId(), setId: noteSetId, voice: "v", name: "Voice", source: "manual",
+  })
   await db.insert(s.omrJobs).values({ fileId, batchId })
   await db.insert(s.musicMatches).values({ fileId, noteSetId, orgId, score: 31 })
   // A timing found only through its page, and one through its set.
@@ -79,6 +82,13 @@ describe.skipIf(!hasTestDb)("org data", () => {
     expect(await countOrgRows("kept")).toEqual(kept)
     // A second run finds nothing left and fails on nothing.
     expect((await deleteOrgRows("gone")).every((c) => c.rows === 0)).toBe(true)
+  })
+
+  it("counts active Notestudio jobs only for the owning org", async () => {
+    const { noteSetId } = await seedOrg("gone")
+    await connectTestDb().execute(sql`update studio_versions set status = 'reading' where set_id = ${noteSetId}`)
+    expect(await orgBusyReason("gone")).toContain("Notestudio")
+    expect(await orgBusyReason("kept")).toBeNull()
   })
 
   it("reads the ids the org's blobs are keyed by", async () => {

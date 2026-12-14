@@ -120,3 +120,31 @@ One `performance-2x` machine with 4 GB, billed only while it runs. A page
 takes about 15 seconds. The web app writes one `omr.page` row per page and
 the machine's `machine.life` row when it stops; the cost report and the
 *Kostnad* tab show the sum as reading music (**Notelesing**).
+
+### Notestudio local reader
+
+The web app can also invoke `studio.py` for a manually ordered part. This
+separate entry point leaves the matching service and its bar-facts protocol
+unchanged. It uses the same HomrReader, weights and license terms above.
+The script takes an image on stdin and returns MusicXML on stdout. Temporary
+images and XML are private to one invocation. Never forward stdout to logs.
+
+For local development, install the pinned `homr[cpu]==0.7.1` and pre-download
+weights as in the Dockerfile. Set `STUDIO_HOMR_PYTHON` to that interpreter
+and optionally `STUDIO_HOMR_PATH` to its module search path. Start the web
+app from `apps/web` with `NOTESTUDIO_ENABLED=true` and `APP_URL` set to its
+browser origin. The director must confirm the order. The organization must
+have the music flag. In development only, `STUDIO_DEV_MUSIC_ORG` can grant
+manual local homr access to one explicitly opted-in test organization.
+It has no effect on the AI flag or on automatic matching.
+
+The staging Fly config selects the web image variant `studio-homr`.
+It uses the same installer, CPU weights and `HomrReader` as this service.
+The web worker runs the reader directly to retain MusicXML. The matching
+service still returns only bar facts. No connection to a production OMR
+service is needed. The Docker build checks reader initialization offline.
+The default web image skips the reader and weights.
+
+The owner must enable the organization's `music` flag in WorkOS for staging.
+This is the same flag used for music matching. Check the matching configuration
+before enabling it. An order in Notestudio always requires director confirmation.

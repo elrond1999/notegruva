@@ -114,3 +114,13 @@ describe("OpenAI vision provider", () => {
     })
   })
 })
+
+it("only sends studio pages with permission and disables response storage", async () => {
+  const { runWithAi } = await import("./ai-policy.js")
+  const studio = createOpenAiVlmProvider("studio")
+  await runWithAi(false, () => studio.transcribe(request))
+  expect(fetchMock).not.toHaveBeenCalled()
+  fetchMock.mockResolvedValueOnce(Response.json({ status: "completed", output, usage }))
+  await runWithAi(true, () => studio.transcribe(request))
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ model: "gpt-6.2-sol", store: false })
+})

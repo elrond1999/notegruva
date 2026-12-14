@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import type { Bar, Hit, Score } from "./score"
-import { agreement, compareLine, parallelChecks, reviewKey, sounding } from "./ensemble"
+import { unequalBars, agreement, compareLine, parallelChecks, reviewKey, sounding } from "./ensemble"
 const note = { step: "C", octave: 5, alter: 0, beat: 0, duration: 1, voice: "1" } as Hit
 function bar(patch: Partial<Hit> = {}): Bar {
   return { hits: [{ ...note, ...patch }], issue: false, beats: 4, check: false }
@@ -9,6 +9,14 @@ function line(name: string, transpose: number, bars: Bar[]) {
   return { name, transpose, score: { bars } as Score, sound: "Kornett" }
 }
 describe("ensemble cross-checks", () => {
+  it("reports each unequal measure once and clears it after correction", () => {
+    const a = line("A", 0, [bar(), bar(), bar()])
+    const b = line("B", 0, [bar(), { ...bar(), beats: 3 }, { ...bar(), beats: 4.001 }])
+    expect(unequalBars([])).toEqual([])
+    expect(unequalBars([a, b, b])).toEqual([2])
+    b.score.bars[1] = bar()
+    expect(unequalBars([a, b])).toEqual([])
+  })
   it("compares concert pitches across instruments and registers", () => {
     expect(sounding(bar(), -2)).toBe("B♭4")
     expect(compareLine(bar(), bar({ step: "G" }), -2, 3)).toBe("Samme toner¹")

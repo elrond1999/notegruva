@@ -164,11 +164,10 @@ export default async function NoteSetPage({
   })
 
   return (
-    <>
-    {process.env.NOTESTUDIO_ENABLED === "true" && <a href={`/notestudio?sett=${encodeURIComponent(id)}`} style={{display:"inline-block",padding:"12px 0",fontWeight:600}}>Åpne Notestudio →</a>}
     <NoteSetDetail
       noteSet={{
         id: noteSet.id,
+        studio: process.env.NOTESTUDIO_ENABLED === "true",
         title: noteSet.title,
         composer: noteSet.composer,
         lyricist: noteSet.lyricist,
@@ -223,11 +222,10 @@ export default async function NoteSetPage({
       // Unsorted pages that may belong here (docs/use-cases.md, UC-7). Streamed
       // in on its own, so the set's page never waits for the staging area.
       unsortedSuggestion={
-        <Suspense fallback={null}>
+        <Suspense key={noteSet.id} fallback={null}>
           <UnsortedSuggestionSlot orgId={orgId} noteSetId={noteSet.id} />
         </Suspense>
       }
     />
-    </>
   )
 }

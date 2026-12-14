@@ -21,7 +21,7 @@ export async function engrave(score: Pick<Score, "xml">, full = false) {
     svgViewBox: true,
     spacingSystem: 6,
     spacingStaff: full ? 9 : 6,
-    systemMaxPerPage: full ? 1 : 0,
+    systemMaxPerPage: 0,
     svgBoundingBoxes: true,
   })
   if (!tk.loadData(score.xml)) throw Error("Kunne ikke sette notene.")
