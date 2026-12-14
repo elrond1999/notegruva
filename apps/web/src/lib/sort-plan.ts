@@ -14,8 +14,9 @@
  * the recovery sweep starts it. A set that receives pages is kicked by the
  * app's own code, so a script must give `CLAIM_FANOUT_URL` a value first.
  *
- * Sets that are approved, or held by a sync, are refused: a change sends them
- * back to review, and that is a person's choice.
+ * Sets held by a sync are refused. There is no sign-off on a set to protect:
+ * the page verdicts stay with the pages they were given to, and a page moved
+ * in without one puts the set back in review.
  */
 import { and, eq, gt, inArray } from "drizzle-orm"
 import { db } from "@/db/index"
@@ -159,7 +160,6 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
     .select({
       id: noteSets.id,
       title: noteSets.title,
-      approvedAt: noteSets.approvedAt,
       sync: noteSets.externalIngestStatus,
       pipelineStatus: noteSets.pipelineStatus,
     })
@@ -184,7 +184,6 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
       refused.push(`${setId}: no such set`)
       return
     }
-    if (set.approvedAt) refused.push(`"${set.title}" is approved`)
     if (isSyncLocked(set.sync)) refused.push(`"${set.title}" is being sent to the archive`)
   }
 
@@ -218,11 +217,11 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
   const unfinished = new Set(ignore.flatMap((i) => i.setId ?? []))
   if (unfinished.size > 0) {
     const rows = await db
-      .select({ title: noteSets.title, approvedAt: noteSets.approvedAt, sync: noteSets.externalIngestStatus, status: noteSets.pipelineStatus })
+      .select({ title: noteSets.title, sync: noteSets.externalIngestStatus, status: noteSets.pipelineStatus })
       .from(noteSets)
       .where(inArray(noteSets.id, [...unfinished]))
     for (const set of rows) {
-      if (set.approvedAt || isSyncLocked(set.sync)) refused.push(`"${set.title}" is approved or being sent`)
+      if (isSyncLocked(set.sync)) refused.push(`"${set.title}" is being sent`)
       else if (set.status !== "done" && set.status !== "failed") refused.push(`"${set.title}" is still being analyzed, run again later`)
     }
   }
@@ -241,21 +240,21 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
   let titlesWaiting = 0
   for (const { page, title } of plan.titles) {
     const [set] = await db
-      .select({ id: noteSets.id, title: noteSets.title, status: noteSets.pipelineStatus, approvedAt: noteSets.approvedAt, sync: noteSets.externalIngestStatus })
+      .select({ id: noteSets.id, title: noteSets.title, status: noteSets.pipelineStatus, sync: noteSets.externalIngestStatus })
       .from(files)
       .innerJoin(noteSets, eq(noteSets.id, files.noteSetId))
       .where(and(eq(files.id, page), eq(noteSets.orgId, orgId)))
     if (!set) refused.push(`page ${page}: not found`)
     else if (moving || set.status !== "done") titlesWaiting++
     else if (set.title === title) continue
-    else if (set.approvedAt || isSyncLocked(set.sync)) refused.push(`"${set.title}" is approved or being sent, its title is left alone`)
+    else if (isSyncLocked(set.sync)) refused.push(`"${set.title}" is being sent, its title is left alone`)
     else retitle.push({ setId: set.id, was: set.title, title })
   }
   const revoice: SortPlanState["revoice"] = []
   let voicesWaiting = 0
   for (const { page, like, voice } of plan.voices) {
     const rows = await db
-      .select({ id: files.id, setId: noteSets.id, title: noteSets.title, status: noteSets.pipelineStatus, approvedAt: noteSets.approvedAt, sync: noteSets.externalIngestStatus, instrument: files.assignedInstrument, behind: files.duplicateOfId })
+      .select({ id: files.id, setId: noteSets.id, title: noteSets.title, status: noteSets.pipelineStatus, sync: noteSets.externalIngestStatus, instrument: files.assignedInstrument, behind: files.duplicateOfId })
       .from(files)
       .innerJoin(noteSets, eq(noteSets.id, files.noteSetId))
       .where(and(inArray(files.id, [page, like]), eq(noteSets.orgId, orgId)))
@@ -267,7 +266,7 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
     else if (own.setId !== model.setId) refused.push(`page ${page} is not in the set of ${like}`)
     else if (!wanted) refused.push(`page ${like} has no voice`)
     else if (own.behind === null && sameVoice(storedVoice(own.instrument), wanted)) continue
-    else if (own.approvedAt || isSyncLocked(own.sync)) refused.push(`"${own.title}" is approved or being sent, its voices are left alone`)
+    else if (isSyncLocked(own.sync)) refused.push(`"${own.title}" is being sent, its voices are left alone`)
     else revoice.push({ setId: own.setId, page, instrument: wanted, hidden: own.behind !== null })
   }
   return {

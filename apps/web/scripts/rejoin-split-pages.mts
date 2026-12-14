@@ -29,17 +29,16 @@
 // A page is left alone when its slices are not all in one set, not all read
 // (`done`), one is ignored by a person, or a slice that would be removed
 // carries a label a person set (a lower half someone made the set's
-// overview): someone has handled it. A set is left alone when it is approved
-// or known to the external archive (any sync status but `idle`), a holder of
-// unsorted pages, or has pages in work. `--include-approved` lifts the first:
-// the sign-off stays (no page is added), but the archive keeps the old pages
-// until the set is synced again.
+// overview): someone has handled it. A set is left alone when it is known to
+// the external archive (any sync status but `idle`), a holder of unsorted
+// pages, or has pages in work. `--include-synced` lifts the first: the
+// archive keeps the old pages until the set is synced again.
 //
 //   cd apps/web
 //   npx tsx --env-file=.env.local scripts/rejoin-split-pages.mts <noteSetId> [...]          # dry run
 //   npx tsx --env-file=.env.local scripts/rejoin-split-pages.mts --all                      # dry run, every set
 //   npx tsx --env-file=.env.local scripts/rejoin-split-pages.mts <noteSetId> [...] --write  # does it
-//   ... --include-approved                                                                 # also approved and synced sets
+//   ... --include-synced                                                                   # also synced sets
 
 import sharp from "sharp"
 import { getStorage } from "../src/lib/storage/index.js"
@@ -47,10 +46,10 @@ import { getStorage } from "../src/lib/storage/index.js"
 const args = process.argv.slice(2)
 const write = args.includes("--write")
 const all = args.includes("--all")
-const includeApproved = args.includes("--include-approved")
+const includeSynced = args.includes("--include-synced")
 const ids = args.filter((arg) => !arg.startsWith("--"))
 if (ids.length === 0 && !all) {
-  console.error("usage: rejoin-split-pages.mts <noteSetId> [...] | --all [--include-approved] [--write]")
+  console.error("usage: rejoin-split-pages.mts <noteSetId> [...] | --all [--include-synced] [--write]")
   process.exit(1)
 }
 
@@ -103,7 +102,6 @@ const sets = await db
     id: noteSets.id,
     title: noteSets.title,
     storageMode: noteSets.storageMode,
-    approvedAt: noteSets.approvedAt,
     externalIngestStatus: noteSets.externalIngestStatus,
     coverFileId: noteSets.coverFileId,
   })
@@ -145,8 +143,8 @@ for (const set of sets) {
     ? "holds unsorted pages, it is no note set"
     : isSyncLocked(set.externalIngestStatus)
       ? "being sent to the external archive now"
-      : (set.approvedAt || set.externalIngestStatus !== "idle") && !includeApproved
-        ? `approved or known to the external archive (sync status ${set.externalIngestStatus}); --include-approved to repair it anyway`
+      : set.externalIngestStatus !== "idle" && !includeSynced
+        ? `known to the external archive (sync status ${set.externalIngestStatus}); --include-synced to repair it anyway`
         : busy
           ? "has pages in work"
           : null

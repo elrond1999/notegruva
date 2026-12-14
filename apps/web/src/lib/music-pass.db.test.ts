@@ -175,12 +175,12 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
     expect((await readBarFacts(batch.unsorted)).size).toBe(0)
   })
 
-  it("only suggests for a set a person has approved, however clear the match", async () => {
+  it("only suggests for a set whose pages a person has all reviewed, however clear the match", async () => {
     const batch = await fourTunes()
     await connectTestDb()
-      .update(noteSets)
-      .set({ approvedAt: new Date(Date.now() + 60_000) })
-      .where(eq(noteSets.id, batch.sets[0].id))
+      .update(files)
+      .set({ pageApprovedAt: new Date() })
+      .where(eq(files.noteSetId, batch.sets[0].id))
     await queueMusicPass(batch.batchId, ORG)
     await readWaitingPages(batch)
     expect(await finishMusicPass(batch.batchId)).toMatchObject({ matched: 1, placed: 0, suggested: 1 })
@@ -296,9 +296,9 @@ describe.skipIf(!hasTestDb)("the music pass", () => {
     }
     const approved = await seedMusicBatch(spec)
     await connectTestDb()
-      .update(noteSets)
-      .set({ approvedAt: new Date(Date.now() + 60_000) })
-      .where(eq(noteSets.id, approved.sets[1].id))
+      .update(files)
+      .set({ pageApprovedAt: new Date() })
+      .where(eq(files.noteSetId, approved.sets[1].id))
     await queueMusicPass(approved.batchId, ORG)
     await readWaitingPages(approved)
     expect(await finishMusicPass(approved.batchId)).toMatchObject({ placed: 0, movedOut: 0 })

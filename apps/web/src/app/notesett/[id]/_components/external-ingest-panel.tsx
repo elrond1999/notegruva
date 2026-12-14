@@ -34,8 +34,6 @@ interface ExternalIngestStatusRowProps {
   waiting: boolean
   pipelineDone: boolean
   hasTitle: boolean
-  /** The human sign-off that gates the sync (lib/note-set-approval.ts). */
-  approved: boolean
   onCancel: () => void
   /** The login form finished (logging-in phase). */
   onLoginDone: (result: LoginResult) => void
@@ -71,7 +69,6 @@ export function ExternalIngestStatusRow({
   waiting,
   pipelineDone,
   hasTitle,
-  approved,
   onCancel,
   onLoginDone,
   onConfirmVoices,
@@ -153,13 +150,10 @@ export function ExternalIngestStatusRow({
       ? "Notesettet er ikke ferdig prosessert ennå."
       : !hasTitle
         ? "Notesettet trenger en tittel før det kan lastes opp."
-        : !approved
-          ? "Godkjenn notesettet før det lastes opp til Styreportalen."
-          : null
+        : null
     if (hint) {
-      // On a phone the pinned "Godkjenn" button already says this.
       return (
-        <Text size="2" color="gray" className={!approved && pipelineDone && hasTitle ? "hide-on-mobile" : undefined}>
+        <Text size="2" color="gray">
           {hint}
         </Text>
       )

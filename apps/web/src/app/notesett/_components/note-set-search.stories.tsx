@@ -23,7 +23,7 @@ const card = (id: string, title: string, arranger: string, composer: string | nu
   recordingArtist: null,
   fileCount: 14,
   coverFileId: null,
-  status: "voices_complete",
+  status: "in_review",
   statusDetail: "14 av 14 stemmer",
 })
 
@@ -80,9 +80,9 @@ const row = (
 
 const rows: NoteSetRowViewProps[] = [
   row("r1", "Libertango", "processing", 0, 0),
-  row("r2", "Carol of the Bells", "voices_complete", 22, 22),
+  row("r2", "Carol of the Bells", "in_review", 22, 22),
   row("r3", "A Christmas Suite", "missing_voices", 16, 18),
-  row("r4", "Home Alone", "approved", 18, 18),
+  row("r4", "Home Alone", "reviewed", 18, 18),
   row("r5", "Bohemian Rhapsody", "synced", 26, 26),
   row("r6", "Gabriellas sång", "synced", 14, 14),
 ]
@@ -93,7 +93,7 @@ const rowEntries: Record<string, FilterEntry> = Object.fromEntries(
 
 /** The home page's one list with the filter chips: the chips count the stages, a click shows one. */
 export const ListWithChips: StoryFn = () => (
-  <NoteSetSearchProvider texts={rowTexts} entries={{ ...rowEntries, rv: { review: true, status: "voices_complete" } }}>
+  <NoteSetSearchProvider texts={rowTexts} entries={{ ...rowEntries, rv: { review: true, status: "in_review" } }}>
     <Flex direction="column" gap="6" p="4">
       <Flex direction="column" gap="3">
         <NoteSetSearchField />

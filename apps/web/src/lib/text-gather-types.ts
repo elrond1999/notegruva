@@ -4,7 +4,7 @@ import type { GatherVerdict } from "@notegruva/core/pipeline"
  *  (lib/text-gather.ts). Types only, so the browser can import it. */
 
 /** Why a set gives no pages. */
-export type GatherBlock = "approved" | "published" | "uploading" | "processing" | "whole-set"
+export type GatherBlock = "reviewed" | "published" | "uploading" | "processing" | "whole-set"
 
 /** A note set with fitting pages. */
 export interface GatherSet {

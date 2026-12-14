@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest"
 import { filterChips, matchesFilter, parseStatusFilter, restoredFilter, type FilterEntry } from "./status-filter"
 
 const entries: Record<string, FilterEntry> = {
-  a: { review: true, status: "voices_complete" },
-  b: { review: false, status: "voices_complete" },
-  c: { review: false, status: "voices_complete" },
+  a: { review: true, status: "in_review" },
+  b: { review: false, status: "in_review" },
+  c: { review: false, status: "in_review" },
   d: { review: false, status: "missing_voices" },
   e: { review: false, status: "synced" },
 }
@@ -18,8 +18,8 @@ describe("matchesFilter", () => {
 
   it("shows a review set only under Trenger tilsyn, not under its stage", () => {
     expect(matchesFilter(entries.a, "review")).toBe(true)
-    expect(matchesFilter(entries.a, "voices_complete")).toBe(false)
-    expect(matchesFilter(entries.b, "voices_complete")).toBe(true)
+    expect(matchesFilter(entries.a, "in_review")).toBe(false)
+    expect(matchesFilter(entries.b, "in_review")).toBe(true)
     expect(matchesFilter(entries.b, "review")).toBe(false)
   })
 })
@@ -30,7 +30,7 @@ describe("filterChips", () => {
       ["Alle", 5],
       ["Trenger tilsyn", 1],
       ["Mangler stemmer", 1],
-      ["Klar til godkjenning", 2],
+      ["Til gjennomgang", 2],
       ["Publisert", 1],
     ])
   })
@@ -39,7 +39,7 @@ describe("filterChips", () => {
     expect(filterChips(entries, ["b", "e"], "missing_voices").map((c) => [c.key, c.count])).toEqual([
       ["all", 2],
       ["missing_voices", 0],
-      ["voices_complete", 1],
+      ["in_review", 1],
       ["synced", 1],
     ])
   })
@@ -61,6 +61,6 @@ describe("parseStatusFilter and restoredFilter", () => {
 
   it("keeps a saved filter only while some set is at that stage", () => {
     expect(restoredFilter(entries, "missing_voices")).toBe("missing_voices")
-    expect(restoredFilter(entries, "approved")).toBe("all")
+    expect(restoredFilter(entries, "reviewed")).toBe("all")
   })
 })

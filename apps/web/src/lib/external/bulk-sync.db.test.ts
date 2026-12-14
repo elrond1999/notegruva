@@ -14,7 +14,6 @@ vi.mock("./ingest-files", () => ({
   loadIngestFiles: vi.fn(async () => []),
   hasPartToSend: vi.fn(async () => true),
 }))
-vi.mock("@/lib/note-set-approval", () => ({ isApprovalCurrent: vi.fn(async () => true) }))
 vi.mock("@/lib/metrics/external", async (original) => ({
   ...(await original<typeof import("@/lib/metrics/external")>()),
   recordExternalVoices: vi.fn(),
@@ -40,7 +39,7 @@ const NO_ARCHIVE = { state: "ok", voices: null, voicesIncomplete: null, archive:
 const WITH_ENTRY = { ...NO_ARCHIVE, archive: { entries: [ENTRY], complete: true } }
 
 async function ready(title: string, patch: Partial<typeof noteSets.$inferInsert> = {}): Promise<string> {
-  return seedNoteSet({ orgId: ORG, title, pipelineStatus: "done", approvedAt: new Date(), ...patch })
+  return seedNoteSet({ orgId: ORG, title, pipelineStatus: "done", ...patch })
 }
 
 async function row(id: string) {

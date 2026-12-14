@@ -21,7 +21,7 @@ const answer = (over: Partial<GatherAnswer> = {}): GatherAnswer => ({
   unsorted: { count: 22, key: "u" },
   sets: [
     { id: "polar", title: "Polar Express", count: 8, key: "p", blocked: null, pages: [{ id: "a", version: 1 }] },
-    { id: "mambo", title: "Mambo", count: 4, key: "m", blocked: "approved", pages: [] },
+    { id: "mambo", title: "Mambo", count: 4, key: "m", blocked: "reviewed", pages: [] },
   ],
   ...over,
 })

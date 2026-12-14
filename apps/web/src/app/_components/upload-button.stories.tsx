@@ -23,7 +23,7 @@ export const NothingApproved: StoryFn = () => (
   />
 )
 
-/** The upload cannot run at all (e.g. the set is not approved). */
+/** The upload cannot run at all (e.g. a review question is open). */
 export const Disabled: StoryFn = () => (
-  <UploadButton {...base} disabled title="Godkjenn notesettet først" />
+  <UploadButton {...base} disabled title="Avgjør først hvor sidene hører hjemme" />
 )

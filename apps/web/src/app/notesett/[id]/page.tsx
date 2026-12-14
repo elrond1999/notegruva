@@ -217,11 +217,6 @@ export default async function NoteSetPage({
         latestPageAt: latestPageAt?.toISOString() ?? null,
         pendingImageEdits: fileRows.filter((f) => f.imageEditedAt != null && f.ignoredAt == null).length,
       }}
-      approval={
-        noteSet.approvedAt
-          ? { approvedAt: noteSet.approvedAt.toISOString(), approvedBy: noteSet.approvedBy }
-          : null
-      }
       initialFiles={initialFiles}
       sessionCapturedAt={session?.capturedAt?.toISOString() ?? null}
       review={review}

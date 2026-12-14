@@ -4,6 +4,7 @@
  * note sets the batch produced. Read-only; see docs/spec.md, *Batch
  * ingestion* → *The files view*.
  */
+import { latestApprovalSql, unreviewedPagesSql } from "@/lib/note-set-review-sql"
 import { db } from "@/db/index"
 import { files, ingestBatchDocuments, ingestBatches, noteSets } from "@/db/schema"
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm"
@@ -125,7 +126,6 @@ export async function loadBatchSummaries(orgId: string, limit: number): Promise<
             externalIngestStatus: noteSets.externalIngestStatus,
             uploadingUntil: noteSets.uploadingUntil,
             voiceSummary: noteSets.voiceSummary,
-            approvedAt: noteSets.approvedAt,
           })
           .from(noteSets)
           .where(and(eq(noteSets.orgId, orgId), inArray(noteSets.id, setIds)))
@@ -140,6 +140,8 @@ export async function loadBatchSummaries(orgId: string, limit: number): Promise<
             noteSetId: files.noteSetId,
             count: sql<number>`count(*)::int`,
             latestAt: sql<Date | string | null>`max(${files.createdAt})`,
+            unreviewedPages: unreviewedPagesSql,
+            latestApprovalAt: latestApprovalSql,
           })
           .from(files)
           .where(
@@ -162,7 +164,8 @@ export async function loadBatchSummaries(orgId: string, limit: number): Promise<
       fileCount: stats?.count ?? 0,
       collecting: set.uploadingUntil != null && set.uploadingUntil.getTime() > now,
       voiceSummary: parseVoiceSummary(set.voiceSummary),
-      approvedAt: set.approvedAt,
+      unreviewedPages: stats?.unreviewedPages ?? 0,
+      latestApprovalAt: toDate(stats?.latestApprovalAt ?? null),
       pagesAddedAt: set.pagesAddedAt,
       latestPageAt: toDate(stats?.latestAt ?? null),
       externalIngestStatus: set.externalIngestStatus,

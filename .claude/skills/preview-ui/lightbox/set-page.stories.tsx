@@ -6,7 +6,6 @@
  * these parts, since they import server actions (see ../SKILL.md).
  */
 import { Button, Flex, Text } from "@radix-ui/themes";
-import { ApprovalControls } from "../../../../apps/web/src/app/notesett/[id]/_components/approval-controls";
 import { FeedbackButton } from "../../../../apps/web/src/app/notesett/[id]/_components/feedback-button";
 import { MoreActionsButton } from "../../../../apps/web/src/app/notesett/[id]/_components/more-actions-button";
 import { NoteSetPanel } from "../../../../apps/web/src/app/notesett/[id]/_components/note-set-panel";
@@ -26,18 +25,17 @@ const pages = ["cover", "trumpet", "horn"].map((id) => ({
 
 function Header({
   status,
-  approved,
+  uploadReady,
   title,
   arranger,
   warning,
 }: {
   status: NoteSetStatus;
-  approved: boolean;
+  uploadReady: boolean;
   title: string;
   arranger: string[] | null;
   warning: string | null;
 }) {
-  const uploadReady = approved;
   return (
     <div className="main-content">
       <Flex direction="column" gap="6">
@@ -47,13 +45,6 @@ function Header({
           </a>
           <Flex gap="2" align="center" wrap="wrap">
             <div className="set-primary-actions">
-              <ApprovalControls
-                noteSetId="set"
-                status={status}
-                approved={approved}
-                disabledReason={null}
-                onChange={() => {}}
-              />
               <Button
                 variant="solid"
                 color="bronze"
@@ -79,7 +70,6 @@ function Header({
           status={status}
           detail={null}
           warning={warning}
-          approval={approved ? { approvedAt: "2026-11-19T12:00:00Z", approvedBy: "Kari" } : null}
         />
         <NoteSetPanel
           noteSetId="set"
@@ -108,18 +98,18 @@ function Header({
 
 export const ReadyWithWarning = () => (
   <Header
-    status="voices_complete"
-    approved={false}
+    status="in_review"
+    uploadReady={false}
     title="Kleine Speelmuziek"
     arranger={null}
     warning="19 ukategorisert"
   />
 );
 
-export const Approved = () => (
+export const Reviewed = () => (
   <Header
-    status="approved"
-    approved
+    status="reviewed"
+    uploadReady
     title="The Hunchback of Notre Dame"
     arranger={["Johan de Meij"]}
     warning={null}

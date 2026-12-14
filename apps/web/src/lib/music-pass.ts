@@ -25,7 +25,7 @@ import { files, ingestBatchDocuments, ingestBatches, manualActions, musicMatches
 import { readBarFacts } from "@/lib/bar-facts-store"
 import { parseOutcome, placeStagingPages } from "@/lib/ingest-grouping"
 import { logger } from "@/lib/log"
-import { isApprovalCurrent } from "@/lib/note-set-approval"
+import { reviewedSetIds } from "@/lib/note-set-review-sql"
 import { omrConfigured } from "@/lib/omr-auth"
 import {
   anyWaiting,
@@ -89,7 +89,7 @@ export interface MusicPassPlan {
   /** The candidate sets, for reading other sets' pages once (`otherSetReads`). */
   candidates: MusicCandidateSet[]
   /** For each candidate set: whether a page may be put in it, or taken out of it, unasked. */
-  takes: Map<string, { approved: boolean; locked: boolean }>
+  takes: Map<string, { reviewed: boolean; locked: boolean }>
 }
 
 /** Why a batch has no music pass, in words for the operator. */
@@ -99,7 +99,6 @@ interface SetRow {
   id: string
   title: string | null
   ingestTitle: string | null
-  approvedAt: Date | null
   pagesAddedAt: Date | null
   externalIngestStatus: string | null
   arranger: string[] | null
@@ -109,7 +108,6 @@ const setColumns = {
   id: noteSets.id,
   title: noteSets.title,
   ingestTitle: noteSets.ingestTitle,
-  approvedAt: noteSets.approvedAt,
   pagesAddedAt: noteSets.pagesAddedAt,
   externalIngestStatus: noteSets.externalIngestStatus,
   arranger: noteSets.arranger,
@@ -223,9 +221,10 @@ export async function loadMusicPass(
     ...unsorted.filter((r) => !byPerson.has(r.id)).map((r) => musicPage(r.id)),
     ...scanOrder.filter((r) => !byPerson.has(r.id)).map((r) => ({ ...musicPage(r.id), inSetId: r.noteSetId })),
   ]
-  const takes = new Map<string, { approved: boolean; locked: boolean }>()
+  const takes = new Map<string, { reviewed: boolean; locked: boolean }>()
+  const reviewed = await reviewedSetIds([...batchSets, ...otherSets].map((set) => set.id))
   for (const set of [...batchSets, ...otherSets]) {
-    takes.set(set.id, { approved: await isApprovalCurrent(set), locked: isSyncLocked(set.externalIngestStatus) })
+    takes.set(set.id, { reviewed: reviewed.has(set.id), locked: isSyncLocked(set.externalIngestStatus) })
   }
   return {
     ...base,
@@ -375,11 +374,11 @@ export async function finishMusicPass(batchId: string): Promise<MusicPassResult>
   const busy = new Set<string>()
   for (const { entry, verdict } of verdicts) {
     const target = pass.takes.get(verdict.setId)
-    const takes = target !== undefined && !target.approved && !target.locked
+    const takes = target !== undefined && !target.reviewed && !target.locked
     if (entry.inSetId !== undefined) {
       // A page in a set by scan order: moved, or left alone. It gets no suggestion.
       const source = pass.takes.get(entry.inSetId)
-      if (!verdict.clear || !takes || source === undefined || source.approved || source.locked) continue
+      if (!verdict.clear || !takes || source === undefined || source.reviewed || source.locked) continue
       const bySource = toMove.get(verdict.setId) ?? new Map<string, string[]>()
       bySource.set(entry.inSetId, [...(bySource.get(entry.inSetId) ?? []), entry.pageId])
       toMove.set(verdict.setId, bySource)

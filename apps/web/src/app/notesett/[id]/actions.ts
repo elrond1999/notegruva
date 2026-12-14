@@ -1017,46 +1017,6 @@ export async function markNoteSetOpened(noteSetId: string): Promise<void> {
     .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
 }
 
-export interface NoteSetApproval {
-  approvedAt: string
-  approvedBy: string | null
-}
-
-/**
- * "Godkjenn": a member has looked the set over and signs it off, which is
- * what allows the sync (docs/use-cases.md, *Workflow* → *5*). Any member may
- * approve; the sync itself stays director-only. Allowed with missing voices
- * too: the director may know the ensemble has no such part. Refused while
- * the pipeline is still running, since the pages are about to change.
- * The approval is stamped, not flagged: pages that arrive later make it
- * stale on their own (lib/note-set-status.ts).
- */
-export async function approveNoteSet(noteSetId: string): Promise<NoteSetApproval> {
-  const orgId = await requireEditableNoteSet(noteSetId)
-  const set = await db.query.noteSets.findFirst({
-    where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
-    columns: { pipelineStatus: true, reviewReason: true },
-  })
-  if (!set) throw new Error("Fant ikke notesettet")
-  if (set.pipelineStatus !== "done") throw new Error("Vent til notesettet er ferdig behandlet")
-  if (set.reviewReason) throw new Error("Avgjør først hvor sidene hører hjemme")
-  if ((await countPendingImageEdits(noteSetId)) > 0) throw new Error(PENDING_IMAGE_EDITS_REASON)
-
-  const { user } = await withAuth()
-  const seen = await observe(noteSetId)
-  const approvedAt = new Date()
-  const approvedBy = user?.email ?? null
-  await db
-    .update(noteSets)
-    .set({ approvedAt, approvedBy, updatedAt: approvedAt })
-    .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-  await recordManualAction({ action: "set.approve", orgId, noteSetId, seen })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-  return { approvedAt: approvedAt.toISOString(), approvedBy }
-}
-
 /**
  * "Gi tilbakemelding": any member mails the Notegruva team about this set
  * (docs/use-cases.md, UC-9). Nothing is stored, so a failed send throws and
@@ -1100,19 +1060,6 @@ export async function sendFeedback(noteSetId: string, message: string): Promise<
   })
 }
 
-/** "Fjern godkjenning": back to review. */
-export async function unapproveNoteSet(noteSetId: string): Promise<void> {
-  const orgId = await requireEditableNoteSet(noteSetId)
-  const seen = await observe(noteSetId)
-  await db
-    .update(noteSets)
-    .set({ approvedAt: null, approvedBy: null, updatedAt: new Date() })
-    .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-  await recordManualAction({ action: "set.unapprove", orgId, noteSetId, seen })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-}
 
 export async function deleteFile(fileId: string) {
   // Out-of-org (or missing) files read as not found, like every file action.

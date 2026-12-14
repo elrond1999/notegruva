@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import {
-  approvalIsCurrent,
   contentChangedAt,
   noteSetStatus,
   noteSetStatusDetail,
@@ -35,7 +34,8 @@ function set(overrides: Partial<NoteSetStatusInput> = {}): NoteSetStatusInput {
     fileCount: 14,
     collecting: false,
     voiceSummary: complete,
-    approvedAt: null,
+    unreviewedPages: 3,
+    latestApprovalAt: null,
     pagesAddedAt: null,
     latestPageAt: t(0),
     externalIngestStatus: "idle",
@@ -67,58 +67,60 @@ describe("noteSetStatus", () => {
     expect(noteSetStatus(set({ voiceSummary: short }))).toBe("missing_voices")
   })
 
-  it("is complete when nothing is known to be missing, including before a summary exists", () => {
-    expect(noteSetStatus(set())).toBe("voices_complete")
-    expect(noteSetStatus(set({ voiceSummary: null }))).toBe("voices_complete")
+  it("is in review when nothing is known to be missing, including before a summary exists", () => {
+    expect(noteSetStatus(set())).toBe("in_review")
+    expect(noteSetStatus(set({ voiceSummary: null }))).toBe("in_review")
     expect(
       noteSetStatus(set({ voiceSummary: { ...complete, hasOverview: false } })),
-    ).toBe("voices_complete")
+    ).toBe("in_review")
   })
 
-  it("is approved once signed off, even with missing voices", () => {
-    expect(noteSetStatus(set({ approvedAt: t(5) }))).toBe("approved")
-    expect(noteSetStatus(set({ approvedAt: t(5), voiceSummary: missing }))).toBe("approved")
+  it("is reviewed once every page has a verdict, but missing voices come first", () => {
+    expect(noteSetStatus(set({ unreviewedPages: 0 }))).toBe("reviewed")
+    expect(noteSetStatus(set({ unreviewedPages: 1 }))).toBe("in_review")
+    expect(noteSetStatus(set({ unreviewedPages: 0, voiceSummary: missing }))).toBe("missing_voices")
   })
 
-  it("drops the approval when pages arrive after it", () => {
-    // Sorted in after the sign-off.
-    expect(noteSetStatus(set({ approvedAt: t(5), pagesAddedAt: t(6) }))).toBe("voices_complete")
-    // Dropped straight onto the set's page after the sign-off.
-    expect(noteSetStatus(set({ approvedAt: t(5), latestPageAt: t(6) }))).toBe("voices_complete")
-    // Pages merged in keep their old created_at; pagesAddedAt is what counts.
-    expect(
-      noteSetStatus(set({ approvedAt: t(5), latestPageAt: t(1), pagesAddedAt: t(7), voiceSummary: missing })),
-    ).toBe("missing_voices")
+  it("goes back to review when a page with no verdict arrives", () => {
+    // The page counts are live: a new page is one more unreviewed page.
+    expect(noteSetStatus(set({ unreviewedPages: 0, pagesAddedAt: t(6) }))).toBe("reviewed")
+    expect(noteSetStatus(set({ unreviewedPages: 1, pagesAddedAt: t(6) }))).toBe("in_review")
   })
 
   it("is syncing while the upload runs, whatever else is true", () => {
-    expect(noteSetStatus(set({ externalIngestStatus: "running", approvedAt: t(5) }))).toBe("syncing")
+    expect(noteSetStatus(set({ externalIngestStatus: "running", unreviewedPages: 0 }))).toBe("syncing")
+    expect(noteSetStatus(set({ externalIngestStatus: "queued", voiceSummary: missing }))).toBe("syncing")
   })
 
-  it("is synced after a sync that covers every page", () => {
+  it("is synced after a sync that covers every page and every approval", () => {
     expect(
-      noteSetStatus(set({ approvedAt: t(5), externalIngestStatus: "done", externalIngestedAt: t(6) })),
+      noteSetStatus(set({ unreviewedPages: 0, latestApprovalAt: t(5), externalIngestStatus: "done", externalIngestedAt: t(6) })),
     ).toBe("synced")
-    // Sets synced before approval existed stay synced.
+    // Sets synced before page verdicts existed stay synced.
     expect(noteSetStatus(set({ externalIngestStatus: "done", externalIngestedAt: t(6) }))).toBe("synced")
   })
 
-  it("leaves synced when pages arrive after the sync, and needs a new approval", () => {
+  it("leaves synced when pages arrive after the sync", () => {
     const s = set({
-      approvedAt: t(5),
       externalIngestStatus: "done",
       externalIngestedAt: t(6),
       pagesAddedAt: t(9),
       voiceSummary: missing,
     })
     expect(noteSetStatus(s)).toBe("missing_voices")
-    expect(noteSetStatus({ ...s, approvedAt: t(10) })).toBe("approved")
+    expect(noteSetStatus({ ...s, voiceSummary: complete, unreviewedPages: 0 })).toBe("reviewed")
   })
 
-  it("stays approved after a failed sync so it can be retried", () => {
-    const s = set({ approvedAt: t(5), externalIngestStatus: "failed" })
-    expect(noteSetStatus(s)).toBe("approved")
-    expect(noteSetStatusDetail(s, "approved")).toBe("forrige opplasting feilet")
+  it("leaves synced when a page is approved after the sync, since the archive lacks it", () => {
+    const s = set({ unreviewedPages: 0, externalIngestStatus: "done", externalIngestedAt: t(6), latestApprovalAt: t(5) })
+    expect(noteSetStatus(s)).toBe("synced")
+    expect(noteSetStatus({ ...s, latestApprovalAt: t(7) })).toBe("reviewed")
+  })
+
+  it("stays reviewed after a failed sync so it can be retried", () => {
+    const s = set({ unreviewedPages: 0, externalIngestStatus: "failed" })
+    expect(noteSetStatus(s)).toBe("reviewed")
+    expect(noteSetStatusDetail(s, "reviewed")).toBe("forrige opplasting feilet")
   })
 })
 
@@ -134,9 +136,9 @@ describe("noteSetStatusDetail", () => {
 
   it("says a set with only a score is ready, with nothing missing", () => {
     const scoreOnly = { found: 0, total: 0, missing: [], short: [], hasOverview: true, scoreOnly: true }
-    expect(noteSetStatus(set({ voiceSummary: scoreOnly }))).toBe("voices_complete")
-    expect(noteSetStatusDetail(set({ voiceSummary: scoreOnly }), "voices_complete")).toBe("kun partitur")
-    expect(noteSetStatusDetail(set({ voiceSummary: scoreOnly }), "voices_complete", { voiceListShown: true })).toBe(
+    expect(noteSetStatus(set({ voiceSummary: scoreOnly }))).toBe("in_review")
+    expect(noteSetStatusDetail(set({ voiceSummary: scoreOnly }), "in_review")).toBe("kun partitur")
+    expect(noteSetStatusDetail(set({ voiceSummary: scoreOnly }), "in_review", { voiceListShown: true })).toBe(
       "kun partitur",
     )
   })
@@ -153,22 +155,23 @@ describe("noteSetStatusDetail", () => {
   })
 
   it("gives the ratio for a complete set, and says when there is no overview", () => {
-    expect(noteSetStatusDetail(set(), "voices_complete")).toBe("14 av 14 stemmer")
+    expect(noteSetStatusDetail(set(), "in_review")).toBe("14 av 14 stemmer")
     expect(
-      noteSetStatusDetail(set({ voiceSummary: { ...complete, hasOverview: false } }), "voices_complete"),
+      noteSetStatusDetail(set({ voiceSummary: { ...complete, hasOverview: false } }), "in_review"),
     ).toBe("ingen oversiktsside å sjekke mot")
     // The set's own page says it above the voice table instead.
     expect(
-      noteSetStatusDetail(set({ voiceSummary: { ...complete, hasOverview: false } }), "voices_complete", {
+      noteSetStatusDetail(set({ voiceSummary: { ...complete, hasOverview: false } }), "in_review", {
         voiceListShown: true,
       }),
     ).toBeNull()
-    expect(noteSetStatusDetail(set({ voiceSummary: null }), "voices_complete")).toBeNull()
+    expect(noteSetStatusDetail(set({ voiceSummary: null }), "in_review")).toBeNull()
   })
 
   it("says nothing for the stages whose label is enough", () => {
     expect(noteSetStatusDetail(set(), "processing")).toBeNull()
-    expect(noteSetStatusDetail(set({ approvedAt: t(1) }), "approved")).toBeNull()
+    // A reviewed set keeps its voice count: there is no sign-off to show instead.
+    expect(noteSetStatusDetail(set({ unreviewedPages: 0 }), "reviewed")).toBe("14 av 14 stemmer")
     expect(noteSetStatusDetail(set(), "synced")).toBeNull()
   })
 })
@@ -188,20 +191,20 @@ describe("pages with no voice", () => {
     expect(unplacedPagesText(5)).toBe("5 ukategorisert")
   })
 
-  it("never changes the status, the detail or the sign-off", () => {
+  it("never changes the status or the detail", () => {
     const s = set({ voiceSummary: unplaced(5) })
-    expect(noteSetStatus(s)).toBe("voices_complete")
-    expect(noteSetStatusDetail(s, "voices_complete")).toBe("14 av 14 stemmer")
-    expect(noteSetStatus(set({ voiceSummary: unplaced(5), approvedAt: t(5) }))).toBe("approved")
+    expect(noteSetStatus(s)).toBe("in_review")
+    expect(noteSetStatusDetail(s, "in_review")).toBe("14 av 14 stemmer")
+    expect(noteSetStatus(set({ voiceSummary: unplaced(5), unreviewedPages: 0 }))).toBe("reviewed")
     expect(voicesIncomplete(unplaced(5))).toBe(false)
   })
 
   it("warns beside every status of an analyzed set", () => {
     const s = set({ voiceSummary: unplaced(5) })
-    for (const status of ["missing_voices", "voices_complete", "approved", "syncing", "synced"] as const) {
+    for (const status of ["missing_voices", "in_review", "reviewed", "syncing", "synced"] as const) {
       expect(noteSetStatusWarning(s, status)).toBe("5 ukategorisert")
     }
-    expect(noteSetStatusWarning(set({ voiceSummary: unplaced(1) }), "voices_complete")).toBe("1 ukategorisert")
+    expect(noteSetStatusWarning(set({ voiceSummary: unplaced(1) }), "in_review")).toBe("1 ukategorisert")
   })
 
   it("stays quiet when the count is out of date, zero or not known", () => {
@@ -209,10 +212,10 @@ describe("pages with no voice", () => {
     for (const status of ["collecting", "processing", "failed"] as const) {
       expect(noteSetStatusWarning(s, status)).toBeNull()
     }
-    expect(noteSetStatusWarning(set({ voiceSummary: unplaced(0) }), "voices_complete")).toBeNull()
+    expect(noteSetStatusWarning(set({ voiceSummary: unplaced(0) }), "in_review")).toBeNull()
     // A summary stored before the count existed.
-    expect(noteSetStatusWarning(set(), "voices_complete")).toBeNull()
-    expect(noteSetStatusWarning(set({ voiceSummary: null }), "voices_complete")).toBeNull()
+    expect(noteSetStatusWarning(set(), "in_review")).toBeNull()
+    expect(noteSetStatusWarning(set({ voiceSummary: null }), "in_review")).toBeNull()
   })
 
   it("is carried from the live validation into the stored shape", () => {
@@ -223,20 +226,13 @@ describe("pages with no voice", () => {
   })
 })
 
-describe("contentChangedAt / approvalIsCurrent", () => {
+describe("contentChangedAt", () => {
   it("takes the newer of sorting and direct uploads", () => {
     expect(contentChangedAt(null, null)).toBeNull()
     expect(contentChangedAt(t(3), null)).toEqual(t(3))
     expect(contentChangedAt(null, t(4))).toEqual(t(4))
     expect(contentChangedAt(t(3), t(4))).toEqual(t(4))
     expect(contentChangedAt(t(5), t(4))).toEqual(t(5))
-  })
-
-  it("treats an approval as current until something changes after it", () => {
-    expect(approvalIsCurrent({ approvedAt: null, pagesAddedAt: null, latestPageAt: null })).toBe(false)
-    expect(approvalIsCurrent({ approvedAt: t(5), pagesAddedAt: null, latestPageAt: null })).toBe(true)
-    expect(approvalIsCurrent({ approvedAt: t(5), pagesAddedAt: null, latestPageAt: t(5) })).toBe(true)
-    expect(approvalIsCurrent({ approvedAt: t(5), pagesAddedAt: t(6), latestPageAt: t(1) })).toBe(false)
   })
 })
 
@@ -286,8 +282,8 @@ describe("parseVoiceSummary", () => {
 
 describe("noteSetStatusHint", () => {
   it("drops 'Ingen kjente mangler' when a warning is shown", () => {
-    expect(noteSetStatusHint("voices_complete", true)).toBe("Se over sidene og godkjenn notesettet.")
-    expect(noteSetStatusHint("voices_complete", false)).toMatch(/^Ingen kjente mangler/)
+    expect(noteSetStatusHint("in_review", true)).toBe("Se over sidene og godkjenn dem.")
+    expect(noteSetStatusHint("in_review", false)).toMatch(/^Ingen kjente mangler/)
   })
 
   it("keeps the stage's own hint for other stages", () => {

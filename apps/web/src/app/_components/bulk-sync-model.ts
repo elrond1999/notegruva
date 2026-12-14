@@ -4,8 +4,7 @@ import { CHECK_FAILED_SHOWN_MS, readChecking } from "./sync-check-model"
 import type { SyncQueueItem } from "./sync-queue-model"
 
 /**
- * A bulk upload to Styreportalen ("Last opp alle godkjente", or the ticked
- * sets) before its sets are in the sync queue, as it is stored for the org
+ * A bulk upload to Styreportalen (the ticked sets on the home page) before its sets are in the sync queue, as it is stored for the org
  * (`external_bulk_syncs.run`) and shown on `/notesett` and in the header's
  * activity pill. One check and one question cover every set of the run, so
  * the run is stored by itself and not on a set. The server runs the check

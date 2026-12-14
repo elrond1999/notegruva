@@ -16,7 +16,6 @@ const base = {
   waiting: false,
   pipelineDone: true,
   hasTitle: true,
-  approved: true,
   onCancel: () => {},
   onLoginDone: () => {},
   onConfirmVoices: (keys: string[], targets: EntryTargets) => console.log("confirm", keys, targets),

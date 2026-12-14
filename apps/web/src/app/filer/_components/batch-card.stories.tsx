@@ -31,7 +31,7 @@ function set(id: string, title: string | null, extra: Partial<BatchSetSummary> =
     reviewReason: null,
     reviewCandidates: [],
     pipelineStatus: "done",
-    status: "voices_complete",
+    status: "in_review",
     statusDetail: null,
     statusWarning: null,
     newMarker: "set",

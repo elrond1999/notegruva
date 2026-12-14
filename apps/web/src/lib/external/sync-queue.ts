@@ -41,7 +41,6 @@ import type { SyncQueueItem } from "@/app/_components/sync-queue-model"
 import { CHECK_STALE_MS, CHECK_UNTAKEN_MS, readSyncCheck, type SyncCheck } from "@/app/_components/sync-check-model"
 import { logger } from "@/lib/log"
 import { recordExternalSync, SyncStepClock, type ExternalSyncOutcome } from "@/lib/metrics/external"
-import { isApprovalCurrent } from "@/lib/note-set-approval"
 import { countPendingImageEdits } from "@/lib/image-edits"
 import { refreshVoiceSummary, voiceSummaryOf } from "@/lib/voice-summary"
 import { portalSink } from "./browser-sink"
@@ -136,7 +135,7 @@ export function readSyncRequest(value: unknown): SyncRequest {
 }
 
 export interface SyncBlocker {
-  code: "NOT_READY" | "MISSING_TITLE" | "NOT_APPROVED"
+  code: "NOT_READY" | "MISSING_TITLE"
   error: string
 }
 
@@ -148,8 +147,7 @@ export async function syncBlocker(set: {
   id: string
   pipelineStatus: string
   title: string | null
-  approvedAt: Date | null
-  pagesAddedAt: Date | null
+  reviewReason: string | null
 }): Promise<SyncBlocker | null> {
   if (set.pipelineStatus !== "done") {
     return { code: "NOT_READY", error: "Note set pipeline must be done before ingest" }
@@ -162,11 +160,11 @@ export async function syncBlocker(set: {
   if ((await countPendingImageEdits(set.id)) > 0) {
     return { code: "NOT_READY", error: "Note set must be re-analysed after image edits before ingest" }
   }
-  // The human sign-off (docs/use-cases.md, *Workflow* → *5*): a set is only
-  // synced once a member approved it, and that approval still covers every
-  // page it has (pages that arrived later make it stale).
-  if (!(await isApprovalCurrent(set))) {
-    return { code: "NOT_APPROVED", error: "Note set must be approved before ingest" }
+  // A review decision is open (*Trenger tilsyn*): the director has not said
+  // yet where the pages belong. There is no sign-off on the set itself: the
+  // page verdicts decide what goes up (docs/use-cases.md, *Workflow* → *5*).
+  if (set.reviewReason) {
+    return { code: "NOT_READY", error: "Note set has an open review decision" }
   }
   return null
 }

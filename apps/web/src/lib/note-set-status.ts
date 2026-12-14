@@ -3,19 +3,21 @@
  *
  * The set's tables record several independent facts: the processing
  * pipeline's own state (`pipeline_status`), whether pages are still arriving,
- * what the last analysis found about voices (`voice_summary`), whether a
- * member signed the set off (`approved_at`), and the archive sync
+ * what the last analysis found about voices (`voice_summary`), how far the
+ * page review has come (the page verdicts), and the archive sync
  * (`external_ingest_status`). The director wants one answer to "where is this
  * set, and what is it waiting for?", so this module folds those facts into a
  * single status, in workflow order:
  *
- *   collecting → processing → missing_voices | voices_complete → approved
+ *   collecting → processing → missing_voices | in_review → reviewed
  *   → syncing → synced
  *
  * with `failed` for a pipeline run that did not finish. The status is
  * derived, never stored: every stage is a function of facts that are already
  * persisted, so it cannot drift from them, and new pages automatically move a
- * set back to the stage where someone has to look at it again.
+ * set back to the stage where someone has to look at it again. There is no
+ * sign-off on the whole set: pages are approved one at a time, and the
+ * upload sends the approved ones.
  *
  * Pure and client-safe. The home page, the set's own page and the files view
  * all go through `noteSetStatus()`, so they can never disagree.
@@ -27,8 +29,8 @@ export type NoteSetStatus =
   | "processing"
   | "failed"
   | "missing_voices"
-  | "voices_complete"
-  | "approved"
+  | "in_review"
+  | "reviewed"
   | "syncing"
   | "synced"
 
@@ -38,8 +40,8 @@ export const NOTE_SET_STATUS_ORDER: readonly NoteSetStatus[] = [
   "processing",
   "failed",
   "missing_voices",
-  "voices_complete",
-  "approved",
+  "in_review",
+  "reviewed",
   "syncing",
   "synced",
 ]
@@ -127,7 +129,13 @@ export interface NoteSetStatusInput {
    *  browser is still uploading into it (the upload gate is held). */
   collecting: boolean
   voiceSummary: VoiceSummary | null
-  approvedAt: Date | null
+  /** Pages that still wait for a verdict: not ignored, not an older version,
+   *  not the cover or the overview, and neither approved nor marked for a new
+   *  scan (lib/note-set-review-sql.ts on the list pages). */
+  unreviewedPages: number
+  /** The newest `page_approved_at` among the set's pages: an approval after
+   *  the last upload means there is something new to send. */
+  latestApprovalAt: Date | null
   /** Last time batch sorting or a review decision added pages to the set. */
   pagesAddedAt: Date | null
   /** `created_at` of the newest page in the set, so a drop straight onto the
@@ -149,9 +157,9 @@ export function contentChangedAt(pagesAddedAt: Date | null, latestPageAt: Date |
 }
 
 /**
- * A sign-off (or a sync) stands only for the content it was given on. Pages
- * that arrived after it make it stale, and the set drops back to the stage
- * where someone looks at it again.
+ * A sync stands only for the content it was given on. Pages that arrived
+ * after it make it stale, and the set drops back to the stage where someone
+ * looks at it again.
  */
 export function isCurrent(stampedAt: Date | null, changedAt: Date | null): boolean {
   if (stampedAt === null) return false
@@ -159,12 +167,11 @@ export function isCurrent(stampedAt: Date | null, changedAt: Date | null): boole
   return stampedAt >= changedAt
 }
 
-export function approvalIsCurrent(input: {
-  approvedAt: Date | null
-  pagesAddedAt: Date | null
-  latestPageAt: Date | null
-}): boolean {
-  return isCurrent(input.approvedAt, contentChangedAt(input.pagesAddedAt, input.latestPageAt))
+/** The newer of two times, either of which may be missing. */
+function newer(a: Date | null, b: Date | null): Date | null {
+  if (a === null) return b
+  if (b === null) return a
+  return a > b ? a : b
 }
 
 /** Whether the voice summary reports anything a human should look at. */
@@ -181,13 +188,14 @@ export function noteSetStatus(set: NoteSetStatusInput): NoteSetStatus {
   if (set.pipelineStatus === "failed") return "failed"
   if (set.pipelineStatus !== "done") return "processing"
 
-  const changedAt = contentChangedAt(set.pagesAddedAt, set.latestPageAt)
+  // A page approved after the upload is something new to send, like a page
+  // that arrived after it.
+  const changedAt = newer(contentChangedAt(set.pagesAddedAt, set.latestPageAt), set.latestApprovalAt)
   if (set.externalIngestStatus === "done" && isCurrent(set.externalIngestedAt, changedAt)) {
     return "synced"
   }
-  if (isCurrent(set.approvedAt, changedAt)) return "approved"
   if (voicesIncomplete(set.voiceSummary)) return "missing_voices"
-  return "voices_complete"
+  return set.unreviewedPages > 0 ? "in_review" : "reviewed"
 }
 
 /**
@@ -212,15 +220,15 @@ export function noteSetStatusDetail(
       const n = summary.short.length
       return `${n} ${n === 1 ? "stemme" : "stemmer"} kan mangle sider`
     }
-    case "voices_complete":
+    case "in_review":
+    case "reviewed":
+      if (status === "reviewed" && set.externalIngestStatus === "failed") return "forrige opplasting feilet"
       if (summary?.scoreOnly) return SCORE_ONLY_TEXT
       if (summary && !hasVoicesToCheck(summary)) {
         return opts.voiceListShown ? null : "ingen oversiktsside å sjekke mot"
       }
       if (summary && summary.total > 0) return `${summary.found} av ${summary.total} stemmer`
       return null
-    case "approved":
-      return set.externalIngestStatus === "failed" ? "forrige opplasting feilet" : null
     default:
       return null
   }
@@ -235,7 +243,7 @@ export function pendingImageEditsText(count: number): string {
   return `${count} ${count === 1 ? "side" : "sider"} er endret`
 }
 
-/** Why approval and sync are refused while image edits wait. */
+/** Why the upload is refused while image edits wait. */
 export const PENDING_IMAGE_EDITS_REASON = "Analyser notesettet på nytt etter bildeendringene først"
 
 /** "1 ukategorisert", "5 ukategorisert". */
@@ -246,7 +254,7 @@ export function unplacedPagesText(count: number): string {
 /**
  * A warning that goes next to the status, on every surface that shows it:
  * the set has pages with no voice ("5 ukategorisert"). It never changes
- * the status and never blocks approval; a set can be "Klar til godkjenning"
+ * the status and never blocks the upload; a set can be "Til gjennomgang"
  * and still carry it. Null when there is nothing to warn about, when the
  * stored summary does not know the count, and while the set is not analyzed
  * (collecting, processing, failed), since the count is then out of date.
@@ -288,17 +296,17 @@ export const NOTE_SET_STATUS_TEXT: Record<
   missing_voices: {
     label: "Mangler stemmer",
     color: "orange",
-    hint: "Noen stemmer mangler, eller kan mangle sider. Se over før du godkjenner.",
+    hint: "Noen stemmer mangler, eller kan mangle sider. Se over før du laster opp.",
   },
-  voices_complete: {
-    label: "Klar til godkjenning",
+  in_review: {
+    label: "Til gjennomgang",
     color: "green",
-    hint: "Ingen kjente mangler. Se over sidene og godkjenn notesettet.",
+    hint: "Ingen kjente mangler. Se over sidene og godkjenn dem.",
   },
-  approved: {
-    label: "Godkjent",
+  reviewed: {
+    label: "Klar til opplasting",
     color: "green",
-    hint: "Godkjent og klar til å lastes opp til Styreportalen",
+    hint: "Alle sidene er vurdert. De godkjente sidene kan lastes opp til Styreportalen.",
   },
   syncing: {
     label: "Laster opp",
@@ -315,13 +323,13 @@ export const NOTE_SET_STATUS_TEXT: Record<
 
 /**
  * The one-line hint on the set's page when no detail line replaces it. A set
- * that is "Klar til godkjenning" but carries a warning (pages with no voice,
+ * that is "Til gjennomgang" but carries a warning (pages with no voice,
  * pages that need a new scan) must not say "Ingen kjente mangler" right above
  * that warning, so it drops that part.
  */
 export function noteSetStatusHint(status: NoteSetStatus, hasWarning: boolean): string {
-  if (status === "voices_complete" && hasWarning) {
-    return "Se over sidene og godkjenn notesettet."
+  if (status === "in_review" && hasWarning) {
+    return "Se over sidene og godkjenn dem."
   }
   return NOTE_SET_STATUS_TEXT[status].hint
 }

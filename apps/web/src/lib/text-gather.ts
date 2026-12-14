@@ -47,7 +47,8 @@ import type {
   UndoableGather,
 } from "@/lib/text-gather-types"
 import { createId } from "@/lib/ids"
-import { approvalIsCurrent, contentChangedAt, isCurrent } from "@/lib/note-set-status"
+import { contentChangedAt, isCurrent } from "@/lib/note-set-status"
+import { reviewedSetIds } from "@/lib/note-set-review-sql"
 import { readPageEvidence } from "@/lib/staged-page-evidence"
 import { isSyncLocked } from "@/lib/sync-lock"
 
@@ -109,7 +110,6 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
         title: noteSets.title,
         ingestTitle: noteSets.ingestTitle,
         pipelineStatus: noteSets.pipelineStatus,
-        approvedAt: noteSets.approvedAt,
         pagesAddedAt: noteSets.pagesAddedAt,
         externalIngestStatus: noteSets.externalIngestStatus,
         externalIngestedAt: noteSets.externalIngestedAt,
@@ -128,6 +128,8 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
       ),
   ])
 
+  // Sets where a person has given every page a verdict give no pages away.
+  const reviewed = await reviewedSetIds(sets.map((s) => s.id))
   // A batch still arriving or being sorted: its pages are nobody's yet.
   const arriving = new Set(batches.filter((b) => b.status !== "grouped").map((b) => b.holderId))
   const holders = new Map(
@@ -164,8 +166,8 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
               ? "processing"
               : s.externalIngestStatus === "done" && isCurrent(s.externalIngestedAt, changedAt)
                 ? "published"
-                : approvalIsCurrent({ ...s, latestPageAt: own?.latest ?? null })
-                  ? "approved"
+                : reviewed.has(s.id)
+                  ? "reviewed"
                   : null
           return [s.id, { title: s.title ?? s.ingestTitle, blocked, pages: own?.count ?? 0 }]
         }),
@@ -483,7 +485,6 @@ async function setIsSignedOff(orgId: string, noteSetId: string): Promise<boolean
   const set = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
     columns: {
-      approvedAt: true,
       pagesAddedAt: true,
       externalIngestStatus: true,
       externalIngestedAt: true,
@@ -492,8 +493,8 @@ async function setIsSignedOff(orgId: string, noteSetId: string): Promise<boolean
   if (!set) return true
   return (
     isSyncLocked(set.externalIngestStatus) ||
-    isCurrent(set.approvedAt, set.pagesAddedAt) ||
-    isCurrent(set.externalIngestedAt, set.pagesAddedAt)
+    isCurrent(set.externalIngestedAt, set.pagesAddedAt) ||
+    (await reviewedSetIds([noteSetId])).has(noteSetId)
   )
 }
 

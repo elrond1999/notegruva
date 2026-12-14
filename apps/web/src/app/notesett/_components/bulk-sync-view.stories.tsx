@@ -28,12 +28,10 @@ const base: BulkSyncState = {
   notApproved: [],
 }
 
-const view = (state: BulkSyncState, approvedCount = 4) => (
+const view = (state: BulkSyncState) => (
   <div style={{ maxWidth: 900, padding: 24 }}>
     <BulkSyncView
-      approvedCount={approvedCount}
       state={state}
-      onStart={noop}
       onConfirmVoices={noop}
       onCancel={noop}
       onDismiss={noop}
@@ -41,9 +39,6 @@ const view = (state: BulkSyncState, approvedCount = 4) => (
     />
   </div>
 )
-
-/** The button, before anything has run. */
-export const Idle: StoryFn = () => view(base)
 
 /** Some voices are new to the band's portal, across all four sets. */
 export const ConfirmVoices: StoryFn = () =>

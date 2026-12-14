@@ -72,7 +72,7 @@ const needsAnswer = item("h", "Sæterjentens Søndag", "confirm", {
   },
 })
 /**
- * "Last opp alle godkjente": one stored run for all the sets
+ * A bulk upload of ticked sets: one stored run for all the sets
  * (bulk-sync-model.ts), one row until they are queued.
  */
 const bulkBase = {
@@ -233,7 +233,7 @@ export const NothingNewOpen: StoryFn = () => (
   <Bar activity={sync([item("i", "Stille natt", "done", { finishedAt: ago(10_000), unchanged: true })])} startOpen />
 )
 
-/** "Last opp alle godkjente" was pressed and the page left: the check of all four sets goes on. */
+/** Four ticked sets were sent up and the page left: the check of all four sets goes on. */
 export const BulkChecking: StoryFn = () => <Bar activity={sync([bulkChecking])} />
 
 export const BulkCheckingOpen: StoryFn = () => <Bar activity={sync([bulkChecking, running])} startOpen />

@@ -23,8 +23,8 @@ Was:
 Becomes:
 
 > | 3 | Missing voices | **Mangler stemmer** | Processing is done, but the overview lists voices with no pages, or some voice looks like it is missing pages ("kan mangle sider"). | The director adds the pages or corrects the assignments. If the ensemble really has no third horn, the set can be uploaded as it is. |
-> | 4 | In review | **Til gjennomgang** | Processing is done and nothing is known to be missing, and some page in a voice or in the score has no verdict yet (see *Page review*). A set without an overview page lands here too (there is nothing to check against), and says so: in the status line on cards and lists, and above the voice table on the set's own page. So does a set that holds only a score and no parts: its status line says "kun partitur". | A member gives every page a verdict. |
-> | 5 | Reviewed | **Klar til opplasting** | Every page in a voice or in the score has a verdict: approved, or marked for a new scan. Ignored pages do not count. | The director uploads. |
+> | 4 | In review | **Til gjennomgang** | Processing is done and nothing is known to be missing, and some page has no verdict yet (see *Page review*; the cover, the overview, older versions and ignored pages do not count, a page with no voice does). A set without an overview page lands here too (there is nothing to check against), and says so: in the status line on cards and lists, and above the voice table on the set's own page. So does a set that holds only a score and no parts: its status line says "kun partitur". | A member gives every page a verdict. |
+> | 5 | Reviewed | **Klar til opplasting** | Every page has a verdict: approved, or marked for a new scan. The cover, the overview, older versions and ignored pages do not count. | The director uploads. |
 
 ### Changed: Core concept: Note sets → Status (the rules)
 
@@ -122,7 +122,7 @@ Was:
 
 Becomes:
 
-> Page approvals decide what goes up: **Last opp til Styreportalen** sends only the approved pages (see *5. Synchronize to the archive*). When every page in a voice or in the score has a verdict, the set is *Klar til opplasting*.
+> Page approvals decide what goes up: **Last opp til Styreportalen** sends only the approved pages (see *5. Synchronize to the archive*). When every page has a verdict, the set is *Klar til opplasting*.
 
 ### Changed: Workflow → Page review (image edits)
 
@@ -306,7 +306,7 @@ Becomes:
 
 > | `synced` | `external_ingest_status = done` and `external_ingested_at` is not older than the content |
 > | `missing_voices` | the voice summary lists missing voices or voices that may be missing pages |
-> | `in_review` | some page in a voice row or the score row has no verdict |
+> | `in_review` | some page counts and has no verdict (not ignored, not an older version, not the cover or the overview, neither approved nor marked for a new scan) |
 > | `reviewed` | otherwise |
 
 ### Changed: Note set status ("the content")
@@ -317,15 +317,15 @@ Was:
 
 Becomes:
 
-> "The content" is `contentChangedAt` = the newest of `pages_added_at` (sorting or a review decision added pages; pages moved in by a merge keep their old `created_at`, so this stamp is what counts), the newest `created_at` among the set's non-ignored pages (a drop straight onto the set), and the newest `page_approved_at` among them (a page approved after the upload). A sync older than that is stale and ignored, which is how new pages and new approvals send a set back without any flag being cleared. The list pages get the newest `page_approved_at` and the number of unreviewed pages (in a voice or the score row, not a duplicate, not ignored, with no verdict) from the same per-set aggregate query that already gives the page count, so a verdict writes one row and nothing else (see *Fast requests on the web machine*).
+> "The content" is `contentChangedAt` = the newest of `pages_added_at` (sorting or a review decision added pages; pages moved in by a merge keep their old `created_at`, so this stamp is what counts), the newest `created_at` among the set's non-ignored pages (a drop straight onto the set), and the newest `page_approved_at` among them (a page approved after the upload). A sync older than that is stale and ignored, which is how new pages and new approvals send a set back without any flag being cleared. The list pages get the newest `page_approved_at` and the number of unreviewed pages (`lib/note-set-review-sql.ts`; the set's own page counts the same with `reviewFacts` in `lib/page-verdict.ts`) from the same per-set aggregate query that already gives the page count, so a verdict writes one row and nothing else (see *Fast requests on the web machine*).
 
 ### Removed: Note set status (`approved_at` / `approved_by`)
 
 > - **`approved_at` / `approved_by`**: the human sign-off, stamped by the `approveNoteSet` server action (any member; `approved_by` is their email, like `org_allowed_senders.added_by`) and cleared by `unapproveNoteSet`. Approving requires `pipeline_status = done` and no pending review. `POST /api/ingest/external` refuses with `NOT_APPROVED` unless `isApprovalCurrent` (`lib/note-set-approval.ts`) holds, the same rule the status uses.
 
-The columns are dropped. In its place:
+No code reads the columns any more. They stay in the database for one release, since a rolling deploy keeps old machines that still select them, and are dropped after that. In their place:
 
-> `POST /api/ingest/external` and the bulk route refuse a set that is not ready (`NOT_READY`: processing not `done`, no title, a pending review, or a stamped image edit), and with approved pages only one that has none (`NOTHING_APPROVED`). There is no set-level sign-off.
+> `POST /api/ingest/external` and the bulk route refuse a set that is not ready (`NOT_READY`: processing not `done`, a pending review, or a stamped image edit; `MISSING_TITLE` with no title), and with approved pages only one that has none (`NOTHING_APPROVED`). There is no set-level sign-off.
 
 ### Changed: Image edits
 

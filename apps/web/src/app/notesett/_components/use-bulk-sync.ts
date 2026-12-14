@@ -336,9 +336,8 @@ function follow(): void {
  * parts `pages` allows (`approved`: only voices whose every page is
  * approved; a set with none is left out). The server checks the sets and
  * keeps the question, so the page may be left at any point after this
- * returns. A no-op while a run is under way. Used by "Last opp alle
- * godkjente" and by the home page's selection bar
- * (app/_components/set-selection.tsx), which uploads only the ticked sets.
+ * returns. A no-op while a run is under way. Started by the home page's
+ * selection bar (app/_components/set-selection.tsx) for the ticked sets.
  */
 export function startBulkSync(
   sets: BulkSyncSet[],
@@ -451,10 +450,10 @@ function dismiss(): void {
 }
 
 /**
- * Drives "Last opp alle godkjente" on the home page (docs/use-cases.md,
+ * Follows the home page's bulk upload of the ticked sets (docs/use-cases.md,
  * *Workflow* → *5*): one login if needed, then the server's stored run
  * (lib/external/bulk-sync.ts): one check and one confirmation (the voices to
- * create, and the existing entries first uploads go into) for every approved
+ * create, and the existing entries first uploads go into) for every ticked
  * set together, then every set into the server's sync queue at once. The
  * server uploads them one after the other, the same sync as the set's own
  * page. This only follows along, so the page may be left or the tab closed
@@ -482,7 +481,7 @@ export function useBulkSync() {
     if (settled > 0) router.refresh()
   }, [settled, router])
 
-  return { ...snapshot, start: startBulkSync, confirmVoices, cancel, dismiss, loginDone }
+  return { ...snapshot, confirmVoices, cancel, dismiss, loginDone }
 }
 
 /** Whether a run is under way, for a caller that only needs to hold back a second one. */

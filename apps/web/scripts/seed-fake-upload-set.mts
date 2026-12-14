@@ -1,4 +1,4 @@
-// Seed one approved note set to upload to the fake Styreportalen
+// Seed one note set in review to upload to the fake Styreportalen
 // (`STYREPORTALEN_FAKE=1`, src/lib/external/fake-portal.ts). Its pages are
 // blank images, not sheet music, so screenshots of it are fine. Three voices:
 // clarinet 1 has one of two pages approved (`pages-left-out`), clarinet 2 is
@@ -84,10 +84,5 @@ for (const [i, p] of pages.entries()) {
     .where(eq(files.id, id))
 }
 await refreshVoiceSummary(noteSetId)
-// After the pages, or the sign-off counts as stale.
-await db
-  .update(noteSets)
-  .set({ approvedAt: new Date(Date.now() + 1000), approvedBy: "fake@example.invalid" })
-  .where(eq(noteSets.id, noteSetId))
 console.log(noteSetId)
 process.exit(0)

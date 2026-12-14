@@ -1087,13 +1087,6 @@ body {
     flex: 1;
   }
 
-  /* "Fjern godkjenning" is the rare way back: it keeps its own width beside
-     the main button. */
-  .set-primary-actions > .rt-Button.rt-variant-ghost {
-    flex: none;
-    margin: 0;
-  }
-
   /* Nothing to do yet (still processing): no empty bar. */
   .set-primary-actions:not(:has(> :not(.hide-on-mobile))) {
     display: none;

@@ -23,16 +23,13 @@ import {
   movePagesToStaging,
   rerunAnalysis,
   type MovePagesTarget,
-  type NoteSetApproval,
 } from "../actions";
 import { PageSelectionBar } from "./page-selection-bar";
 import { SplitSuggestionBanner } from "./split-suggestion-banner";
 import { PendingEditsBanner } from "./pending-edits-banner";
-import { ApprovalControls } from "./approval-controls";
 import { StatusLine } from "./status-line";
 import {
   PENDING_IMAGE_EDITS_REASON,
-  approvalIsCurrent,
   noteSetStatus,
   noteSetStatusDetail,
   noteSetStatusWarning,
@@ -72,7 +69,7 @@ import type {
 } from "@/app/_components/types";
 import type { PipelineStatus } from "./use-note-set-state";
 import { takePendingFiles } from "@/lib/pending-files";
-import { countPageReview } from "@/lib/page-verdict";
+import { countPageReview, reviewFacts } from "@/lib/page-verdict";
 import { STAGING_HREF } from "@/lib/staging-href";
 import type { PageImageLinks } from "@/lib/file-image";
 
@@ -130,8 +127,6 @@ interface NoteSetDetailProps {
     /** Pages whose image was edited since the last analysis (lib/image-edits.ts). */
     pendingImageEdits: number;
   };
-  /** The sign-off as the server saw it; null when never approved. */
-  approval: NoteSetApproval | null;
   sessionCapturedAt: string | null;
   /** Set while batch sorting is unsure where these pages belong. */
   review: {
@@ -185,7 +180,6 @@ interface NoteSetDetailProps {
 
 export function NoteSetDetail({
   noteSet,
-  approval: serverApproval,
   initialFiles,
   sessionCapturedAt,
   review,
@@ -227,17 +221,6 @@ export function NoteSetDetail({
     count: number;
     isNew: boolean;
   } | null>(null);
-
-  // The sign-off: set optimistically by the approve control, and re-seeded
-  // from the server whenever a refresh brings a newer value.
-  const [approval, setApproval] = useState<NoteSetApproval | null>(serverApproval);
-  const serverApprovedAt = serverApproval?.approvedAt ?? null;
-  // Keyed on the timestamp, not the object: the page hands over a fresh
-  // object every render, and re-seeding on each would undo the optimistic
-  // value before the refresh lands.
-  useEffect(() => {
-    setApproval(serverApproval);
-  }, [serverApprovedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Someone looked at this set: clears its "Ny" marker (lib/new-marker.ts).
   // Done from the client so a link prefetch never counts as a visit.
@@ -734,13 +717,15 @@ export function NoteSetDetail({
 
   // Where the set stands (lib/note-set-status.ts), from what this tab knows:
   // the live voice validation rather than the stored summary, the sync as
-  // the ingest hook sees it, and the sign-off as just set or as served.
+  // the ingest hook sees it, and the page verdicts as served.
+  const reviewCounts = reviewFacts(merged);
   const statusInput: NoteSetStatusInput = {
     pipelineStatus: effectiveStatus ?? noteSet.pipelineStatus,
     fileCount: activePages.length,
     collecting: uploadInFlight,
     voiceSummary: validationSummary ? summarizeVoices(validationSummary) : null,
-    approvedAt: approval ? new Date(approval.approvedAt) : null,
+    unreviewedPages: reviewCounts.unreviewedPages,
+    latestApprovalAt: reviewCounts.latestApprovalAt,
     pagesAddedAt: noteSet.pagesAddedAt ? new Date(noteSet.pagesAddedAt) : null,
     latestPageAt: noteSet.latestPageAt ? new Date(noteSet.latestPageAt) : null,
     externalIngestStatus:
@@ -763,10 +748,9 @@ export function NoteSetDetail({
     validationSummary != null && (validationSummary.orderedRows.length > 0 || overviewPages.length > 0);
   const statusDetail = noteSetStatusDetail(statusInput, status, { voiceListShown: voiceBarShown });
   const statusWarning = noteSetStatusWarning(statusInput, status);
-  const approved = approvalIsCurrent(statusInput);
 
   // Image edits do not re-analyse the set by themselves (lib/image-edits.ts):
-  // the banner offers it, and approval and sync wait for it.
+  // the banner offers it, and the upload waits for it.
   const editsPending = pipelineDone && noteSet.pendingImageEdits > 0;
   const ingestTooltip = !pipelineDone
     ? "Notesettet er ikke ferdig prosessert ennå"
@@ -778,16 +762,9 @@ export function NoteSetDetail({
       ? PENDING_IMAGE_EDITS_REASON
       : !hasTitle
         ? "Notesettet trenger en tittel før det kan lastes opp"
-        : !approved
-          ? "Godkjenn notesettet først"
+        : review
+          ? "Avgjør først hvor sidene hører hjemme"
           : null;
-  const approveDisabledReason = review
-    ? "Avgjør først hvor sidene hører hjemme"
-    : pipelineActive || uploadInFlight
-      ? "Vent til notesettet er ferdig behandlet"
-      : editsPending
-        ? PENDING_IMAGE_EDITS_REASON
-        : null;
 
   // Pages move only between settled sets: the move itself re-runs analysis
   // on both, and a run in flight would be torn out from under it.
@@ -1000,13 +977,6 @@ export function NoteSetDetail({
                     screen and a button that cannot be used yet is left out
                     (globals.css, .set-primary-actions). */}
                 <div className="set-primary-actions">
-                <ApprovalControls
-                  noteSetId={noteSet.id}
-                  status={status}
-                  approved={approved}
-                  disabledReason={approveDisabledReason}
-                  onChange={setApproval}
-                />
                 <UploadButton
                   label={
                     ingest.phase === "done"
@@ -1094,7 +1064,6 @@ export function NoteSetDetail({
               status={status}
               detail={statusDetail}
               warning={statusWarning}
-              approval={status === "approved" || status === "synced" ? approval : null}
               rescan={rescanLabels}
               published={
                 ingest.externalUrl && !ingestBusy
@@ -1137,7 +1106,6 @@ export function NoteSetDetail({
               waiting={ingest.waiting}
               pipelineDone={pipelineDone}
               hasTitle={hasTitle}
-              approved={approved}
               onCancel={ingest.cancel}
               onLoginDone={ingest.loginDone}
               onConfirmVoices={ingest.confirmVoices}

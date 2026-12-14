@@ -9,6 +9,7 @@
  * org member gets one message. See docs/spec.md, *Batch ingestion* →
  * *Notification*.
  */
+import { latestApprovalSql, unreviewedPagesSql } from "@/lib/note-set-review-sql"
 import { db } from "@/db/index";
 import { files, ingestBatches, noteSets } from "@/db/schema";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -284,7 +285,6 @@ async function notifyBatch(
             pipelineStatus: noteSets.pipelineStatus,
             uploadingUntil: noteSets.uploadingUntil,
             voiceSummary: noteSets.voiceSummary,
-            approvedAt: noteSets.approvedAt,
             pagesAddedAt: noteSets.pagesAddedAt,
             externalIngestStatus: noteSets.externalIngestStatus,
             externalIngestedAt: noteSets.externalIngestedAt,
@@ -322,6 +322,8 @@ async function notifyBatch(
             noteSetId: files.noteSetId,
             count: sql<number>`count(*)::int`,
             latestAt: sql<Date | string | null>`max(${files.createdAt})`,
+            unreviewedPages: unreviewedPagesSql,
+            latestApprovalAt: latestApprovalSql,
           })
           .from(files)
           .where(
@@ -347,7 +349,8 @@ async function notifyBatch(
       collecting:
         row.uploadingUntil != null && row.uploadingUntil.getTime() > now,
       voiceSummary: parseVoiceSummary(row.voiceSummary),
-      approvedAt: row.approvedAt,
+      unreviewedPages: stats?.unreviewedPages ?? 0,
+      latestApprovalAt: toDate(stats?.latestApprovalAt ?? null),
       pagesAddedAt: row.pagesAddedAt,
       latestPageAt: toDate(stats?.latestAt ?? null),
       externalIngestStatus: row.externalIngestStatus,

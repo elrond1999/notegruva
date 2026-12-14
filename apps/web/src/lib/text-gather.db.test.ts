@@ -124,18 +124,22 @@ describe.skipIf(!hasTestDb)("gathering pages by a line of text", () => {
     const set = await seedSet("Mambo")
     const open = await seedPage(set, "Mambo")
     for (const [title, over] of [
-      ["Approved", { approvedAt: new Date(Date.now() + 60_000) }],
+      ["Reviewed", {}],
       ["Uploading", { externalIngestStatus: "running" as const }],
       ["Running", { pipelineStatus: "analyzing" as const }],
     ] as const) {
       const other = await seedSet(title, over)
       await seedPage(other, "Mambo")
       await seedPage(other, "Something else")
+      // Every page has a verdict: a person has looked the set over.
+      if (title === "Reviewed") {
+        await connectTestDb().update(files).set({ pageApprovedAt: new Date() }).where(eq(files.noteSetId, other))
+      }
     }
     const answer = await countGather(ORG, set, open, ["Mambo"])
     expect(new Map(answer.sets.map((s) => [s.title, s.blocked]))).toEqual(
       new Map([
-        ["Approved", "approved"],
+        ["Reviewed", "reviewed"],
         ["Uploading", "uploading"],
         ["Running", "processing"],
       ]),
