@@ -115,7 +115,8 @@ export function combinePages(pages: string[], voice: Voice) {
   for (const text of pages.slice(1)) {
     const next = parseScore(text),
       more = elements(next, "part")
-    if (more.length !== parts.length || (voice.score && names(doc) !== names(next))) throw Error("Ulike stemmer")
+    if (more.length !== parts.length || (voice.score && names(doc) !== names(next)))
+      throw Error("Ulike stemmer")
     more.forEach((part, i) => {
       for (const bar of elements(part, "measure")) parts[i].appendChild(doc.importNode(bar, true))
     })
@@ -125,4 +126,42 @@ export function combinePages(pages: string[], voice: Voice) {
   const xml = serialize(doc)
   if (xml.length > 3000000) throw Error("For stort partitur")
   return xml
+}
+
+// homr may emit a system break or volta stop as a separate, empty measure.
+// Move only these two unambiguous markers. Preserve all rests, including multirests.
+export function cleanHomrPage(xml: string) {
+  const doc = parseScore(xml)
+  const parts = elements(doc, "part")
+  if (parts.length !== 1) return xml
+  const bars = elements(parts[0], "measure")
+  for (const [i, bar] of bars.entries()) {
+    const children = Array.from(bar.childNodes).filter((n) => n.nodeType === 1) as Element[]
+    const next = bars[i + 1],
+      prev = bars[i - 1]
+    if (children.length !== 1) continue
+    const marker = children[0]
+    if (
+      marker.tagName === "print" &&
+      marker.getAttribute("new-system") === "yes" &&
+      next &&
+      elements(next, "repeat").some((r) => r.getAttribute("direction") === "forward") &&
+      !elements(next, "print").length
+    ) {
+      next.insertBefore(marker, next.firstChild)
+      parts[0].removeChild(bar)
+    } else if (
+      marker.tagName === "barline" &&
+      prev &&
+      elements(marker, "*").length === 1 &&
+      elements(marker, "ending")[0]?.getAttribute("type") === "stop"
+    ) {
+      const repeat = elements(prev, "repeat").find((r) => r.getAttribute("direction") === "backward")
+      if (repeat && !elements(prev, "ending").some((e) => e.getAttribute("type") === "stop")) {
+        repeat.parentNode!.insertBefore(elements(marker, "ending")[0], repeat)
+        parts[0].removeChild(bar)
+      }
+    }
+  }
+  return serialize(doc)
 }

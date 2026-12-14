@@ -45,6 +45,19 @@ function drawTies(note: Element) {
     tied.setAttribute("type", type)
     notation.insertBefore(tied, notation.firstChild)
   }
+  // A continuation releases the incoming tie before starting the next.
+  // homr sometimes writes the reverse order, producing a self-tie in Verovio.
+  for (const parent of [note, ...elements(note, "notations")]) {
+    const tags = Array.from(parent.childNodes).filter(
+      (n) => n.nodeName === (parent === note ? "tie" : "tied"),
+    ) as Element[]
+    if (
+      tags.length === 2 &&
+      tags[0].getAttribute("type") === "start" &&
+      tags[1].getAttribute("type") === "stop"
+    )
+      parent.insertBefore(tags[1], tags[0])
+  }
 }
 
 export function prepareNotation(doc: Document) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { sequence, type Signs } from "./navigation"
-import { frequency, soloVoice } from "./player"
+import { frequency, soloVoice, tiedLength } from "./player"
 import { midi, type Hit, type Score } from "./score"
 describe("MusicXML audition", () => {
   it("keeps the first beat before the coda on the return", () => {
@@ -69,4 +69,25 @@ it("switches repeats and D.S. independently and ignores missing targets", () => 
 })
 it("keeps a range playable when it begins inside the second ending", () => {
   expect(bars([{ times: 2 }, { ending: [2], close: true }], true, true, 2)).toEqual([2])
+})
+
+it("sounds a tie once within a measure and across it but reattacks after a jump", () => {
+  const a = { beat: 0, bar: 1, duration: 2, voice: "1", step: "C", alter: 0, octave: 4 } as Hit
+  const b = { ...a, beat: 2, tied: true },
+    c = { ...b, bar: 2, beat: 0 }
+  const score = {
+    bars: [
+      { beats: 4, hits: [a, b] },
+      { beats: 4, hits: [c] },
+    ],
+  } as Score
+  const order = [
+    { bar: 1, cut: false },
+    { bar: 2, cut: false },
+  ]
+  expect(tiedLength(score, order, 0, a, 0, 4)).toBe(6)
+  expect(tiedLength(score, order, 0, b, 0, 4)).toBe(0)
+  expect(tiedLength(score, order, 1, c, 1, 4)).toBe(0)
+  expect(tiedLength(score, order, 1, c, 0, 4)).toBe(2)
+  expect(tiedLength(score, order.slice(0, 1), 0, a, 0, 4)).toBe(4)
 })

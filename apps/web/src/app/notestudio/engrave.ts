@@ -9,7 +9,7 @@ async function init() {
   return new VerovioToolkit(await create())
 }
 let toolkit: Promise<VerovioToolkit> | undefined
-export async function engrave(score: Pick<Score, "xml">, full = false) {
+export async function engrave(score: Pick<Score, "xml">, full = false, systems = true) {
   const tk = await (toolkit ??= init())
   const doc = new DOMParser().parseFromString(score.xml, "application/xml")
   prepareNotation(doc)
@@ -19,7 +19,10 @@ export async function engrave(score: Pick<Score, "xml">, full = false) {
     pageWidth: full ? 2130 : 1850,
     pageHeight: full ? 3300 : 3250,
     scale: 50,
-    breaks: "auto",
+    breaks:
+      !full && systems && doc.querySelector('print[new-system="yes"],print[new-page="yes"]')
+        ? "encoded"
+        : "auto",
     header: "none",
     footer: "none",
     adjustPageHeight: true,

@@ -1,7 +1,7 @@
 import { it, expect, vi, beforeEach, afterEach } from "vitest"
 import { POST } from "./route"
 import { transcript } from "./transcript"
-import { combinePages, scoreResponse, cleanXML } from "@/lib/studio/xml"
+import { combinePages, scoreResponse, cleanXML, cleanHomrPage, measureCount } from "@/lib/studio/xml"
 import { shiftFor, estimate } from "@/lib/studio/types"
 const f = vi.hoisted(() => ({
   director: vi.fn(),
@@ -148,4 +148,37 @@ it("retains paired legato marks across barlines without creating ties or danglin
   const xml = transcript(JSON.stringify({ ...example, bars: ["R:12 C4:4(", "D4:4) E4:4( F4:8"] }))
   expect(xml.match(/<slur type="\w+"/g)).toEqual(['<slur type="start"', '<slur type="stop"'])
   expect(xml).not.toContain("<tie")
+})
+
+it("recognizes printed expression, rehearsal letters and an encoded line break with fixed tags", () => {
+  const xml = transcript(
+    JSON.stringify({
+      ...example,
+      bars: ["C4:4 D4:4 E4:8", "F4:16"],
+      signs: { 1: ["box:<bad/>"], 2: ["box:17", "line"] },
+      marks: { "1.1": ["mf", "accent", "crescendo", "<bad/>"], "1.3": ["staccato"], "2.1": ["stop"] },
+    }),
+  )
+  for (const mark of [
+    "<dynamics><mf/>",
+    "<accent/>",
+    "<staccato/>",
+    '<wedge type="crescendo"/>',
+    '<wedge type="stop"/>',
+    '<print new-system="yes"/>',
+    '<rehearsal enclosure="rectangle">17</rehearsal>',
+  ])
+    expect(cleanXML(xml)).toContain(mark)
+  expect(xml).not.toContain("bad")
+})
+it("moves homr's empty boundary measures without dropping rests", () => {
+  const first = '<measure><print new-system="yes"/></measure>'
+  const rest =
+    '<measure><barline location="left"><repeat direction="forward"/></barline><note><rest/><duration>4</duration></note><barline location="right"><repeat direction="backward"/></barline></measure>'
+  const last = '<measure><barline location="right"><ending number="1" type="stop"/></barline></measure>'
+  const xml = cleanHomrPage(page.replace("</part>", first + rest + last + "</part>"))
+  expect(measureCount(xml)).toBe(2)
+  expect(xml).toContain('<print new-system="yes"/><barline')
+  expect(xml).toContain('<ending number="1" type="stop"/><repeat direction="backward"/>')
+  expect(measureCount(cleanHomrPage(page.replace("</part>", rest + "</part>")))).toBe(2)
 })

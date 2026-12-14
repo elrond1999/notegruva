@@ -3,6 +3,7 @@ import { useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, typ
 import { readScore, changeNote, lengths, steps, type Hit } from "./score"
 import { savePdf } from "./pdf"
 import { seat } from "./mix"
+import { dynamics, editMark, editSpan, marksAt, spans, type Mark, type Span } from "./expression"
 import { sequence } from "./navigation"
 import { tempoPlan } from "./tempo"
 import { type Transport, warmBank, play, soloVoice, audition, type Track } from "./player"
@@ -360,6 +361,8 @@ function Workspace({
   const [bar, setBar] = useState(() => clamp(cursor.current, score.bars.length)),
     [selected, setSelected] = useState(""),
     [playing, setPlaying] = useState(!!transport.player)
+  const [span, setSpan] = useState<Span | null>(null)
+  const [systems, setSystems] = useState(true)
   const [image, setImage] = useState(part.image),
     [compare, setCompare] = useState(!!image),
     [zoom, setZoom] = useState(100)
@@ -387,6 +390,7 @@ function Workspace({
     hit = selected
       ? score.bars.find((b) => b.hits.some((h) => h.id === selected))?.hits.find((h) => h.id === selected)
       : undefined
+  const marksHere = useMemo(() => hit && marksAt(score, hit), [score, hit])
   const track = { score, sound, transpose: part.transpose }
 
   const pilot = samples.length > 1 && source === 0
@@ -511,7 +515,7 @@ function Workspace({
     let gone = false
     lastToken.current = ""
     setSvg("")
-    engrave(combined ? { xml: combined } : score, full)
+    engrave(combined ? { xml: combined } : score, full, systems)
       .then((s) => {
         if (!gone) {
           lastToken.current = ""
@@ -525,7 +529,7 @@ function Workspace({
     return () => {
       gone = true
     }
-  }, [score, combined, full])
+  }, [score, combined, full, systems])
   useEffect(() => {
     imports.set(part, xml)
     setSaved(xml === input.xml ? "" : "Endringer bare i fanen")
@@ -614,6 +618,7 @@ function Workspace({
   })
   function start() {
     setError("")
+    setSpan(null)
     setSelected("")
     setPlaying(true)
     transport.player = play(transport, bar < from || bar > to ? from : bar)
@@ -621,11 +626,13 @@ function Workspace({
   function go(i: number) {
     const target = clamp(i, n)
     setBar(target)
+    setSpan(null)
     setSelected("")
     transport.resume = undefined
     transport.player?.seek(target)
   }
   function update(next: string) {
+    setSpan(null)
     setUndo([...undo.slice(-39), xml])
     setRedo([])
     setXml(next)
@@ -646,7 +653,25 @@ function Workspace({
       setError((e as Error).message)
     }
   }
+  function mark(kind: Mark, value: string) {
+    if (!hit) return
+    try {
+      update(editMark(score, hit, kind, value))
+      if (kind === "system") setSystems(true)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
   function select(h: Hit) {
+    if (span && hit) {
+      try {
+        update(editSpan(score, hit, h, span))
+        setSpan(null)
+      } catch (e) {
+        setError((e as Error).message)
+        return
+      }
+    }
     if (!playing) setBar(h.bar)
     setSelected(h.id)
     if (!playing) audition(track, h, written)
@@ -810,6 +835,7 @@ function Workspace({
           <button
             aria-pressed={full}
             onClick={() => {
+              setSpan(null)
               setSelected("")
               setFull(!full)
               setZoom(100)
@@ -1068,6 +1094,12 @@ function Workspace({
         </details>
       )}
       <div className="ns-options ns-row">
+        {!full && /new-(?:system|page)="yes"/.test(score.xml) && (
+          <label>
+            <input type="checkbox" checked={systems} onChange={(e) => setSystems(e.target.checked)} /> Følg
+            linjeskift i noten
+          </label>
+        )}
         {part.sources.length > 1 && (
           <select aria-label="Lesemetode" value={source} onChange={(e) => choose(+e.target.value)}>
             {part.sources.map((s, i) => (
@@ -1277,13 +1309,81 @@ function Workspace({
         {full ? (
           <span>Partitur · Velg en takt for å starte der. Bytt til stemme for å redigere.</span>
         ) : hit ? (
-          <Editor hit={hit} edit={edit} drums={score.bars.some((b) => b.hits.some((h) => h.drum))} />
+          span ? (
+            <>
+              <span role="status">
+                {spans[span]} fra takt {hit.bar} · Velg sluttnoten for å legge til eller fjerne.
+              </span>
+              <button
+                onClick={() => {
+                  setSpan(null)
+                  setError("")
+                }}
+              >
+                Avbryt
+              </button>
+            </>
+          ) : (
+            <>
+              <Editor hit={hit} edit={edit} drums={score.bars.some((b) => b.hits.some((h) => h.drum))} />
+              {marksHere && (
+                <details className="ns-expression">
+                  <summary>Buer, dynamikk og takt</summary>
+                  <div className="ns-row">
+                    {!hit.rest && !hit.grace && (
+                      <>
+                        {(Object.keys(spans) as Span[]).map((k) => (
+                          <button key={k} disabled={hit.drum && k === "tie"} onClick={() => setSpan(k)}>
+                            {spans[k]}
+                          </button>
+                        ))}
+                        <label>
+                          Dynamikk{" "}
+                          <select value={marksHere.dynamic} onChange={(e) => mark("dynamic", e.target.value)}>
+                            <option value="">Ingen ny</option>
+                            {dynamics.map((d) => (
+                              <option key={d}>{d}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </>
+                    )}
+                    <label>
+                      Øvingsmerke{" "}
+                      <input
+                        key={hit.id + "-" + marksHere.rehearsal}
+                        type="text"
+                        maxLength={16}
+                        size={5}
+                        placeholder={String(hit.bar)}
+                        defaultValue={marksHere.rehearsal}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur()
+                        }}
+                        onBlur={(e) => {
+                          const label = e.target.value.trim()
+                          if (label !== marksHere.rehearsal) mark("rehearsal", label)
+                        }}
+                      />
+                    </label>
+                    <button
+                      aria-pressed={marksHere.system}
+                      disabled={hit.bar === 1}
+                      onClick={() => mark("system", marksHere.system ? "" : "yes")}
+                    >
+                      Ny linje før takten
+                    </button>
+                  </div>
+                </details>
+              )}
+            </>
+          )
         ) : (
           <span>Velg en note eller pause i avskriften for å redigere.</span>
         )}
         <span className="ns-grow" />
         <button
-          disabled={!undo.length}
+          disabled={!undo.length || !!span}
           onClick={() => {
             setRedo([xml, ...redo])
             setXml(undo.at(-1)!)
@@ -1293,7 +1393,7 @@ function Workspace({
           ↶ Angre
         </button>
         <button
-          disabled={!redo.length}
+          disabled={!redo.length || !!span}
           onClick={() => {
             setUndo([...undo, xml])
             setXml(redo[0])

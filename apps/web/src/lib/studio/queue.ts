@@ -9,7 +9,7 @@ import { getStorage } from "@/lib/storage"
 import { tokensUsd, USD_NOK } from "@/lib/metrics/cost-prices"
 import { transcript } from "@/app/api/notestudio/read/transcript"
 import { readerBlock, voices } from "./library"
-import { combinePages, scoreResponse, measureCount } from "./xml"
+import { cleanHomrPage, combinePages, scoreResponse, measureCount } from "./xml"
 import { cachedPage, fingerprint, instructions, type PagePlan } from "./reuse"
 
 function homr(image: Buffer) {
@@ -59,7 +59,7 @@ async function run(row: Row, org: string) {
       const entry = plan[index]
       const hash = fingerprint(image, voice, index, entry?.target)
       if (entry && hash !== entry.hash) throw Error("changed")
-      if (row.source === "homr") results.push(await homr(image))
+      if (row.source === "homr") results.push(cleanHomrPage(await homr(image)))
       else if (entry?.reuse) {
         results.push(await cachedPage(row.setId, voice.id, entry))
         details.push({ ...entry, usd: 0 })

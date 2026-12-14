@@ -42,3 +42,10 @@ it("discards arbitrary styles and remote fonts", () => {
     ),
   ).not.toContain("body")
 })
+it("ends the previous tie before starting another on the same note", () => {
+  const result = render(
+    '<note><tie type="start"/><tie type="stop"/><notations><tied type="start"/><tied type="stop"/></notations></note>',
+  )
+  for (const type of ["tie", "tied"])
+    expect(result(type).map((t) => t.getAttribute("type"))).toEqual(["stop", "start"])
+})

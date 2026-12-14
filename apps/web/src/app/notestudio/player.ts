@@ -7,6 +7,58 @@ export function soloVoice(score: Score, voice: string) {
   if (!voice) return score
   return { ...score, bars: score.bars.map((b) => ({ ...b, hits: b.hits.filter((h) => h.voice === voice) })) }
 }
+// Merge tied notes only along the sequence that will actually be heard.
+export function tiedLength(
+  score: Score,
+  order: Visit[],
+  index: number,
+  h: Hit,
+  previous: number,
+  beats: number,
+) {
+  const same = (n: Hit) =>
+    !n.rest &&
+    !n.grace &&
+    n.voice === h.voice &&
+    n.step === h.step &&
+    n.octave === h.octave &&
+    n.alter === h.alter
+  const bar = h.bar
+  if (h.tied) {
+    const source =
+      h.beat === 0
+        ? previous === bar - 1 && previous > 0
+          ? score.bars[previous - 1]
+          : undefined
+        : score.bars[bar - 1]
+    if (
+      source?.hits.some(
+        (n) => same(n) && n !== h && Math.abs(n.beat + n.duration - (h.beat || source.beats)) < 0.001,
+      )
+    )
+      return 0
+  }
+  let total = h.duration,
+    end = h.beat + total,
+    j = index,
+    size = beats
+  while (!order[j].cut) {
+    const step = order[j].bar
+    if (Math.abs(end - size) < 0.001) {
+      if (order[j + 1]?.bar !== step + 1) break
+      j++
+      end = 0
+      size = score.bars[step]?.beats
+    }
+    const next = score.bars[order[j].bar - 1]?.hits.find(
+      (n) => n.tied && same(n) && Math.abs(n.beat - end) < 0.001,
+    )
+    if (!next || next.duration <= 0 || next.beat + next.duration <= end) break
+    total += order[j].cut ? Math.min(1, next.duration) : next.duration
+    end = next.beat + next.duration
+  }
+  return total
+}
 export function frequency(h: Hit, shift: number) {
   return 440 * 2 ** ((midi(h.step, h.octave, h.alter) + shift - 69) / 12)
 }
@@ -161,32 +213,9 @@ export function play(state: Transport, first: number) {
       for (const track of p.tracks) {
         const bars = track.score.bars
         for (const h of bars[bar - 1]?.hits ?? []) {
-          if (
-            h.beat < beat - 1e-7 ||
-            h.beat >= end - 1e-7 ||
-            h.rest ||
-            h.grace ||
-            (h.tied && previous === bar - 1 && previous > 0)
-          )
-            continue
-          let duration = h.duration
-          for (let j = bar; !cut && order[index + j - bar + 1]?.bar === j + 1; j++) {
-            const next = bars[j]?.hits.find(
-              (n) =>
-                n.tied &&
-                n.voice === h.voice &&
-                n.step === h.step &&
-                n.octave === h.octave &&
-                n.alter === h.alter,
-            )
-            if (!next || next.beat !== 0) break
-            if (j === bar && Math.abs(h.beat + duration - beats) > 0.001) break
-            if (order[index + j - bar + 1].cut) {
-              duration += Math.min(1, next.duration)
-              break
-            }
-            duration += next.duration
-          }
+          if (h.beat < beat - 1e-7 || h.beat >= end - 1e-7 || h.rest || h.grace) continue
+          const duration = tiedLength(track.score, order, index, h, previous, beats)
+          if (!duration) continue
           const start = time + (h.beat - beat) * unit
           if (start + duration * unit > now)
             sound(
