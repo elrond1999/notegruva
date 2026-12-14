@@ -1908,6 +1908,10 @@ export function Lightbox({
     Map<string, PageVerdict | null>
   >(new Map());
   const [verdictError, setVerdictError] = useState<string | null>(null);
+  // Verdict saves since the lightbox opened. `setPageVerdict` does not
+  // re-render the set's page (a render per Enter used up the web vCPU), so
+  // closing refreshes it once, after the saves are in.
+  const verdictSavesRef = useRef<Promise<unknown>[]>([]);
   const verdictOf = useCallback(
     (page: PageEntry): PageVerdict | null =>
       verdictOverrides.has(page.id)
@@ -2179,6 +2183,7 @@ export function Lightbox({
         : verdict === "ignored"
           ? ignoreFile(variant.id)
           : unignoreFile(variant.id);
+      if (noteSetId) verdictSavesRef.current.push(save);
       save.catch((err: unknown) => {
         setVerdictOverrides((prev) => {
           const next = new Map(prev).set(variant.id, before);
@@ -2311,8 +2316,13 @@ export function Lightbox({
       );
     }
     setPendingPrimaryByGroup(new Map());
+    const saves = verdictSavesRef.current;
+    verdictSavesRef.current = [];
+    if (saves.length > 0) {
+      void Promise.allSettled(saves).then(() => router.refresh());
+    }
     onClose();
-  }, [onClose, pendingPrimaryByGroup]);
+  }, [onClose, pendingPrimaryByGroup, router]);
 
   // The voice list beside the page, for the handlers below. The host builds
   // the `voicePicker` object anew on every render, so they read the flag and
