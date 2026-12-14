@@ -57,6 +57,11 @@ propose it.
 
 1. After the yes: set `Status: approved`, write `tasks.md`, then set
    `Status: building`.
+   The owner often merges the proposal PR on its own once approved. Before
+   building on its branch, run `gh pr view <n> --json state`: when it is
+   `MERGED`, the build goes on a new branch from `origin/main` and a new PR
+   (2026-12-14: PR 55 was merged while the build was underway, and the build
+   went to PR 56 by cherry-picking onto main, no force-push).
 2. Work task by task. Tick a task only after its proof ran (a test, or the
    validate skill for that area).
 3. The delta is wrong or misses a case: fix `delta.md` first, then the code. If
@@ -70,7 +75,13 @@ In the same PR as the code:
 
 1. Apply every entry of `delta.md` to `use-cases.md` and `docs/spec/`. Reword
    where needed so the document reads as one text, with no "new:" or dates that
-   only made sense in the delta.
+   only made sense in the delta. First update the delta where the build ended
+   up different, so the archived delta says what shipped. Then
+   `python3 .claude/skills/spec-change/apply-delta.py docs/changes/<name>/delta.md`
+   (dry run; `--write` to edit) swaps every quoted Was/Becomes pair and lists
+   the prose entries as MANUAL to do by hand. Afterwards grep the documents for
+   the old words (status names, column names): the delta misses some (on
+   2026-12-14 `storage-and-database.md` still listed the dropped columns).
 2. Set `Status: done` and
    `git mv docs/changes/<name> docs/changes/archive/<YYYY-MM-DD>-<name>`.
    A folder that was never committed is untracked: `git mv` fails on it, and

@@ -190,7 +190,7 @@ function diff(file: string, other?: string) {
     }
     const fields = now === undefined ? [] : Object.keys(set).filter((k) => !same(set[k], now[k]))
     if (counts.size === 0 && fields.length === 0 && now !== undefined) continue
-    console.log(`${String(set.id)}  ${String(set.title)}${set.approved_at === null ? "" : "  [APPROVED]"}${now === undefined ? "  GONE" : ""}`)
+    console.log(`${String(set.id)}  ${String(set.title)}${now === undefined ? "  GONE" : ""}`)
     if (counts.size > 0) console.log(`  ${[...counts].map(([k, n]) => `${k} ${n}`).join(", ")}`)
     for (const k of fields) console.log(`  ${k}: ${JSON.stringify(set[k])} -> ${JSON.stringify(now?.[k])}`)
   }

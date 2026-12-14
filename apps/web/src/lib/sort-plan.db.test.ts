@@ -129,13 +129,13 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
 
     const none = parseSortPlan({ place: [], merge: [], voices: [{ page: front, like: set.pages[2] }] })
     expect((await sortPlanState(ORG, none)).refused).toHaveLength(1)
-    await db.update(noteSets).set({ approvedAt: new Date() })
+    await db.update(noteSets).set({ externalIngestStatus: "queued" })
     await db.update(files).set({ duplicateOfId: back }).where(eq(files.id, front))
     expect((await sortPlanState(ORG, plan)).refused).toHaveLength(1)
   })
 
-  it("refuses approved sets, sets held by a sync, busy sets and another org's pages, before writing", async () => {
-    const approved = await seedSet("Approved", 1, { approvedAt: new Date() })
+  it("refuses sets held by a sync, busy sets and another org's pages, before writing", async () => {
+    const sending = await seedSet("Sending", 1, { externalIngestStatus: "running" })
     const synced = await seedSet("Synced", 1, { externalIngestStatus: "queued" })
     const busy = await seedSet("Busy", 2, { pipelineStatus: "file_processing" })
     const foreign = await seedSet("Foreign", 1, { orgId: "org-b" })
@@ -144,7 +144,7 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
       ORG,
       parseSortPlan({
         place: [
-          { from: [source.id], to: approved.id, pages: [source.pages[0]] },
+          { from: [source.id], to: sending.id, pages: [source.pages[0]] },
           { from: [source.id], to: synced.id, pages: [source.pages[1]] },
           { from: [busy.id], to: "new", pages: [busy.pages[0]] },
           { to: "new", pages: foreign.pages },

@@ -9,7 +9,6 @@ vi.mock("./browser-sink", () => ({
   portalSink: () => ({ ingest }),
 }))
 vi.mock("./ingest-files", () => ({ loadIngestFiles: vi.fn(async () => []) }))
-vi.mock("@/lib/note-set-approval", () => ({ isApprovalCurrent: vi.fn(async () => true) }))
 
 const {
   STALE_SECONDS,
@@ -26,7 +25,7 @@ const { IngestAbortedError, SessionExpiredError, UploadFailedError } = await imp
 const REQUEST = { createVoices: [], targetExternalId: null, sameAs: null, pages: "all" as const }
 
 async function ready(orgId: string, title = "Loch Lomond"): Promise<string> {
-  return seedNoteSet({ orgId, title, pipelineStatus: "done", approvedAt: new Date() })
+  return seedNoteSet({ orgId, title, pipelineStatus: "done" })
 }
 
 async function row(id: string) {
@@ -221,14 +220,13 @@ describe.skipIf(!hasTestDb)("sync queue", () => {
     })
   })
 
-  it("a set that lost its approval fails instead of uploading", async () => {
-    const { isApprovalCurrent } = await import("@/lib/note-set-approval")
-    vi.mocked(isApprovalCurrent).mockResolvedValueOnce(false)
+  it("a set that got a review question after it was queued fails instead of uploading", async () => {
     const a = await ready("org-a")
     await queueSyncs("org-a", [{ noteSetId: a, request: REQUEST }])
+    await connectTestDb().update(noteSets).set({ reviewReason: "boundary" }).where(eq(noteSets.id, a))
     await runClaimedSync((await claimNextSync("run-1"))!, "run-1")
     expect(ingest).not.toHaveBeenCalled()
-    expect(((await row(a)).externalIngestError as { code: string }).code).toBe("NOT_APPROVED")
+    expect(((await row(a)).externalIngestError as { code: string }).code).toBe("NOT_READY")
   })
 
   it("a set with image edits not analysed yet fails instead of uploading", async () => {

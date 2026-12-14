@@ -108,8 +108,6 @@ async function applyMove(
     .update(noteSets)
     .set({
       ...(source.coverFileId != null && movedSet.has(source.coverFileId) ? { coverFileId: null } : {}),
-      approvedAt: null,
-      approvedBy: null,
       updatedAt: now,
     })
     .where(eq(noteSets.id, source.id))

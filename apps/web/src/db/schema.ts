@@ -167,11 +167,6 @@ export const noteSets = pgTable("note_sets", {
   // "Avvis" on that offer. Sticks through later analyses: the suggestion is
   // still stored, but not shown, and voice-dedupe runs on the whole set again.
   splitSuggestionDismissedAt: timestamp("split_suggestion_dismissed_at", { withTimezone: true }),
-  // The human sign-off, set by "Godkjenn" on the set's page. Stale, and
-  // ignored, once pages arrive after it; required before a sync.
-  // approved_by is the member's email, like org_allowed_senders.added_by.
-  approvedAt: timestamp("approved_at", { withTimezone: true }),
-  approvedBy: text("approved_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 })

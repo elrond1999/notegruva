@@ -49,8 +49,6 @@ export const storeImageEdit = async (form: FormData) => {
 };
 
 // The set page's header (set-page.stories.tsx).
-export const approveNoteSet = async () => ({ approvedAt: "2026-11-19T12:00:00Z", approvedBy: "Test" });
-export const unapproveNoteSet = noop;
 export const updateNoteSetMetadata = noop;
 export const sendFeedback = noop;
 export const abortPipeline = noop;

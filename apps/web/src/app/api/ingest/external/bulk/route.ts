@@ -1,6 +1,6 @@
 /**
- * The stored bulk upload to the portal (lib/external/bulk-sync.ts): "Last opp
- * alle godkjente" on `/notesett`, or the ticked sets.
+ * The stored bulk upload to the portal (lib/external/bulk-sync.ts): the ticked
+ * sets on `/notesett`.
  *
  * - `POST` starts the check of every set together and returns at once (202):
  *   `{ run, rejected }`. Body: `{ noteSetIds, pages? }`, the ids in upload

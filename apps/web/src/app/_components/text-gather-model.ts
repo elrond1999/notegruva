@@ -158,7 +158,7 @@ export const ownText = (own: number): string | null =>
   own > 0 ? `${pagesText(own)} i dette notesettet har også teksten.` : null
 
 const BLOCKED: Record<GatherBlock, string> = {
-  approved: "godkjent",
+  reviewed: "alle sidene er vurdert",
   published: "publisert",
   uploading: "lastes opp nå",
   processing: "behandles nå",

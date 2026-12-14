@@ -1,14 +1,8 @@
 "use client"
 
-import type { ReactNode } from "react"
 import { Button, Flex, Text } from "@radix-ui/themes"
 import { CheckMark, NoteSetStatusBadge } from "@/app/_components/note-set-status-badge"
 import { noteSetStatusHint, type NoteSetStatus } from "@/lib/note-set-status"
-
-export interface ApprovalInfo {
-  approvedAt: string
-  approvedBy: string | null
-}
 
 /** The set's entry in Styreportalen, once it has been uploaded there. */
 export interface PublishedInfo {
@@ -21,19 +15,15 @@ export interface StatusLineProps {
   status: NoteSetStatus
   /** One line of context: "mangler Tuba, Horn 2". Falls back to the stage's hint. */
   detail: string | null
-  /** The sign-off, when it still covers every page of the set. */
-  approval: ApprovalInfo | null
   /** The last upload to Styreportalen, if there was one. */
   published?: PublishedInfo | null
   /** Voices with pages flagged "Trenger ny skann" (lib/rescan.ts). A
-   *  warning only: approving and uploading still work. The voice table's
+   *  warning only: approving pages and uploading still work. The voice table's
    *  chips list them; this line only says how many. */
   rescan?: readonly string[]
   /** Pages with no voice: "5 ukategorisert" (`noteSetStatusWarning`). A
    *  warning only, like `rescan`. */
   warning?: string | null
-  /** The approve / un-approve control; a slot, since it needs server actions. */
-  actions?: ReactNode
 }
 
 function formatWhen(iso: string): string {
@@ -77,16 +67,11 @@ function RescanNote({ voices }: { voices: readonly string[] }) {
 export function StatusLine({
   status,
   detail,
-  approval,
   published,
   rescan = [],
   warning = null,
-  actions,
 }: StatusLineProps) {
   const hint = noteSetStatusHint(status, warning !== null || rescan.length > 0)
-  const approvedText = approval
-    ? `Godkjent ${formatWhen(approval.approvedAt)}${approval.approvedBy ? ` av ${approval.approvedBy}` : ""}`
-    : null
 
   if (status === "synced" && published) {
     return (
@@ -120,9 +105,7 @@ export function StatusLine({
             Publisert i Styreportalen
           </Text>
           <Text size="2" color="gray">
-            {[published.at ? `Lastet opp ${formatWhen(published.at)}` : null, approvedText]
-              .filter(Boolean)
-              .join(" · ")}
+            {published.at ? `Lastet opp ${formatWhen(published.at)}` : null}
           </Text>
           <RescanNote voices={rescan} />
           {warning && (
@@ -131,7 +114,6 @@ export function StatusLine({
             </Text>
           )}
         </Flex>
-        {actions}
         <Button asChild size="2" variant="surface" color="bronze">
           <a href={published.url} target="_blank" rel="noreferrer">
             Åpne i Styreportalen ↗
@@ -150,12 +132,6 @@ export function StatusLine({
       <Text size="2" color="gray">
         {detail ?? hint}
       </Text>
-      {approvedText && (
-        <Text size="2" color="gray">
-          {sep}
-          {approvedText}
-        </Text>
-      )}
       {published && (
         <Text size="2" color="gray">
           {sep}Sist publisert{published.at ? ` ${formatWhen(published.at)}` : ""}:{" "}
@@ -176,7 +152,6 @@ export function StatusLine({
           {warning}
         </Text>
       )}
-      {actions && <div style={{ marginLeft: "auto" }}>{actions}</div>}
     </Flex>
   )
 }

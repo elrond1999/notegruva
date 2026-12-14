@@ -25,7 +25,8 @@ const { getStorage } = await import("./storage/index.js")
 const { countPendingImageEdits, requeueEditedPages, readStartTime } = await import("./image-edits.js")
 const { startPipelineIfReady } = await import("./note-set-ready.js")
 const { processExtractOnly } = await import("./process-and-store.js")
-const { applyImageEdit, approveNoteSet, storeImageEdit } = await import("../app/notesett/[id]/actions.js")
+const { applyImageEdit, storeImageEdit } = await import("../app/notesett/[id]/actions.js")
+const { syncBlocker } = await import("./external/sync-queue.js")
 
 describe.skipIf(!hasTestDb)("image edits that wait for a re-analysis", () => {
   let blobDir = ""
@@ -103,10 +104,11 @@ describe.skipIf(!hasTestDb)("image edits that wait for a re-analysis", () => {
     expect(await countPendingImageEdits(a.noteSetId)).toBe(1)
   })
 
-  it("the set cannot be approved until a worker has read the edited page", async () => {
+  it("the set cannot be uploaded until a worker has read the edited page", async () => {
     const { noteSetId, fileIds } = await seedSet(2)
+    const asSynced = { id: noteSetId, pipelineStatus: "done", title: "Loch Lomond", reviewReason: null }
     await applyImageEdit(fileIds[0], { rotation: 90, crop: null })
-    await expect(approveNoteSet(noteSetId)).rejects.toThrow("Analyser notesettet på nytt")
+    expect(await syncBlocker(asSynced)).toMatchObject({ code: "NOT_READY" })
 
     // Only the edited page is queued, with only its extract stage to run.
     expect(await requeueEditedPages(noteSetId)).toBe(1)
@@ -124,7 +126,7 @@ describe.skipIf(!hasTestDb)("image edits that wait for a re-analysis", () => {
     await readAsWorker(noteSetId, fileIds[0])
     expect((await fileOf(fileIds[0])).status).toBe("done")
     expect(await countPendingImageEdits(noteSetId)).toBe(0)
-    await expect(approveNoteSet(noteSetId)).resolves.toMatchObject({ approvedBy: "a@example.com" })
+    expect(await syncBlocker(asSynced)).toBeNull()
   })
 
   it("an edit saved while the page was being read still waits", async () => {

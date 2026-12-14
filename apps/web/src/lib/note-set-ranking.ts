@@ -7,8 +7,8 @@
  * Three orders, picked with the chips above the list:
  *
  * - `closest` (default): sets still being read first (they are moving), then
- *   approved sets (they only wait for the upload). Then the sets that wait for
- *   an approval: the ones with an overview page first, since only those can
+ *   reviewed sets (they only wait for the upload). Then the sets in review:
+ *   the ones with an overview page first, since only those can
  *   be checked against a voice list, then the ones without. Failed sets last.
  *   Inside each of these by stage (ready before missing voices), then by the
  *   share of voices found, then by page count.
@@ -48,8 +48,8 @@ export interface NoteSetRankInput {
 }
 
 /**
- * Order for `closest`: lower comes first. A set that waits for an approval
- * and has no overview page goes below every such set that has one, whatever
+ * Order for `closest`: lower comes first. A set in review with no overview
+ * page goes below every such set that has one, whatever
  * its stage: "ready" with no voice list to check against is a weaker claim
  * than "missing voices" against a list.
  */
@@ -59,9 +59,9 @@ function closestRank(set: NoteSetRankInput): number {
     case "collecting":
     case "processing":
       return 0
-    case "approved":
+    case "reviewed":
       return 1
-    case "voices_complete":
+    case "in_review":
       return noOverview ? 4 : 2
     case "missing_voices":
       return noOverview ? 5 : 3

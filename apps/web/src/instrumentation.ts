@@ -604,12 +604,11 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     )
 
     // Note set status (docs/spec.md, *Note set status*): the stored gist of
-    // the last voice validation, and the human sign-off that gates the sync.
+    // the last voice validation. The set's sign-off (`approved_at`,
+    // `approved_by`) was dropped; no code reads those columns any more. They
+    // are dropped from the database in a later release, once no machine runs
+    // code that still selects them (a rolling deploy keeps old ones a while).
     await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "voice_summary" jsonb`)
-    await db.execute(
-      sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "approved_at" timestamp with time zone`,
-    )
-    await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "approved_by" text`)
 
     // The once-per-set look for the same song after analysis
     // (lib/note-set-duplicates.ts).

@@ -10,7 +10,6 @@ vi.mock("./browser-sink", () => ({
   portalSink: () => ({ readPortal, ingest: vi.fn() }),
 }))
 vi.mock("./ingest-files", () => ({ loadIngestFiles: vi.fn(async () => []) }))
-vi.mock("@/lib/note-set-approval", () => ({ isApprovalCurrent: vi.fn(async () => true) }))
 vi.mock("@/lib/metrics/external", async (original) => ({
   ...(await original<typeof import("@/lib/metrics/external")>()),
   recordExternalVoices: vi.fn(),
@@ -32,7 +31,7 @@ const ENTRY = {
 }
 
 async function ready(patch: Partial<typeof noteSets.$inferInsert> = {}): Promise<string> {
-  return seedNoteSet({ orgId: ORG, title: "Loch Lomond", pipelineStatus: "done", approvedAt: new Date(), ...patch })
+  return seedNoteSet({ orgId: ORG, title: "Loch Lomond", pipelineStatus: "done", ...patch })
 }
 
 async function row(id: string) {

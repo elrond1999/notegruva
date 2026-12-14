@@ -182,3 +182,28 @@ export function countPageReview(
   }
   return { total, approved, rescan }
 }
+
+/**
+ * The two review facts a set's status needs (lib/note-set-status.ts), from
+ * its pages: how many still wait for a verdict, and when a page was last
+ * approved. The same rule as `unreviewedPagesSql` / `latestApprovalSql`
+ * (lib/note-set-review-sql.ts) on the list pages: an ignored page, an older
+ * version, the cover and the overview do not count, and a rescan mark counts
+ * as a verdict.
+ */
+export function reviewFacts(
+  pages: ReadonlyArray<PageVerdictFields & { duplicateOfId?: string | null; pageCategory?: string | null }>,
+): { unreviewedPages: number; latestApprovalAt: Date | null } {
+  let unreviewedPages = 0
+  let latest: string | null = null
+  for (const p of pages) {
+    if (p.ignoredAt) continue
+    if (p.pageApprovedAt && (latest === null || new Date(p.pageApprovedAt) > new Date(latest))) {
+      latest = p.pageApprovedAt
+    }
+    if (p.duplicateOfId) continue
+    if (p.pageCategory === "cover" || p.pageCategory === "overview") continue
+    if (pageVerdict(p) === null) unreviewedPages++
+  }
+  return { unreviewedPages, latestApprovalAt: latest === null ? null : new Date(latest) }
+}

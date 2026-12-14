@@ -36,8 +36,6 @@ export const MANUAL_ACTIONS = [
   "set.metadata.edit",
   "set.expected-voices.edit",
   "set.cover.set",
-  "set.approve",
-  "set.unapprove",
   "set.keep-as-new",
   "set.merge",
   "set.split.apply",
@@ -95,7 +93,6 @@ interface SetState {
   coverFileId: string | null
   pipelineStatus: string
   reviewReason: string | null
-  approvedAt: string | null
   createdAt: string
 }
 
@@ -193,7 +190,6 @@ export async function observe(noteSetId: string, fileIds: string[] = []): Promis
         coverFileId: true,
         pipelineStatus: true,
         reviewReason: true,
-        approvedAt: true,
         createdAt: true,
       },
     })
@@ -246,7 +242,7 @@ export async function observe(noteSetId: string, fileIds: string[] = []): Promis
     }
 
     return {
-      set: set ? { ...set, approvedAt: iso(set.approvedAt), createdAt: set.createdAt.toISOString() } : null,
+      set: set ? { ...set, createdAt: set.createdAt.toISOString() } : null,
       pages: pageRows.map(({ cleanAnalysis, ...page }) => ({
         ...page,
         ignoredAt: iso(page.ignoredAt),

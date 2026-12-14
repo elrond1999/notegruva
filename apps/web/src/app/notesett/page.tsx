@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic"
 
+import { latestApprovalSql, unreviewedPagesSql } from "@/lib/note-set-review-sql"
 import { db } from "@/db/index"
 import { noteSets, files, ingestBatches, externalSessions } from "@/db/schema"
 import { and, desc, eq, gt, isNull, ne, or, sql, count } from "drizzle-orm"
@@ -47,7 +48,7 @@ import { readOrgBulkRun } from "@/lib/external/bulk-sync"
 import { kickSyncQueue } from "@/lib/external/sync-queue"
 import { countRescanPages } from "@/lib/rescan"
 import { activeSyncLine } from "../_components/sync-queue-model"
-import { isSyncCheckOpen, readSyncCheck } from "../_components/sync-check-model"
+import { readSyncCheck } from "../_components/sync-check-model"
 import type { SyncProgressState } from "../_components/sync-steps"
 import { previewLinkById } from "@/lib/page-image-links"
 
@@ -79,8 +80,9 @@ export default async function NoteSettPage() {
       lastOpenedAt: noteSets.lastOpenedAt,
       uploadingUntil: noteSets.uploadingUntil,
       voiceSummary: noteSets.voiceSummary,
-      approvedAt: noteSets.approvedAt,
       fileCount: count(files.id),
+      unreviewedPages: unreviewedPagesSql,
+      latestApprovalAt: latestApprovalSql,
       processedCount: sql<number>`count(${files.id}) filter (where ${files.status} in ('done', 'failed'))::int`,
       latestPageAt: sql<Date | string | null>`max(${files.createdAt})`,
       fallbackFileId: sql<string | null>`(
@@ -152,7 +154,8 @@ export default async function NoteSettPage() {
         stagingOf.get(s.id)?.status === "open" ||
         (s.uploadingUntil != null && s.uploadingUntil.getTime() > now),
       voiceSummary: parseVoiceSummary(s.voiceSummary),
-      approvedAt: s.approvedAt,
+      unreviewedPages: s.unreviewedPages,
+      latestApprovalAt: toDate(s.latestApprovalAt),
       pagesAddedAt: s.pagesAddedAt,
       latestPageAt: toDate(s.latestPageAt),
       externalIngestStatus: s.externalIngestStatus,
@@ -172,9 +175,6 @@ export default async function NoteSettPage() {
   // for the director's decision (docs/use-cases.md, UC-7).
   const review = sets.filter((s) => s.reviewReason)
   const settled = sets.filter((s) => !s.reviewReason)
-  // A set at the check before its upload (started from its own page) is on
-  // its way up already (sync-check-model.ts).
-  const checkOpen = new Set(sets.filter((s) => isSyncCheckOpen(s.externalSyncCheck, now)).map((s) => s.id))
   const processing = sets.some(
     (s) =>
       s.status === "collecting" ||
@@ -201,15 +201,6 @@ export default async function NoteSettPage() {
     readOrgBulkRun(orgId),
   ])
   const locked = demo.demo && demo.exhausted
-  // "Last opp alle godkjente": approval needs a human, the upload does not, so
-  // any member pushes everything approved at once (docs/use-cases.md,
-  // *Workflow* → *5*). The sync refuses a set without a title, so leave those out,
-  // and a set whose own upload is at its check: with nothing else to send,
-  // the button is not shown.
-  const bulkSets = settled.flatMap((s) => {
-    const title = s.title?.trim()
-    return s.status === "approved" && title && !checkOpen.has(s.id) ? [{ id: s.id, title }] : []
-  })
   // Sets the server is uploading now (lib/external/sync-queue.ts), so the
   // bulk upload's progress shows again after a reload or in another tab.
   const syncingSets = sets.flatMap((s) =>
@@ -318,7 +309,7 @@ export default async function NoteSettPage() {
                 <DemoNotice used={demo.used} limit={demo.limit} supportEmail={SUPPORT_EMAIL} />
               )}
 
-              <BulkSync sets={bulkSets} syncing={syncingSets} run={bulkRun} sessionCaptured={!!session?.capturedAt} />
+              <BulkSync syncing={syncingSets} run={bulkRun} />
 
               {sets.length === 0 ? (
                 <Flex direction="column" gap="6">

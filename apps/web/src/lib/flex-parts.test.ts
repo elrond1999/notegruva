@@ -139,12 +139,13 @@ describe("the status of a flex set", () => {
       fileCount: 4,
       collecting: false,
       voiceSummary: summary,
-      approvedAt: null,
+      unreviewedPages: 1,
+      latestApprovalAt: null,
       pagesAddedAt: null,
       latestPageAt: null,
       externalIngestStatus: "idle" as const,
       externalIngestedAt: null,
     }
-    expect(noteSetStatusDetail(set, "voices_complete")).toBe("4 av 4 stemmer")
+    expect(noteSetStatusDetail(set, "in_review")).toBe("4 av 4 stemmer")
   })
 })
