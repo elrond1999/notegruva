@@ -138,6 +138,13 @@ have the music flag. In development only, `STUDIO_DEV_MUSIC_ORG` can grant
 manual local homr access to one explicitly opted-in test organization.
 It has no effect on the AI flag or on automatic matching.
 
-The default web image does not include Python, homr or the weights. Leave
-the interpreter unset there. Enabling this option on a host requires provisioning
-the reader and its dependencies alongside the web process first.
+The staging Fly config selects the web image variant `studio-homr`.
+It uses the same installer, CPU weights and `HomrReader` as this service.
+The web worker runs the reader directly to retain MusicXML. The matching
+service still returns only bar facts. No connection to a production OMR
+service is needed. The Docker build checks reader initialization offline.
+The default web image skips the reader and weights.
+
+The owner must enable the organization's `music` flag in WorkOS for staging.
+This is the same flag used for music matching. Check the matching configuration
+before enabling it. An order in Notestudio always requires director confirmation.

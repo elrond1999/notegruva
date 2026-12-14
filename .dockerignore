@@ -26,8 +26,12 @@ tmp
 
 # Things the runtime doesn't need
 docs
-# The OMR service is Python with an image of its own (apps/omr/Dockerfile).
-apps/omr
+# Only the optional staging reader needs these files.
+apps/omr/*
+!apps/omr/install-homr.sh
+!apps/omr/service.py
+!apps/omr/bar_facts.py
+!apps/omr/studio.py
 examples
 scripts
 README.md

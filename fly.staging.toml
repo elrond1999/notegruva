@@ -6,6 +6,7 @@ kill_timeout = '1m0s'
   dockerfile = "Dockerfile"
 
   [build.args]
+    WEB_VARIANT = "studio-homr"
     NEXT_PUBLIC_WORKOS_REDIRECT_URI = 'https://notegruva-elrond1999.fly.dev/callback'
 
 [env]

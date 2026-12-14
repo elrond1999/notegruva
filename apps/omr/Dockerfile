@@ -18,14 +18,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 \
  && rm -rf /var/lib/apt/lists/*
 
-# homr (AGPL-3.0), pinned: bar_facts.py is written against what 0.7.1 writes.
-RUN pip install 'homr[cpu]==0.7.1'
-
-# homr's model weights (CC BY-SA 4.0) go into the image, so a cold boot
-# downloads nothing. The same call as the service makes (service.py,
-# `HomrReader`): the CPU models, and no title OCR models, since the service
-# never reads a title.
-RUN python3 -c "from homr.main import download_weights; download_weights(False, False, False)"
+COPY install-homr.sh /tmp/install-homr.sh
+RUN sh /tmp/install-homr.sh python3
 
 RUN useradd --create-home --uid 10001 omr
 WORKDIR /app

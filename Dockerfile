@@ -8,7 +8,22 @@
 # the API surface our code links against.
 
 ARG PLAYWRIGHT_VERSION=v1.59.1
-FROM mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}-noble
+ARG WEB_VARIANT=base
+FROM mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}-noble AS base
+
+# Staging only. Cache the models separately from changes to the web app.
+FROM base AS studio-homr
+ENV STUDIO_HOMR_PYTHON=/opt/homr/bin/python
+COPY apps/omr/install-homr.sh /tmp/install-homr.sh
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-venv libglib2.0-0t64 libgomp1 \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/homr \
+ && sh /tmp/install-homr.sh "$STUDIO_HOMR_PYTHON"
+COPY apps/omr/service.py apps/omr/bar_facts.py apps/omr/studio.py /app/apps/omr/
+RUN --network=none cd /app/apps/omr && "$STUDIO_HOMR_PYTHON" -c 'from service import HomrReader; HomrReader()'
+
+FROM ${WEB_VARIANT} AS web
 
 # Note: NODE_ENV is *not* set yet — pnpm@9 skips devDependencies when
 # NODE_ENV=production, but the build needs them (turbo, next, typescript,
