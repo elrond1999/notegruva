@@ -472,7 +472,7 @@ the user's Chrome ones: the first load lands on the WorkOS sign-in page
 which carries their localhost session (see the smoke-check section below).
 The empty database also has no set for their org, so a page to click on has to
 be seeded with their WorkOS org id (the pattern is `seedSet` in
-`src/lib/image-edits.db.test.ts`).
+`src/lib/image-edits.db.test.ts`). The quickest way to get that id: in the app, open **Flere valg → Nytt tomt notesett** on `/notesett`, then `psql "$DATABASE_URL" -Atc "select id, org_id from note_sets"` gives the set and the org, and pending `files` rows inserted into it make a set that is "processing" with no worker touching it (2026-12-14, used to watch the set page's polling with `performance.getEntriesByType("resource")`). On 2026-12-14 the pane was already signed in to `localhost:3000` (an earlier sign-in had stuck), while Claude in Chrome was not connected: try the pane before asking the user to sign in. To test a hidden tab there, override `document.hidden` with `Object.defineProperty` and dispatch `visibilitychange`; the pane's own "hidden" state does not set it.
 
 A script killed without Ctrl-C orphans the postmaster. `find "$TMPDIR"
 -maxdepth 1 -name 'notegruva-pg-*'` finds its data dir; `pg_ctl -D <dir> -m
