@@ -474,6 +474,14 @@ The empty database also has no set for their org, so a page to click on has to
 be seeded with their WorkOS org id (the pattern is `seedSet` in
 `src/lib/image-edits.db.test.ts`). The quickest way to get that id: in the app, open **Flere valg → Nytt tomt notesett** on `/notesett`, then `psql "$DATABASE_URL" -Atc "select id, org_id from note_sets"` gives the set and the org, and pending `files` rows inserted into it make a set that is "processing" with no worker touching it (2026-12-14, used to watch the set page's polling with `performance.getEntriesByType("resource")`). On 2026-12-14 the pane was already signed in to `localhost:3000` (an earlier sign-in had stuck), while Claude in Chrome was not connected: try the pane before asking the user to sign in. To test a hidden tab there, override `document.hidden` with `Object.defineProperty` and dispatch `visibilitychange`; the pane's own "hidden" state does not set it.
 
+**Does a server action re-render the page?** `read_network_requests` lists the action POSTs but often has no body for them. Wrap `fetch` in the page first, then fire the action (a key, a click):
+
+```js
+window.__acts = []; const of = window.fetch; window.fetch = async (i, init) => { const h = init?.headers ?? {}; const act = h["Next-Action"] ?? h["next-action"]; const r = await of(i, init); if (act) { const t = await r.clone().text(); window.__acts.push({ body: String(init?.body).slice(0, 120), bytes: t.length, head: t.slice(0, 200) }) } return r }
+```
+
+An answer whose first row has `"f":""` and is a few hundred bytes carried no page; one that renders the page is many kilobytes. Used 2026-12-14 to prove the page verdict stopped rendering the set page (124 bytes after the fix). The seeded set (`seed-fake-upload-set.mts`) has blank pages, so the lightbox may be screenshotted there.
+
 A script killed without Ctrl-C orphans the postmaster. `find "$TMPDIR"
 -maxdepth 1 -name 'notegruva-pg-*'` finds its data dir; `pg_ctl -D <dir> -m
 immediate stop` and `rm -rf <dir>` clean it up.
