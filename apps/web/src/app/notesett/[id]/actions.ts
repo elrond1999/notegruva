@@ -187,9 +187,18 @@ export async function setPageVerdict(
     seen,
     after: { verdict, useInstead: useInstead ?? null, ignoredChanged, rescanChanged },
   })
-  if (ignoredChanged) await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
-  if (rescanChanged) revalidatePath("/ny-skann")
+  // No revalidatePath for an approval or a rescan mark: any revalidatePath in
+  // an action re-renders the page it was called from in the response, here
+  // the whole set page, and Enter in the lightbox fires this many times a
+  // minute. That used up the web vCPU's balance on 2026-12-14
+  // (docs/spec/processing-pipeline.md, *Fast requests on the web machine*).
+  // The lightbox shows the verdict itself and refreshes the page once when it
+  // closes; /ny-skann is dynamic and reads the marks fresh on every visit.
+  // Ignoring a page changes the voice list, so it still re-renders.
+  if (ignoredChanged) {
+    await refreshVoiceSummary(noteSetId)
+    revalidatePath(`/notesett/${noteSetId}`)
+  }
 }
 
 async function isPageIgnored(fileId: string): Promise<boolean> {
