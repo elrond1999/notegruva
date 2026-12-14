@@ -57,6 +57,11 @@ propose it.
 
 1. After the yes: set `Status: approved`, write `tasks.md`, then set
    `Status: building`.
+   The owner often merges the proposal PR on its own once approved. Before
+   building on its branch, run `gh pr view <n> --json state`: when it is
+   `MERGED`, the build goes on a new branch from `origin/main` and a new PR
+   (2026-12-14: PR 55 was merged while the build was underway, and the build
+   went to PR 56 by cherry-picking onto main, no force-push).
 2. Work task by task. Tick a task only after its proof ran (a test, or the
    validate skill for that area).
 3. The delta is wrong or misses a case: fix `delta.md` first, then the code. If
