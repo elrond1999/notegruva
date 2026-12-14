@@ -110,6 +110,11 @@ A fact about a set that needs a look but is not a stage (pages with no voice, "5
 
 ## Reusable pieces to reach for
 
+- **Filter pills with a count** (the home page's status chips, a set's voice
+  chips): `FilterChip` in `app/_components/filter-chip.tsx`. Every filter bar
+  in the app uses it, so they all look the same: soft and round in their own
+  colour, with a ring (`.filter-chip` in `globals.css`) on the picked one.
+  Do not build a filter bar from a plain `Button` (owner, 2026-12-14).
 - **Picking one of the org's note sets** (search on title and arranger, likely
   matches first, optional "Nytt notesett" row): `NoteSetPicker` in
   `app/notesett/_components/note-set-picker.tsx`. The caller owns `open` and

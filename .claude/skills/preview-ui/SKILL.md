@@ -92,6 +92,9 @@ node ../../.claude/skills/preview-ui/shot.mjs --serve --stories <story-id> [<id>
 `entries`): handy for picking arguments for `shot.mjs` without opening the browser.
 `shot.mjs` reads it first and stops with the list of ids it does not know, so a typo
 or a stale server is reported, not shot as an error page.
+`--stories` takes every argument after it as an id, so put `--out <dir>` before
+`--stories` (after it, the dir is read as an unknown story id). Without `--out`,
+shots land in `apps/web/.storybook-shots/`.
 A story id comes from the file's `export default { title }`, not its path: `title:
 "External Ingest Status Row"` and `export const DoneNotApproved` give
 `external-ingest-status-row--done-not-approved` (a path-based guess failed, 2026-12-02).
