@@ -18,8 +18,6 @@ const ACTION_FILES = [
 ]
 
 const NOT_LOGGED: Record<string, string> = {
-  getFileStatuses: "a read",
-  getNoteSetStatus: "a read",
   unsortedPageCount: "a read",
   gatherCount: "a read",
   rescanPageCount: "a read",

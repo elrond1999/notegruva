@@ -15,8 +15,12 @@ import {
 } from "./activity-model"
 import { ActivityPillView } from "./activity-pill-view"
 
-/** How often the pill looks while something runs, and while nothing does. */
-const BUSY_POLL_MS = 3_000
+/**
+ * How often the pill looks while something runs, and while nothing does. Every
+ * open tab polls, and each poll is a request on the `web` machine, so not
+ * faster than this (docs/spec/processing-pipeline.md, *Client safe-to-leave contract*).
+ */
+const BUSY_POLL_MS = 10_000
 const IDLE_POLL_MS = 30_000
 /** Finished uploads this browser has seen in the popover (`finishedKey`), so their pill does not come back. */
 const SEEN_KEY = "notegruva.sync-queue.seen"
