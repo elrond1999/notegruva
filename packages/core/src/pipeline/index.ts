@@ -22,6 +22,8 @@ export {
   usableTitle,
 } from "./group-pages.js"
 export { clusterStagedPages, groupSuggestions, suggestSetsForStagedPages } from "./staging-match.js"
+export { CLIPPED_MARGIN, clippedLetters, edgeLines, lettersGained, preferWholeCopies } from "./clipped-copy.js"
+export type { CopyText, DuplicateLink, PreferWholeOptions, PreferWholeResult } from "./clipped-copy.js"
 export { HEADER_BAND, runningTitles } from "./running-titles.js"
 export {
   countGatherSongs,

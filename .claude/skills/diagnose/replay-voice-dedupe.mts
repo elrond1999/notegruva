@@ -56,6 +56,7 @@ import type { VoiceDedupeFileInput } from "../../../packages/core/src/pipeline/s
 import { pageDifference, readPageIdentity } from "../../../packages/core/src/pipeline/page-identity.js"
 import type { PageIdentity } from "../../../packages/core/src/pipeline/page-identity.js"
 import { hasVariableClef } from "../../../packages/parser/src/index.js"
+import { edgeLines } from "../../../packages/core/src/pipeline/clipped-copy.js"
 
 const STAGE_SQL = `select sr.note_set_id, d->>'fileId' as file_id, d->>'duplicateOfId' as prim from stage_runs sr cross join lateral jsonb_array_elements(sr.result->'duplicates') d where sr.stage = 'dedupe' and sr.file_id is null and sr.status = 'done' and sr.created_at = (select max(s2.created_at) from stage_runs s2 where s2.note_set_id = sr.note_set_id and s2.stage = 'dedupe' and s2.file_id is null and s2.status = 'done')`
 
@@ -213,6 +214,7 @@ for (const [setId, ps] of sets) {
       ...(p.imageHash ? { imageHash: p.imageHash } : {}),
       ...(fullText ? { fullText } : {}),
       ...(p.rawLines ? { rawLines: p.rawLines.map((l) => l.text ?? "") } : {}),
+      ...(p.rawLines ? { edgeLines: edgeLines(p.rawLines.map((l) => ({ text: l.text ?? "", centerY: l.centerY })), p.pageHeight ?? undefined) } : {}),
       ...(voice.pageIndex !== undefined ? { pageIndex: voice.pageIndex } : {}),
       ...(pg?.pageOrder?.first ? { firstPage: true } : {}),
       ...(voice.clef ? { clef: voice.clef as never } : {}),

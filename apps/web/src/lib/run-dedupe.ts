@@ -5,7 +5,7 @@ import { executeDedupeStage } from "@notegruva/core/pipeline/stages/dedupe-stage
 import { runAnalyze } from "@/lib/run-analyze"
 import { detectAndMarkIgnoredPages } from "@/lib/detect-ignored"
 import { pipelineLog, pipelineTimed, checkAborted } from "@/lib/pipeline-log"
-import { buildDedupeInputs, type DedupeExtract } from "@/lib/dedupe-inputs"
+import { buildDedupeInputs, preferWholeStageCopies, type DedupeExtract, type DedupePage } from "@/lib/dedupe-inputs"
 import { handOverPlace } from "@/lib/hand-over"
 import { markedAtMs, settleMarkedPages, type PageCopy } from "@/lib/later-scan"
 import { placedByHand } from "@/lib/voice-unassigned"
@@ -90,21 +90,19 @@ export async function runDedupe(
     )
     const cut = new Set(fileRows.filter((f) => f.scanCut != null).map((f) => f.id))
     const placed = new Set(fileRows.filter(placedByHand).map((f) => f.id))
-    const dedupeInputs = buildDedupeInputs(
-      fileRows
-        .filter((f) => !ignoredIds.has(f.id))
-        .map((f) => ({
-          id: f.id,
-          duplicateOfId: f.duplicateOfId,
-          ignoredByHand: ignoredByHand.has(f.id),
-          approvedAtMs: f.pageApprovedAt?.getTime() ?? null,
-          cut: cut.has(f.id),
-          placedByHand: placed.has(f.id),
-          sortOrder: f.sortOrder,
-          ...(f.pageCategorySource === "manual" ? { categoryByHand: f.pageCategory } : {}),
-        })),
-      (id) => extractMap.get(id),
-    )
+    const pageRows: DedupePage[] = fileRows
+      .filter((f) => !ignoredIds.has(f.id))
+      .map((f) => ({
+        id: f.id,
+        duplicateOfId: f.duplicateOfId,
+        ignoredByHand: ignoredByHand.has(f.id),
+        approvedAtMs: f.pageApprovedAt?.getTime() ?? null,
+        cut: cut.has(f.id),
+        placedByHand: placed.has(f.id),
+        sortOrder: f.sortOrder,
+        ...(f.pageCategorySource === "manual" ? { categoryByHand: f.pageCategory } : {}),
+      }))
+    const dedupeInputs = buildDedupeInputs(pageRows, (id) => extractMap.get(id))
 
     await checkAborted(signal, noteSetId)
 
@@ -139,7 +137,24 @@ export async function runDedupe(
         },
       ]),
     )
-    const { duplicates, decided } = settleMarkedPages(stageDuplicates, (id) => copies.get(id))
+    const settled = settleMarkedPages(stageDuplicates, (id) => copies.get(id))
+    const { decided } = settled
+
+    // Of the copies of one page, the least clipped one is in use: a photocopy
+    // cut before scanning has no scan_cut, but its text lacks letters
+    // (clipped-copy.ts in core). Only a copy that ranks the same on every
+    // earlier key may take the place, and a page a person marked is settled
+    // by time above and left alone.
+    const { duplicates, replaced: unclipped } = preferWholeStageCopies(
+      settled.duplicates,
+      pageRows,
+      dedupeInputs,
+      (id) => extractMap.get(id),
+      (inUse) => decided.has(inUse),
+    )
+    for (const [inUse, clipped] of unclipped) {
+      pipelineLog("dedupe", noteSetId, `${inUse.slice(0, 8)} replaces ${clipped.slice(0, 8)}, whose text is clipped`)
+    }
     for (const [inUse, replaces] of decided) {
       pipelineLog(
         "dedupe",
@@ -187,7 +202,7 @@ export async function runDedupe(
     // A marked page that stays in use takes nothing from its older copies:
     // it keeps its place, and a voice one of them once had does not come back.
     //
-    // On a page with no mark, a cut page that lost to a whole copy hands over
+    // On a page with no mark, a cut or clipped page that lost to a whole copy hands over
     // the same way, so a voice someone put it on stays on the page the
     // set shows. So does a copy a person placed that lost to one nobody
     // placed (it read no label and the other did): what the person set
@@ -195,7 +210,9 @@ export async function runDedupe(
     const handsOver = (loser: string, winner: string) =>
       decided.has(winner)
         ? decided.get(winner) === loser
-        : (cut.has(loser) && !cut.has(winner)) || (placed.has(loser) && !placed.has(winner))
+        : unclipped.get(winner) === loser ||
+          (cut.has(loser) && !cut.has(winner)) ||
+          (placed.has(loser) && !placed.has(winner))
     for (const dup of duplicates) {
       if (!handsOver(dup.fileId, dup.duplicateOfId)) continue
       await handOverPlace(dup.fileId, dup.duplicateOfId)

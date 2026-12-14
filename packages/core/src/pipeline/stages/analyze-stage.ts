@@ -671,39 +671,53 @@ function topLines(file: AnalyzeFileInput): string[] {
  * and not in another clef than the line prints. Two voices that fit, or the
  * same voice in two keys, clefs or editions, leave the page as it is.
  *
- * Only a page that reads no part at all (`pageType` null) is looked at, only
- * the top of it, and never a line that a page with a voice prints too: that
- * is the piece's title or a tempo mark, not a label.
+ * Only a page that reads no part at all (`pageType` null) is looked at, or
+ * one read only as the family a cut word stood in front of ("ARITONE
+ * SAXOPHONE" reads as a plain saxophone: `CutLabel.covers`). Only the top of
+ * it, and never a line that another page with a voice prints too: that is the
+ * piece's title or a tempo mark, not a label.
  */
 export function completeCutLabels(
   pages: AnalyzePageResult[],
   overviewInstruments: OverviewInstrument[],
   files: AnalyzeFileInput[],
 ): AnalyzePageResult[] {
-  const unread = pages.filter((p) => p.pageType === null && !p.instrument)
+  const filesById = new Map(files.map((f) => [f.fileId, f]))
+  /** A page read only as the family its cut label names more closely. */
+  const familyOnly = (p: AnalyzePageResult): boolean => {
+    const file = filesById.get(p.fileId)
+    return !!p.instrument && !!file && topLines(file).some((t) => readCutLabel(t)?.covers === p.instrument)
+  }
+  const unread = pages.filter((p) => (p.pageType === null && !p.instrument) || familyOnly(p))
   if (unread.length === 0) return pages
 
-  const filesById = new Map(files.map((f) => [f.fileId, f]))
   const read = pages.filter((p) => p.pageType === "instrument" && p.instrument)
   const known = [
     ...read.map((p) => ({ name: p.instrument, key: p.key, voice: p.voice, clef: p.clef })),
     ...overviewInstruments.map((o) => ({ name: o.name, key: o.key, voice: o.voice, clef: o.clef })),
   ]
-  const printedElsewhere = new Set(
-    read.flatMap((p) => {
-      const file = filesById.get(p.fileId)
-      return file ? topLines(file).map(lineKey) : []
-    }),
-  )
+  // Which read pages print each top line: a page's own label is no title.
+  const printedOn = new Map<string, Set<string>>()
+  for (const p of read) {
+    const file = filesById.get(p.fileId)
+    for (const line of file ? topLines(file) : []) {
+      const key = lineKey(line)
+      printedOn.set(key, (printedOn.get(key) ?? new Set()).add(p.fileId))
+    }
+  }
+  const printedElsewhere = (line: string, fileId: string): boolean =>
+    [...(printedOn.get(lineKey(line)) ?? [])].some((id) => id !== fileId)
 
   return pages.map((page) => {
     const file = filesById.get(page.fileId)
     if (!file || !unread.includes(page)) return page
 
     const found = topLines(file).flatMap((text) => {
-      if (printedElsewhere.has(lineKey(text))) return []
+      if (printedElsewhere(text, page.fileId)) return []
       const cut = readCutLabel(text)
       if (!cut) return []
+      // A page read as a family is only made more exact by its own family.
+      if (page.instrument && cut.covers !== page.instrument) return []
       const fits = known.filter(
         (v) =>
           cut.names.includes(v.name) &&

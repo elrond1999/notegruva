@@ -1429,6 +1429,25 @@ describe("a label the scanner cut at the left edge", () => {
     expect(result.pages.find((p) => p.fileId === "cut")).toMatchObject({ group: "klarinett" })
   })
 
+  it("names a page read only as a saxophone by its cut word (Highlights From GREASE)", async () => {
+    const result = await executeAnalyzeStage({
+      files: [
+        part("alto", "E ALTO SAXOPHONE 1"),
+        part("tenor", "B TENOR SAXOPHONE"),
+        part("bari", "E BARITONE SAXOPHONE"),
+        part("cut", "ARITONE SAXOPHONE"),
+      ],
+    })
+    expect(result.pages.find((p) => p.fileId === "cut")).toMatchObject({ instrument: "baritone sax", key: "Eb" })
+  })
+
+  it("keeps a plain saxophone when its cut word fits no voice of the set", async () => {
+    const result = await executeAnalyzeStage({
+      files: [part("alto", "E ALTO SAXOPHONE 1"), part("cut", "ARITONE SAXOPHONE")],
+    })
+    expect(result.pages.find((p) => p.fileId === "cut")).toMatchObject({ instrument: "saxophone" })
+  })
+
   it("leaves the page alone when two voices fit", async () => {
     // No number: the clarinets print theirs, but in front of the name it
     // would be cut off too, and the alto and the bass clarinet print none.

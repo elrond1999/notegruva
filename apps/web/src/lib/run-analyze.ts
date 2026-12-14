@@ -4,7 +4,7 @@ import { files, stageRuns, noteSets } from "@/db/schema"
 import { and, eq, isNull, inArray, asc, or, sql } from "drizzle-orm"
 import { executeAnalyzeStage } from "@notegruva/core/pipeline/stages/analyze-stage"
 import { executeExtractStage } from "@notegruva/core/pipeline/stages/extract-stage"
-import type { AnalyzeFileInput, AnalyzeStageOutput } from "@notegruva/core/pipeline"
+import { edgeLines, type AnalyzeFileInput, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import type { ImageType } from "@notegruva/core"
 import {
@@ -531,14 +531,24 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
 
   const ocrById = new Map<string, string>()
   const rawLinesById = new Map<string, string[]>()
+  const edgeLinesById = new Map<string, string[]>()
   const fullTextById = new Map<string, string>()
   const hashById = new Map<string, string>()
   for (const r of extractRows) {
     if (!r.fileId || !r.result) continue
-    const result = r.result as { ocrText?: string; rawLines?: Array<{ text?: string }>; imageHash?: string }
+    const result = r.result as {
+      ocrText?: string
+      rawLines?: Array<{ text?: string; centerY?: number }>
+      pageHeight?: number
+      imageHash?: string
+    }
     if (result.ocrText) ocrById.set(r.fileId, result.ocrText)
     const rawLines = (result.rawLines ?? []).map((l) => l.text ?? "")
     if (rawLines.length > 0) rawLinesById.set(r.fileId, rawLines)
+    if (rawLines.length > 0) {
+      const lines = (result.rawLines ?? []).map((l) => ({ text: l.text ?? "", centerY: l.centerY }))
+      edgeLinesById.set(r.fileId, edgeLines(lines, result.pageHeight))
+    }
     const fullText = rawLines.join("\n")
     if (fullText) fullTextById.set(r.fileId, fullText)
     if (result.imageHash) hashById.set(r.fileId, result.imageHash)
@@ -548,6 +558,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
     const imageHash = hashById.get(c.id)
     const fullText = fullTextById.get(c.id)
     const rawLines = rawLinesById.get(c.id)
+    const edges = edgeLinesById.get(c.id)
     return {
       fileId: c.id,
       slot: c.slot,
@@ -561,6 +572,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       // The numbered titles and part lines are read from these: another song
       // of a song book or another part is never a second scan.
       ...(rawLines ? { rawLines } : {}),
+      ...(edges ? { edgeLines: edges } : {}),
       ...(c.pageIndex !== undefined ? { pageIndex: c.pageIndex } : {}),
       ...(c.firstPage ? { firstPage: true } : {}),
       ...(c.clef !== undefined ? { clef: c.clef } : {}),

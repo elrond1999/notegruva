@@ -877,3 +877,27 @@ describe("executeVoiceDedupeStage", () => {
     })
   })
 })
+
+describe("executeVoiceDedupeStage: a clipped copy loses to a whole one", () => {
+  // Two scans of one page of *Highlights From GREASE*: the earlier one is a
+  // photocopy cut on the left before scanning, so the scanner saw no cut.
+  const whole = ["Highlights From GREASE", "B TENOR SAXOPHONE", "Arranged by PAUL MURTHA", "Highlights from Grease - 1"]
+  const clipped = ["ighlights From GREASE", "ENOR SAXOPHONE", "Arranged by PAUL MURTH", "hlights from Grease - 1"]
+  const text = "Fast Rock Moderately Born To Hand Jive"
+  const pages = () => [
+    { ...file("cut", "tenor sax", text, { sortOrder: 1, imageHash: "0000000000000000" }), edgeLines: clipped },
+    { ...file("whole", "tenor sax", text, { sortOrder: 2, imageHash: "0000000000000001" }), edgeLines: whole },
+  ]
+
+  it("makes the whole copy the primary although it came later", () => {
+    const { duplicates } = executeVoiceDedupeStage({ files: pages() })
+    expect(duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["cut", "whole"]])
+  })
+
+  it("keeps a copy a member approved, clipped or not", () => {
+    const files = pages()
+    files[0] = { ...files[0], approvedAtMs: 5 }
+    const { duplicates } = executeVoiceDedupeStage({ files })
+    expect(duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["whole", "cut"]])
+  })
+})
