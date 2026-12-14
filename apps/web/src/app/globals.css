@@ -193,6 +193,18 @@ body {
   color: var(--gray-12);
 }
 
+/* In the overview a long value ("9 måneder, 3 uker og 4 dager") wraps like
+   text, and the label follows its last word instead of a column of its own. */
+.top-bar-count-fact-wrap {
+  display: block;
+  line-height: 1.3;
+}
+
+.top-bar-count-fact-wrap .top-bar-count-label {
+  margin-left: var(--space-2);
+  white-space: nowrap;
+}
+
 .top-bar-count-icon {
   display: none;
 }
