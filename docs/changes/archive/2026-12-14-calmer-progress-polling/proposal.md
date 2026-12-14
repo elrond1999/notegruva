@@ -1,6 +1,6 @@
 # Calmer progress polling on the set's page
 
-Status: proposed <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-14
 
 ## Why
@@ -42,6 +42,8 @@ Expected: about 10 small requests a minute per tab instead of about 100, and no 
 - Drop the browser's re-kick, and leave recovery to the server sweep (2026-12-14). The sweep finds a stalled set after 2 minutes. While pages are still queued the workers do not stop (they stop only after 2 minutes with no finished page), so the browser's 3 s re-kick nearly always finds the fleet already running and does nothing. The accepted risk: the sweep runs on the SFTP gateway's tick, so if the gateway is down a stalled set waits for the next deploy's sweep or a new upload's kick. `/api/ingest/process` stays for now as a manual way in, with no caller in the app.
 - Render the page again on a change in page count or phase, not on a cursor of changed rows (2026-12-14). Not every write to a page bumps `files.updated_at`, so a cursor would miss changes. The page count and the phase are cheap to read and always right.
 
-## Open questions
+- After the first minute the loop polls every 10 s, not 5 s (owner, 2026-12-14).
+- The progress read is a route (`POST /api/ingest/progress`), not a server action (2026-12-14). Next runs a tab's server actions one at a time, so the old status poll held up every save behind it, approvals included.
+- A finished page's full row carries its signed image links (2026-12-14). Without them the browser loads its thumbnail through the image route, one redirect per page on the `web` machine.
 
-- Is 10 s after the first minute slow enough to matter and fast enough to feel live? The alternative is 5 s, which doubles the rate.
+## Open questions

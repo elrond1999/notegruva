@@ -31,7 +31,7 @@ Becomes:
 >
 > **Polling is light, because the `web` machine pays for it.** Every request runs the session and org check and a database read on the one shared vCPU that also serves every other page (*Fast requests on the web machine*). On 2026-12-14 three loops on the set's page (a status poll, a `router.refresh()` with a re-kick, and the activity pill), each every 3 s, sent about 100 requests a minute per tab during a 208-page re-read. Two or three tabs used up the machine's CPU balance in 6 minutes, and the approvals that followed got the cold-start splash. So:
 >
-> - One loop per tab. Each tick asks for the set's status, its page count and the status of the pages that are not done; a page that has just finished is sent in full once.
+> - One loop per tab. Each tick asks `POST /api/ingest/progress` (`lib/note-set-progress.ts`) for the set's status, its page count and the status of the pages that are not done; a page that has just finished is sent in full once, with its signed image links. It is a route, not a server action: Next runs a tab's server actions one at a time, so a poll as an action holds up every save behind it.
 > - The page is rendered again (`router.refresh()`) only when the page count or the phase changes, never on a timer.
 > - The loop runs every 3 s for its first minute, then every 10 s.
 > - A hidden tab polls nothing and polls at once when it is shown again. The same holds for the list pages that refresh while something processes (`AutoRefresh` on `/notesett` and `/filer`). The upload heartbeat (`/api/ingest/uploading`) is the exception: it keeps going in a hidden tab, since it holds Phase 2 back until the upload is done.

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { and, eq } from "drizzle-orm"
 import sharp from "sharp"
 import type { ExtractStageOutput } from "@notegruva/core/pipeline"
-import { stageRuns } from "../db/schema.js"
+import { files, stageRuns } from "../db/schema.js"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb, seedNoteSet, seedFile } from "../test/db.js"
 import type { BlobStorage } from "./storage/types.js"
 
@@ -49,7 +49,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
 vi.mock("@workos-inc/authkit-nextjs", () => ({ withAuth: vi.fn(async () => ({ user: { email: "a@example.com" } })) }))
 
-const { getFileStatuses } = await import("../app/notesett/[id]/actions.js")
+const { readFinishedPages } = await import("./note-set-progress.js")
 const { processAndStore, processCleanedAndStore, processExtractOnly } = await import("./process-and-store.js")
 const { readPageEvidence } = await import("./staged-page-evidence.js")
 
@@ -105,7 +105,8 @@ describe.skipIf(!hasTestDb)("a page's reading as it is saved", () => {
     const fileId = await seedFile({ noteSetId, status: "processing", withStages: true })
     await processExtractOnly(fileId, noteSetId, page, "sheet", storage, new Date())
 
-    const [status] = await getFileStatuses([fileId], noteSetId)
+    await connectTestDb().update(files).set({ status: "done" }).where(eq(files.id, fileId))
+    const [status] = await readFinishedPages(noteSetId, [fileId])
 
     expect(status.extract).toMatchObject({ ocrText: "Trumpet 1" })
     expect(JSON.stringify(status)).not.toContain("Test Buyer")

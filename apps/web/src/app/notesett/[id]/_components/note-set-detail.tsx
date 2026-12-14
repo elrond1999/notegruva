@@ -303,6 +303,7 @@ export function NoteSetDetail({
     initialPages,
     noteSet.pipelineStatus as PipelineStatus,
     refreshPage,
+    refreshPage,
   );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -424,23 +425,6 @@ export function NoteSetDetail({
     ],
   );
 
-  // Recovery re-kick only. Processing is normally started server-side by the
-  // upload route the moment pages land as `pending`, so the client doesn't
-  // drive the happy path. This fallback re-pokes the server-side kick when we
-  // return to an unfinished set whose drain may have died (see the resume loop
-  // below). It's fire-and-observe: per-file progress comes from the DB poll in
-  // useNoteSetState, never from this call.
-  const reKickProcessing = useCallback(async () => {
-    try {
-      await fetch("/api/ingest/process", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteSetId: noteSet.id }),
-      });
-    } catch {
-      // A failed re-kick is recovered by the next resume tick / stale sweep.
-    }
-  }, [noteSet.id]);
 
   const processQueue = useCallback(async () => {
     if (processingRef.current) return;
@@ -646,80 +630,6 @@ export function NoteSetDetail({
     };
   }, [uploadInFlight, noteSet.id]);
 
-  // Recovery watch for an unfinished set with no live upload session in this
-  // tab — i.e. you returned to it, or refreshed mid-upload. Normally the upload
-  // route self-kicks the drain server-side, but the original kick's workers may
-  // have died, or an in-flight PDF split may still be inserting `pending` files,
-  // and the per-page poll only re-checks files it already knows about. So while
-  // the set is in file processing: every few seconds refresh the server data
-  // (surfacing newly-split files) and, once there are files, re-kick the
-  // server-side drain as a fallback (idempotent, single in flight).
-  //
-  // A brand-new empty set ("New Note Set") is indistinguishable from one whose
-  // upload hasn't produced its first page yet (both: 0 files, file_processing),
-  // so we never render a "processing" state for 0 files — just the dropzone —
-  // and only refresh a handful of times to catch a genuine in-flight upload's
-  // first page before giving up. Once files exist we drive normally and stop on
-  // a stable all-done window (or when Phase 2 moves the status onward).
-  const allPagesCountRef = useRef(allPages.length);
-  allPagesCountRef.current = allPages.length;
-  const allFilesDoneRef = useRef(allFilesDone);
-  allFilesDoneRef.current = allFilesDone;
-  const resumeDrainingRef = useRef(false);
-  useEffect(() => {
-    if (
-      jobs.length > 0 ||
-      processingRef.current ||
-      effectiveStatus !== "file_processing"
-    ) {
-      return;
-    }
-
-    let cancelled = false;
-    let emptyTicks = 0;
-    let doneTicks = 0;
-    const stop = () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-    const kickDrain = async () => {
-      if (cancelled || resumeDrainingRef.current) return;
-      resumeDrainingRef.current = true;
-      try {
-        await reKickProcessing();
-      } finally {
-        resumeDrainingRef.current = false;
-      }
-    };
-    const interval = setInterval(() => {
-      if (cancelled || processingRef.current) return;
-      if (allPagesCountRef.current === 0) {
-        // No files yet — refresh a few times to catch an in-flight upload's
-        // first page, then give up so an empty set doesn't poll forever.
-        if (++emptyTicks > 6) return stop();
-        refreshPage();
-        return;
-      }
-      emptyTicks = 0;
-      // Stop once the known files have stayed all-done for a few ticks with no
-      // new ones arriving — the split finished and everything drained. New
-      // pages mid-split reset this, so we never quit while work is streaming in.
-      if (allFilesDoneRef.current) {
-        if (++doneTicks > 3) return stop();
-      } else {
-        doneTicks = 0;
-      }
-      refreshPage();
-      void kickDrain();
-    }, 3000);
-    // Drive immediately when we already have files to work on.
-    if (allPagesCountRef.current > 0) void kickDrain();
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [effectiveStatus, jobs.length, refreshPage, reKickProcessing]);
 
   const ingest = useExternalIngest({
     noteSetId: noteSet.id,
