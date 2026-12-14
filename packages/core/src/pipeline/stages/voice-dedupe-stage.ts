@@ -1,6 +1,7 @@
 import { hammingDistance } from "@notegruva/image"
 import { textSimilarity, normalizeOcrText } from "../../text/similarity.js"
 import { detectBoilerplateLines, stripBoilerplateLines } from "../../text/boilerplate.js"
+import { preferWholeCopies } from "../clipped-copy.js"
 import type { Clef } from "@notegruva/parser"
 import { pageDifference, readPageIdentity, type PageIdentity } from "../page-identity.js"
 
@@ -20,6 +21,10 @@ export interface VoiceDedupeFileInput {
    *  music: another song of a song book, or another part that got the same
    *  voice (`page-identity.ts`). Such pages are never merged. */
   rawLines?: readonly string[]
+  /** The page's header and footer lines (`edgeLines` in clipped-copy.ts),
+   *  where a copy cut before scanning shows its cut. Without them the copy
+   *  takes no part in that rank. */
+  edgeLines?: readonly string[]
   /** Pre-computed dHash hex from the extract stage. Optional — pages without
    *  a hash fall back to text similarity only. */
   imageHash?: string
@@ -214,7 +219,9 @@ function hasDistinctClef(
  *
  * Pure / sync / stateless. Primary in each cluster is a scan a member
  * approved (the latest approval), then a scan the scanner did not cut, then
- * the earliest file by `(sortOrder, createdAtMs, fileId)`. An
+ * the least clipped copy (`preferWholeCopies`, by at least `CLIPPED_MARGIN`
+ * letters: a photocopy cut before scanning), then the earliest file by
+ * `(sortOrder, createdAtMs, fileId)`. An
  * earlier scan in too small a format would otherwise hide a later, complete
  * rescan of the same page (set `4AiMZ2mamfd97EJ2UltwG`, 2026-11-09).
  */
@@ -453,5 +460,20 @@ export function executeVoiceDedupeStage(
     }
   }
 
-  return { duplicates }
+  // Of the copies of one page, the least clipped one is the primary, when it
+  // ranks the same on approval and scanner cut (clipped-copy.ts): a photocopy
+  // cut before scanning has no `scanCut`, but its text lacks letters.
+  const byId = new Map(input.files.map((f) => [f.fileId, f]))
+  const { duplicates: settled } = preferWholeCopies(duplicates, {
+    textOf: (id) => {
+      const lines = byId.get(id)?.edgeLines
+      return lines ? { lines } : undefined
+    },
+    sameRank: (inUse, candidate) => {
+      const a = byId.get(inUse)
+      const b = byId.get(candidate)
+      return !!a && !!b && a.approvedAtMs === undefined && b.approvedAtMs === undefined && !!a.scanCut === !!b.scanCut
+    },
+  })
+  return { duplicates: settled }
 }

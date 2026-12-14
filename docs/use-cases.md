@@ -202,6 +202,8 @@ A page counts as cut only when its print starts right where the scanner's own wh
 
 When the same page is scanned again in the right format, the set shows the new scan, not the cut one, even when the cut one came first. The cut scan stays one of the page's versions.
 
+The same holds for a copy that was cut before it was scanned: a photocopy whose edge cut through the part name or the title. The scanner sees nothing wrong, but when another copy of the page reads the same lines whole ("Highlights from Grease" where the cut copy reads "hlights from Grease"), the set shows the whole copy. A version a member picked always stays the one shown.
+
 ### Page review
 
 Approving a set is one decision about many pages. To make it safe, a member can also judge each page on its own, once, and never has to look at it again. Clicking a page opens it large, **one page at a time**; the arrows on either side (or ← →) move to the previous and next page, across voices, and the strip at the bottom shows where they are. **W A S D** work like the arrow keys, so the left hand can move while the right one gives the verdict: **A** and **D** turn the page, **W** and **S** step through a page's versions. The strip holds every page of the set wherever the page was opened from: cover, overview, the voices, pages in no voice, and ignored pages (faded, at their place in their voice).

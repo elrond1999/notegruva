@@ -39,6 +39,9 @@ interface PartLine {
   clef?: "treble" | "bass"
   /** The word in brackets: "high" of "Mallets (high)". */
   bracket?: string
+  /** The instruments a cut label may be ("ARITONE SAXOPHONE": the baritone
+   *  saxophone), from `readCutLabel`. */
+  cutNames?: readonly string[]
 }
 
 export interface PageIdentity {
@@ -117,7 +120,9 @@ function readPartLine(folded: string): PartLine {
   const word = inBrackets?.[1].replace(/[^a-z]/g, "") ?? ""
   const bracket = word.length >= 2 ? word : undefined
   if (inBrackets && bracket) rest = without(rest, inBrackets)
+  const cutNames = readCutLabel(folded)?.names
   return {
+    ...(cutNames ? { cutNames } : {}),
     text: folded,
     digits: rest.replace(/\D/g, ""),
     base: rest.replace(NUMBER, "#").replace(/[^a-z#]+/g, " ").trim(),
@@ -135,9 +140,13 @@ function alike(a: string, b: string): boolean {
 /**
  * Two label lines that are the same but for a number ("PART 3" and "PART 4",
  * "1e Trombone" and "2e Trombone"), a clef word ("T.C." and "B.C.") or a word
- * in brackets ("(high)" and "(low)").
+ * in brackets ("(high)" and "(low)"), or two cut labels of different
+ * instruments.
  */
 function partLinesDiffer(a: PartLine, b: PartLine): boolean {
+  // Two cut labels that can be no same instrument ("ARITONE SAXOPHONE" and
+  // "ENOR SAXOPHONE", which the parser both reads as a plain saxophone).
+  if (a.cutNames && b.cutNames && !a.cutNames.some((n) => b.cutNames!.includes(n))) return true
   if (!alike(a.base, b.base)) return false
   const sameShape = a.digits.length === b.digits.length && a.digits.length > 0 && a.digits.length <= 2
   if (sameShape && a.digits !== b.digits) return true

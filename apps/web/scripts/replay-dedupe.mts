@@ -15,7 +15,8 @@
 //
 // It runs what `runDedupe` runs: the reset's kept links (`keptVersionIds`),
 // the stage's input and order (`buildDedupeInputs`), the stage, and the pick
-// for a page a person marked (`settleMarkedPages`). Not replayed: voice
+// for a page a person marked (`settleMarkedPages`), and the least clipped
+// copy in use (`preferWholeStageCopies`; `--no-clip` leaves it out). Not replayed: voice
 // dedupe, which pairs more scans afterwards, inside the analysis.
 //
 // `--no-score` runs the stage without the score-page box match (the stage
@@ -37,7 +38,7 @@
 import { readFileSync } from "node:fs"
 import { executeDedupeStage } from "@notegruva/core/pipeline/stages/dedupe-stage"
 import type { Clef } from "@notegruva/parser"
-import { buildDedupeInputs } from "../src/lib/dedupe-inputs.js"
+import { buildDedupeInputs, preferWholeStageCopies } from "../src/lib/dedupe-inputs.js"
 import { keptVersionIds, markedAtMs, settleMarkedPages, type PageCopy } from "../src/lib/later-scan.js"
 import { placedByHand } from "../src/lib/voice-unassigned.js"
 
@@ -126,10 +127,9 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
   const ignoredByHand = (p: Page) => p.ignoredAt !== null && p.ignoredSource === "manual"
   const autoIgnored = (p: Page) => p.ignoredSource !== "manual" && p.isBlank
 
-  const inputs = buildDedupeInputs(
-    pages
-      .filter((p) => !autoIgnored(p))
-      .map((p) => ({
+  const pageRows = pages
+    .filter((p) => !autoIgnored(p))
+    .map((p) => ({
         id: p.id,
         duplicateOfId: kept.has(p.id) ? p.dupOf : null,
         ignoredByHand: ignoredByHand(p),
@@ -138,20 +138,20 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
         placedByHand: placedByHand({ ...marks(p), assignedInstrumentSource: p.instSource }),
         sortOrder: p.sort,
         ...(p.catSource === "manual" ? { categoryByHand: p.cat } : {}),
-      })),
-    (id) => {
-      const p = byId.get(id)
-      if (!p) return undefined
-      return {
-        ocrText: p.ocrText ?? undefined,
-        imageHash: p.imageHash ?? undefined,
-        rawLines: p.rawLines?.map(asLine),
-        lines: p.lines ?? undefined,
-        pageHeight: p.pageHeight ?? undefined,
-        detectedClef: p.detectedClef ?? undefined,
-      }
-    },
-  )
+      }))
+  const extractOf = (id: string) => {
+    const p = byId.get(id)
+    if (!p) return undefined
+    return {
+      ocrText: p.ocrText ?? undefined,
+      imageHash: p.imageHash ?? undefined,
+      rawLines: p.rawLines?.map(asLine),
+      lines: p.lines ?? undefined,
+      pageHeight: p.pageHeight ?? undefined,
+      detectedClef: p.detectedClef ?? undefined,
+    }
+  }
+  const inputs = buildDedupeInputs(pageRows, extractOf)
 
   const stage = await executeDedupeStage({
     files: noScore ? inputs.map(({ scoreBoxes: _, ...rest }) => rest) : inputs,
@@ -167,7 +167,12 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
       },
     ]),
   )
-  const { duplicates, decided } = settleMarkedPages(stage.duplicates, (id) => copies.get(id))
+  const settled = settleMarkedPages(stage.duplicates, (id) => copies.get(id))
+  const { decided } = settled
+  // The least clipped copy of a page in use, as run-dedupe.ts does.
+  const { duplicates, replaced } = noClip
+    ? { ...settled, replaced: new Map<string, string>() }
+    : preferWholeStageCopies(settled.duplicates, pageRows, inputs, extractOf, (id) => decided.has(id))
 
   const reads = new Map(
     inputs.map((i) => [i.fileId, i.scoreBoxes ? "score" : i.instruments?.[0] ? voiceText(i.instruments[0]) : "nothing"]),
@@ -213,13 +218,18 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
         : `${short(setId)} mark ${describe(inUse)} has a person's mark and stays in use: no newer scan`,
     )
   }
+  // Each copy the clipped-text rule put in use, with the line pairs it read.
+  for (const [inUse, clipped] of replaced) {
+    lines.push(`${short(setId)} unclipped ${describe(clipped)} -> ${describe(inUse)}`)
+  }
   for (const id of kept) lines.push(`${short(setId)} kept ${describe(id)} stays a version of ${describe(byId.get(id)?.dupOf ?? "")}`)
   return { lines: lines.sort(), inStage: inputs.length, pairs: duplicates.length }
 }
 
 const args = process.argv.slice(2)
 const noScore = args.includes("--no-score")
-const [first, ...rest] = args.filter((a) => a !== "--no-score")
+const noClip = args.includes("--no-clip")
+const [first, ...rest] = args.filter((a) => a !== "--no-score" && a !== "--no-clip")
 if (first === "sql") {
   console.log(EXPORT_SQL)
 } else if (first) {

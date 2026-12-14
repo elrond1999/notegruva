@@ -2229,6 +2229,10 @@ function flexPartLabel(
  *  instrument's name are left: "LARINET" and "LUTE" do, "BOE" and "E" do not. */
 const CUT_LABEL_MIN_LETTERS = 4
 
+/** Letters a cut word in front of a whole family name ("LTO" in "LTO
+ *  SAXOPHONE") must keep. */
+const CUT_WORD_MIN_LETTERS = 3
+
 /** Ends of names that are an instrument's whole name themselves, one the
  *  alias list does not hold: "Althorn" is not a cut "Valthorn", "Guitar" not
  *  a cut "Electric Guitar". */
@@ -2244,6 +2248,10 @@ export interface CutLabel {
   /** The voice number printed after the name, or undefined when the line
    *  prints none there (a number in front of the name was cut off with it). */
   voice?: number
+  /** The instrument the parser reads in the line on its own, when the cut is
+   *  in a word in front of it: "saxophone" for "ARITONE SAXOPHONE", which is
+   *  a baritone saxophone. Undefined when the cut is in the name itself. */
+  covers?: string
   /** The clef the line prints ("ARITONE T.C."). */
   clef?: Clef
   /** A page marker after the name ("- 2"). */
@@ -2258,7 +2266,9 @@ export interface CutLabel {
  * left edge, so what is left of the name opens the line), at least
  * `CUT_LABEL_MIN_LETTERS` letters of it, and hold nothing after the name but
  * what a label carries: a plural "s", a voice number, a key, a clef, a page
- * marker. A line that names an instrument in full is not a cut label.
+ * marker. A line that names an instrument in full is not a cut label, but
+ * one that names a family in full after a cut word is ("ARITONE SAXOPHONE",
+ * "ENOR SAXOPHONE"): `covers` then holds the family the parser reads.
  *
  * It does not say which instrument: the words in front of the name are gone,
  * so "LARINET" may be a clarinet, an alto or a bass clarinet. The caller
@@ -2268,7 +2278,11 @@ export interface CutLabel {
 export function readCutLabel(line: string): CutLabel | undefined {
   const text = stripSymbolTokens(line)
   const lower = text.toLowerCase()
-  if (findAliasHits(lower).length > 0) return undefined
+  // A line that names an instrument in full is not a cut label, unless the
+  // cut is in a word in front of that name ("ARITONE SAXOPHONE"): the hit
+  // then starts after the line's first letter and the cut name covers it.
+  const hits = findAliasHits(lower)
+  if (hits.some((h) => h.pos === 0)) return undefined
 
   let tail = ""
   let names: string[] = []
@@ -2293,6 +2307,11 @@ export function readCutLabel(line: string): CutLabel | undefined {
     }
   }
   if (names.length === 0) return undefined
+  if (hits.some((h) => h.end > tail.length)) return undefined
+  // What is left of the cut word must say which one it was: "LTO" (alto)
+  // does, a lone "E" does not.
+  if (hits.length > 0 && letterCount(lower.slice(0, hits[0].pos)) < CUT_WORD_MIN_LETTERS) return undefined
+  const covers = hits.length > 0 ? hits[0].canonical : undefined
 
   // Only a label's own details may follow the name. The clef is taken out
   // first, as `expandParts` does: its "B" would read as a key.
@@ -2312,6 +2331,7 @@ export function readCutLabel(line: string): CutLabel | undefined {
   const { clef } = extractClef(line)
   return {
     names,
+    ...(covers ? { covers } : {}),
     ...(voice !== undefined ? { voice } : {}),
     ...(clef ? { clef } : {}),
     ...(pageIndex !== undefined ? { pageIndex } : {}),

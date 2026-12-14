@@ -1179,6 +1179,39 @@ Do not open the page: measure it. `npx tsx .claude/skills/diagnose/edge-profile.
 
 Clean is not re-run by "Kjør på nytt": stored pages keep their old crop until they are scanned again.
 
+## Wrong scan shown as the primary ("I had to pick a less cut one")
+
+A member's manual pick of a twin is stored as `files.page_approved_at` on the
+twin they chose, so `page_approved_at is not null` lists every swap they made.
+The primary order is approved, then not `scan_cut`, then earliest
+(`voice-dedupe-stage.ts`). `scan_cut` only sees ink at the scanner frame's edge:
+a photocopy that was cut before scanning, lying inside an A3 frame, is never
+flagged ("Highlights From GREASE", 2026-12-14: 1 of ~30 cut pages flagged).
+Check the frame size with `pdfimages -list` on the source PDF
+(`fetch-source-page.mts`); 4676x6613 at 400 dpi is A3. Then:
+
+```bash
+npx tsx .claude/skills/diagnose/twin-clip.mts <noteSetId>
+```
+
+prints, per stored twin group, how many letters each twin shows more than the
+primary, head to head, with the same code both dedupe steps use
+(`lettersGained` on `edgeLines`: header and footer only, letters cut inside a
+word only); 4 or more switches the primary. It made 5 of the 9 member picks on
+that set; on the other 4 the cut copy lost only 0 to 3 letters of what OCR
+read. When tuning that rule, replay all of production with
+`apps/web/scripts/replay-dedupe.mts` ("unclipped" lines) and
+`replay-voice-dedupe.mts`, then make masked copies of a few switched pairs:
+the first versions switched on OCR noise (notes read as "aaaa", tiny
+copyright text, "5 in tempo" against "in tempo") in 29 sets. In the page
+export those replays read, a page's OCR is `rawLines` (with `centerY`) and
+`pageHeight`; `lines` is the filtered set and is often near empty, so a
+helper script that reads `lines` sees no cut at all. Core's `tsc` build writes
+`dist/` even when it fails to type-check: run `npx tsc --noEmit` in
+`packages/core` before trusting a replay. A cut
+label also breaks the voice name ("ARITONE SAXOPHONE" became plain
+"saxophone").
+
 ## Voice warnings: which signal fired
 
 "X is missing a page" reports are often about a different warning than the user

@@ -1705,9 +1705,21 @@ describe("readCutLabel: a label the scanner cut at the left edge", () => {
     expect(readCutLabel("Theme From SPIDER-MAN")).toBeUndefined()
     // A full name is the parser's to read.
     expect(readCutLabel("B CLARINET 3")).toBeUndefined()
-    expect(readCutLabel("ENOR SAXOPHONE")).toBeUndefined()
+    expect(readCutLabel("CLARINET 2")).toBeUndefined()
+    expect(readCutLabel("TENOR SAXOPHONE")).toBeUndefined()
+    expect(readCutLabel("SAXOPHONE")).toBeUndefined()
     // The number in front belongs to the part that was not cut.
     expect(readCutLabel("2nd ROMBONE")).toBeUndefined()
+  })
+
+  it("reads a cut word in front of a family name the parser reads on its own", () => {
+    // "Highlights From GREASE" (2026-11-22): the parser read both as a plain
+    // saxophone, and the tenor page was hidden behind the baritone one.
+    expect(readCutLabel("ARITONE SAXOPHONE")).toEqual({ names: ["baritone sax"], covers: "saxophone" })
+    expect(readCutLabel("ENOR SAXOPHONE")).toEqual({ names: ["tenor sax"], covers: "saxophone" })
+    expect(readCutLabel("LTO SAXOPHONE 2")).toEqual({ names: ["alto sax"], covers: "saxophone", voice: 2 })
+    // Too little of the cut word left to say which.
+    expect(readCutLabel("E SAXOPHONE")).toBeUndefined()
   })
 
   it("leaves a whole name the alias list does not hold alone", () => {
