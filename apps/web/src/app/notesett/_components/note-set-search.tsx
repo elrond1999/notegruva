@@ -13,6 +13,7 @@ import {
   type StatusFilter,
 } from "./status-filter"
 import { SectionHeading } from "./section-heading"
+import { FilterChip } from "@/app/_components/filter-chip"
 import { useNoteSetSort } from "./note-set-sort"
 
 type NoteSetSearchState = {
@@ -191,24 +192,15 @@ export function StatusFilterChips() {
       {chips.map((chip) => {
         const on = chip.key === search.filter
         return (
-          <Button
+          <FilterChip
             key={chip.key}
-            size="1"
-            radius="full"
-            variant="soft"
+            label={chip.label}
+            count={chip.count}
             color={chip.color}
-            // The picked chip keeps its own colour and gets a ring a little
-            // out from it (globals.css), so it stands out from the rest
-            // without reading as another kind of button.
-            className="filter-chip"
-            style={on ? { fontWeight: 600 } : undefined}
-            aria-pressed={on}
-            title={chip.hint ?? undefined}
+            pressed={on}
+            hint={chip.hint}
             onClick={() => search.setFilter(on && chip.key !== "all" ? "all" : chip.key)}
-          >
-            {chip.label}
-            <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{chip.count}</span>
-          </Button>
+          />
         )
       })}
     </Flex>

@@ -1,11 +1,12 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { Button, Flex, Text, Tooltip } from "@radix-ui/themes"
+import { Flex, Text, Tooltip } from "@radix-ui/themes"
+import { FilterChip, type FilterChipColor } from "@/app/_components/filter-chip"
 import type { PageReviewCounts } from "@/lib/page-verdict"
 import { VOICE_FILTER_LABEL, VOICE_FILTERS, type VoiceFilter } from "./voice-filter"
 
-const CHIP_COLOR: Record<VoiceFilter, "gray" | "orange" | "amber" | "green"> = {
+const CHIP_COLOR: Record<VoiceFilter, FilterChipColor> = {
   all: "gray",
   missing: "orange",
   short: "amber",
@@ -66,18 +67,14 @@ export function VoiceFilterBar({ counts, value, onChange, pageReview, hasOvervie
         {VOICE_FILTERS.filter((f) => f === "all" || f === value || counts[f] > 0).map((f) => {
           const active = f === value
           return (
-            <Button
+            <FilterChip
               key={f}
-              size="1"
-              variant={active ? "solid" : "soft"}
+              label={VOICE_FILTER_LABEL[f]}
+              count={counts[f]}
               color={CHIP_COLOR[f]}
-              aria-pressed={active}
+              pressed={active}
               onClick={() => onChange(active && f !== "all" ? "all" : f)}
-              style={{ cursor: "pointer" }}
-            >
-              {VOICE_FILTER_LABEL[f]}
-              <Text weight="bold">{counts[f]}</Text>
-            </Button>
+            />
           )
         })}
       </Flex>
