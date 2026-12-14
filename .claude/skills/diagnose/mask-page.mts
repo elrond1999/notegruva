@@ -29,6 +29,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { tmpdir } from "node:os"
 import { maskSheetImage, type MaskTextLine } from "../../../packages/core/dist/mask/index.js"
 import { readBlob } from "./blob-read.mts"
 
@@ -39,7 +40,10 @@ function flag(name: string): string | undefined {
   const [, value] = args.splice(at, 2)
   return value
 }
-const outDir = flag("out") ?? "."
+// Not the current folder: run from the repo root, a masked page (named by its
+// production file id) landed in the working tree and nearly got committed to
+// this public repo (2026-12-14).
+const outDir = flag("out") ?? path.join(tmpdir(), "notegruva-masked")
 const linesFile = flag("lines")
 if (args.length === 0) {
   console.error("usage: mask-page.mts [--out <dir>] [--lines <json>] <image or URL> [...]")
