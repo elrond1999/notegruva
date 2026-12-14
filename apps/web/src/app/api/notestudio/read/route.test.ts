@@ -143,3 +143,9 @@ it("keeps printed navigation as fixed MusicXML without expanding bars or injecti
     expect(xml).toContain(tag)
   expect(xml).not.toContain("<bad")
 })
+
+it("retains paired legato marks across barlines without creating ties or dangling slurs", () => {
+  const xml = transcript(JSON.stringify({ ...example, bars: ["R:12 C4:4(", "D4:4) E4:4( F4:8"] }))
+  expect(xml.match(/<slur type="\w+"/g)).toEqual(['<slur type="start"', '<slur type="stop"'])
+  expect(xml).not.toContain("<tie")
+})
