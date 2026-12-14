@@ -88,6 +88,24 @@ when a director says "these should reuse our voices": in Nov 2026 every part mat
 real problem was the confirm step's "Nye" list (new *files* in the entry, not new voices)
 showing our labels. That list now shows the band's names (`nameChanges` in `voice-plan.ts`).
 
+## Gotcha: one dot in an upload's filename
+
+The upload page (`NotefileUploadPage` chunk) disables a staged file's row checkbox and shows
+a rename warning when `name.split(".").length !== 2`. A name like `Baritone B.C..pdf` can
+never be tagged, so Playwright times out on a disabled checkbox. `buildNotefilFilename`
+drops dots for this (found 2026-12-14 by reading the portal's JS bundle).
+
+## Read the portal's code: `bundle.sh`
+
+The front-end JS is public, so its rules (when a button is disabled, what a name must look
+like) can be read with no login and no Chrome. Use it when a page object times out on a
+disabled or missing element:
+
+```sh
+.claude/skills/styreportalen-docs/bundle.sh chunks upload          # chunk names (one per page)
+.claude/skills/styreportalen-docs/bundle.sh grep NotefileUpload 'disabled' 200
+```
+
 ## Drive the live portal: `portal.mts`
 
 Runs the app's real page objects in a headed Chromium. The user signs in by hand (the
