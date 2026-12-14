@@ -31,7 +31,7 @@
 // native calls. Prod runs Linux (glibc), so take final numbers there: see the
 // diagnose skill, "Per-page memory peak", for the Docker recipe.
 //
-// Get a page with: curl -s -o page.png "<files.raw_blob_url>"
+// Get a page with: npx tsx .claude/skills/diagnose/blob-get.mts "<files.raw_blob_url>" page.png
 import { readFileSync, writeFileSync } from "node:fs"
 import { execFile } from "node:child_process"
 import { orient, countStaffSystems, detectFinalBarline, detectRehearsalMarks } from "../../../packages/core/src/orient/index.ts"

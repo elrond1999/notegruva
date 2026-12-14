@@ -179,7 +179,7 @@ from note_sets ns join files f on f.note_set_id = ns.id join stage_runs sr on sr
 where ns.ingest_batch_id in ('<batch>', ...) group by 1 order by 2 desc;
 ```
 
-Then curl the page's `cleaned_blob_url` and run `npx tsx .claude/skills/diagnose/probe-regions.mts <png>`: a region starting at about 0.03 that covers the header lines' `centerY / pageHeight` is the cause. 2026-11-17: 308 pages in prod (94 in one day's batches), e.g. "When Christmas Comes to Town" (region 0.031 to 0.803 on a part page); the staff-line check fixed most of them.
+Then save the page's `cleaned_blob_url` with `blob-get.mts` and run `npx tsx .claude/skills/diagnose/probe-regions.mts <png>`: a region starting at about 0.03 that covers the header lines' `centerY / pageHeight` is the cause. 2026-11-17: 308 pages in prod (94 in one day's batches), e.g. "When Christmas Comes to Town" (region 0.031 to 0.803 on a part page); the staff-line check fixed most of them.
 
 ### Prove a rule change on all of prod: HEAD against the working tree
 
@@ -214,7 +214,7 @@ A set with leftovers after a rescan is the same cause seen from the other side (
 ```bash
 .claude/skills/diagnose/prod-sql.sh --csv "select to_char(min(created_at),'DDHH24MI') batch, source_id, count(*) pages, count(*) filter (where duplicate_of_id is null and ignored_at is null) active, round(avg(file_size)/1024) avg_kb from files where note_set_id='<id>' and source_id is not null group by source_id order by 1"
 # per source id, in a new empty folder (same S3 prefix as any raw_blob_url):
-curl -s -o s.pdf "https://notegruva.s3.eu-west-1.amazonaws.com/production/source/<sourceId>.pdf" && pdfinfo s.pdf | grep "Page size"
+npx tsx .claude/skills/diagnose/blob-get.mts "https://notegruva.s3.eu-west-1.amazonaws.com/production/source/<sourceId>.pdf" s.pdf && pdfinfo s.pdf | grep "Page size"
 ```
 
 What a Letter upload leaves behind, next to a later A3 scan of the same parts:
@@ -1087,7 +1087,7 @@ When the multi-voice splitter cut a page it shouldn't have, the original cleaned
 
 ### Look at the actual page when classification is disputed
 
-For wrong-instrument / wrong-category bugs, don't stop at OCR text: **look at the page, as a masked copy** (see *Never open a real page image* at the top; the staves are grey, the header, labels and footer are as scanned). `files.preview_blob_url` (600px webp), `files.raw_blob_url` and `files.cleaned_blob_url` are public S3 URLs, and the mask tool takes them as they are. A **403** from one of them means the object is gone (deleted note set), not that the bucket is private: S3 answers 403 for missing keys because anonymous callers can't list.
+For wrong-instrument / wrong-category bugs, don't stop at OCR text: **look at the page, as a masked copy** (see *Never open a real page image* at the top; the staves are grey, the header, labels and footer are as scanned). `files.preview_blob_url` (600px webp), `files.raw_blob_url` and `files.cleaned_blob_url` are object addresses in a private bucket: a plain `curl` answers 403. The mask tool and the other tools here take them as they are and read them with the app's AWS key (`blob-read.mts`, which loads `apps/web/.env.local`). To save a blob to a file, use `npx tsx .claude/skills/diagnose/blob-get.mts <address> <out file>`, never `curl`. A `NoSuchKey` error means the object is gone (deleted note set).
 
 ```bash
 npx tsx .claude/skills/diagnose/mask-page.mts --out <scratchpad>/masked "<preview_blob_url>"
@@ -1390,6 +1390,8 @@ The layers that show the splash are listed under *A blank or stuck page in the w
    $M "sum by (instance,status)(increase(fly_app_http_responses_count{app=\"notegruva\",$W}[1m]))" $S
    ```
    Seen 2026-12-13 (v286): about 1,000 `302`s a minute, which are `/api/files/[id]/image` redirects from thumbnails and lightbox preloading. Each one runs the session and org check and a DB read. The balance went from 5,400 to 0 in 3 minutes, then CPU ran at 100% while throttled, `/api/health` timed out (the splash said "Kobler til …"), and a query died with `Connection terminated unexpectedly`. The same minutes, the set's stored Styreportalen check (`startSyncCheck`, a headless Chromium that runs on `web`, not on `sync`) failed with `VOICE_CHECK_FAILED: page.goto: Timeout 60000ms`, and it was most of the CPU: busy CPU went from about 10 % to 100 % as the check started (20:32 Oslo time). So when a splash and a portal timeout show up together, look for a check or a portal login on `web`. The 2026-12-04 case below has the same signs. Fixes proposed to the owner: put bucket URLs straight into the page, give web a dedicated vCPU (`performance-1x`, like `sync`), and make web boot without loading sharp, onnxruntime and pdfjs.
+
+Seen again 2026-12-14 (v293, deploy of PR 40 at 08:32 Oslo time, web still `shared-cpu-1x`): the fresh machine started at a balance of about 5,000. From 08:39 the owner approved sets and browsed pages: 100 to 640 `302`s a minute (image redirects) plus about 100 `200`s. The balance hit 0 at 08:43, the throttle went to about 90 %, `/api/health` failed at 08:44, the proxy woke the second web machine, and the splash said "Kobler til …". The stuck machine stayed `started` with a critical check and kept getting requests. Memory was fine (1.2 GB free). There were no `app[...]` lines after `[server] ready`, so logs alone show nothing: go straight to step 4. Look up the machine ids with `fly status`. Use `fly logs -i <id>` to read one machine. `fly ssh console` is refused in auto mode, so you can't see the processes from inside the machine, and the metrics are enough anyway.
 
 Seen 2026-12-04 (v247), cause not found at the time (most likely the CPU throttling in step 4): the deploy itself took 20 s (`Pulling container image` 11:22:25, `[server] ready` 11:22:45), but the splash stayed for minutes. The fresh web machine then logged nothing for about 3 minutes, the proxy started the second web machine (`Starting machine`, 11:24:29), the first one's health check failed 11:26:01 to 11:28:01, and one page query died with `Connection terminated unexpectedly` (11:27:34). So a long splash after a deploy is not the deploy: read the web machine's `health[...]` lines and the gap in its `app[...]` lines after `[server] ready`.
 

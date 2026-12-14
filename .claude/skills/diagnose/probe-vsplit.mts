@@ -18,6 +18,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { runPsql } from "./psql-env.mjs"
 import { detectWithPaddle } from "../../../packages/ocr/src/index.js"
+import { readBlob } from "./blob-read.mts"
 
 const require = createRequire(new URL("../../../packages/image/package.json", import.meta.url))
 const sharp = require("sharp") as typeof import("sharp")
@@ -60,7 +61,7 @@ async function band(page: Buffer, label: string, top: number, height: number, wi
 }
 
 for (const [name, parts] of pages) {
-  const bufs = await Promise.all(parts.map(async (p) => Buffer.from(await (await fetch(p.raw)).arrayBuffer())))
+  const bufs = await Promise.all(parts.map((p) => readBlob(p.raw)))
   const metas = await Promise.all(bufs.map((b) => sharp(b).metadata()))
   const width = Math.max(...metas.map((m) => m.width ?? 0))
   const height = metas.reduce((sum, m) => sum + (m.height ?? 0), 0)

@@ -74,6 +74,7 @@ import type { PipelineStatus } from "./use-note-set-state";
 import { takePendingFiles } from "@/lib/pending-files";
 import { countPageReview } from "@/lib/page-verdict";
 import { STAGING_HREF } from "@/lib/staging-href";
+import type { PageImageLinks } from "@/lib/file-image";
 
 // Shown if the user tries to leave / reload while an upload is still in
 // flight (file bytes not yet fully on the server, or a PDF still splitting).
@@ -161,6 +162,7 @@ interface NoteSetDetailProps {
     originalName: string;
     status: "pending" | "processing" | "done" | "failed";
     cleanedBlobUrl: string | null;
+    images?: PageImageLinks;
     cleanAnalysis: unknown;
     duplicateOfId: string | null;
     ignoredAt: string | null;
@@ -248,6 +250,7 @@ export function NoteSetDetail({
     id: f.id,
     name: f.originalName,
     jobId: "",
+    images: f.images,
     cleanStatus:
       f.status === "done"
         ? ("done" as const)
@@ -499,6 +502,7 @@ export function NoteSetDetail({
       id: f.id,
       name: f.originalName,
       jobId: "",
+      images: f.images,
       cleanStatus:
         f.status === "done"
           ? ("done" as const)

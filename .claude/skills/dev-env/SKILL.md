@@ -403,6 +403,8 @@ på nytt" on its next click. The next CI deploy with the key renames them back. 
 is accepted (2026-11-19); do not try to read the key out of a running machine.
 `email-worker` and `marketing` deploy only when their `paths` changed.
 
+**Images from the real (private) bucket in a throwaway run** (2026-12-14, to check signed image links): seed with `DEFAULT_STORAGE_MODE=remote BLOB_PATH_PREFIX=<test prefix>` and the AWS vars from `.env.local`, and start the app with the same two; `seed-fake-upload-set.mts` then puts its blank pages in the bucket under that prefix, not `production`. Load the AWS vars in a bash script with `set -a; eval "$(grep -E '^(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|S3_BUCKET|S3_REGION)=' .env.local)"; set +a`: macOS bash 3.2 silently loads nothing from `source <(...)`, and the S3 client then fails with "Resolved credential object is not valid".
+
 ## A throwaway database for a real run (`pnpm dev:db`)
 
 `pnpm dev` runs against the **production** database, so pushing test scans
@@ -458,8 +460,9 @@ to prove a cost-report change without production reads, which auto mode
 blocks.
 
 From the Claude desktop app, start the app through the browser pane's
-`preview_start` instead of a shell (seen 2026-11-12). There is no
-`.claude/launch.json` in the repo; write a temporary one with
+`preview_start` instead of a shell (seen 2026-11-12). `.claude/launch.json`
+is tracked (Storybook entries): read it and add a temporary entry, never
+overwrite it (overwritten by mistake 2026-12-14, restored with `git checkout`). Give it
 `"runtimeExecutable": "env"` and the variables as the first `runtimeArgs`
 (`DATABASE_URL=...`, `DEFAULT_STORAGE_MODE=local`, `LOCAL_BLOB_DIR=<scratch dir>`
 to keep test blobs out of `data/blobs`, then `pnpm --filter @notegruva/web run

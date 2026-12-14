@@ -10,7 +10,7 @@ import {
 import { SplitJobsDashboard } from "@/app/_components/split-jobs-dashboard";
 import { Lightbox } from "@/app/_components/lightbox";
 import { useLightboxFocus } from "@/app/_components/use-lightbox-focus";
-import { fileImageUrl } from "@/lib/file-image";
+import { fileImageUrl, fallBackToImageRoute, pageImageSrc } from "@/lib/file-image";
 import type { PipelineStatus } from "./use-note-set-state";
 import type { SplitJob, PageEntry, UploadStats } from "@/app/_components/types";
 
@@ -91,7 +91,8 @@ export function NoteSetPanel({
         <Flex gap="4" align="start" className="set-hero">
           {coverFileId ? (
             <img
-              src={fileImageUrl(coverFileId, "preview", coverPage?.updatedAt)}
+              src={coverPage ? pageImageSrc(coverPage, "preview") : fileImageUrl(coverFileId, "preview")}
+              onError={fallBackToImageRoute(coverFileId, "preview", coverPage?.updatedAt)}
               alt="Forside"
               className="set-hero-cover"
               onClick={coverPage ? () => lightbox.open(coverPage.id) : undefined}

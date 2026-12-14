@@ -2,7 +2,7 @@
 
 import type { ComponentType, CSSProperties, ReactNode } from "react"
 import { Badge, Flex, Progress, Text } from "@radix-ui/themes"
-import { fileImageUrl } from "@/lib/file-image"
+import { fallBackToImageRoute, fileImageUrl } from "@/lib/file-image"
 import { NEW_MARKER_TEXT, type NewMarker } from "@/lib/new-marker"
 import type { NoteSetStatus } from "@/lib/note-set-status"
 import { NoteSetStatusBadge } from "./note-set-status-badge"
@@ -36,6 +36,9 @@ export interface NoteSetCardViewProps {
   /** Cache-bust token for the cover thumbnail — the note set's updatedAt (epoch
    *  ms), which bumps whenever a page in the set is edited/reprocessed. */
   coverVersion?: number | null
+  /** Signed link to the cover's preview (lib/page-image-links.ts). Without
+   *  it the image route is used. */
+  coverSrc?: string
   /** Where the set stands in the workflow (lib/note-set-status.ts). */
   status: NoteSetStatus
   /** One line of context for the status, shown on hover: "mangler Tuba". */
@@ -95,6 +98,7 @@ export function NoteSetCardView({
   fileCount,
   coverFileId,
   coverVersion,
+  coverSrc,
   status,
   statusDetail,
   statusWarning,
@@ -128,7 +132,11 @@ export function NoteSetCardView({
       <Link href={`/notesett/${id}`} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
         <div className="poster-frame" style={{ position: "relative" }}>
           {coverFileId ? (
-            <img src={fileImageUrl(coverFileId, "preview", coverVersion)} alt="" />
+            <img
+              src={coverSrc ?? fileImageUrl(coverFileId, "preview", coverVersion)}
+              onError={fallBackToImageRoute(coverFileId, "preview", coverVersion)}
+              alt=""
+            />
           ) : (
             <Text size="2" color="gray" style={{ fontStyle: "italic" }}>
               Tomt

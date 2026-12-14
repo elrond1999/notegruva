@@ -18,6 +18,9 @@
 import { readFileSync } from "node:fs"
 
 const orgId = process.argv[2]
+// `DEFAULT_STORAGE_MODE=remote` (with a test BLOB_PATH_PREFIX) puts the blank
+// pages in the real bucket, to check signed image links end to end.
+const mode = process.env.DEFAULT_STORAGE_MODE === "remote" ? "remote" : "local"
 if (!orgId) {
   console.error("usage: seed-fake-upload-set.mts <orgId>")
   process.exit(1)
@@ -48,9 +51,9 @@ await db.insert(noteSets).values({
   orgId,
   title: "Falsk testsett",
   pipelineStatus: "done",
-  storageMode: "local",
+  storageMode: mode,
 })
-const storage = getStorage("local")
+const storage = getStorage(mode)
 for (const [i, p] of pages.entries()) {
   const id = createId()
   const png = await sharp({

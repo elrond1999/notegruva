@@ -12,7 +12,8 @@ The `BlobStorage` interface (`apps/web/src/lib/storage/types.ts`) provides:
 - `read(fileId, category)` → Buffer
 - `getUrl(fileId, category)` → URL without uploading
 - `deleteByUrls(urls)` → delete specific blobs
-- `serve(url)` → HTTP Response (redirect for S3, stream for local)
+- `serve(url)` → HTTP Response (redirect to a signed link for S3, stream for local)
+- `signedUrl(url, version)` → a link a browser may load for a limited time (S3 only; local storage has none, and callers use the image route)
 
 ### Blob categories
 
@@ -44,9 +45,10 @@ The lightbox's more-actions menu offers "Vis original" to any member while `hasO
 ### S3 provider (production)
 
 - Bucket with configurable region and path prefix.
-- Public URLs: `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/<category>/<fileId>.<ext>`.
-- Reads via HTTP fetch (with 30s timeout). Writes via `PutObjectCommand`.
-- `serve()` returns a 302 redirect to the S3 URL.
+- The bucket is private: *Block public access* is on and there is no public-read policy, so an object's address alone opens nothing. The notes are licensed; a page must never be readable without a login.
+- Object addresses: `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/<category>/<fileId>.<ext>`. The `files.*_blob_url` columns store them as keys, not as links a browser may use.
+- Reads via `GetObjectCommand` (with 30s timeout), writes via `PutObjectCommand`, both with the app's credentials. Operator scripts and diagnose tools that read a page by its address use the same reader (`readBlobUrl`), never a plain fetch.
+- `signedUrl()` presigns a `GetObject` for the 12-hour window the current time falls in, valid for 24 hours, with the version token signed in. `serve()` returns a 302 redirect to it.
 
 ### Local provider (development)
 

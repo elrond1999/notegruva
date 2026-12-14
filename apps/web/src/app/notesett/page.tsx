@@ -49,6 +49,7 @@ import { countRescanPages } from "@/lib/rescan"
 import { activeSyncLine } from "../_components/sync-queue-model"
 import { isSyncCheckOpen, readSyncCheck } from "../_components/sync-check-model"
 import type { SyncProgressState } from "../_components/sync-steps"
+import { previewLinkById } from "@/lib/page-image-links"
 
 export default async function NoteSettPage() {
   const orgId = await getOrgId()
@@ -65,6 +66,7 @@ export default async function NoteSettPage() {
       createdAt: noteSets.createdAt,
       updatedAt: noteSets.updatedAt,
       coverFileId: noteSets.coverFileId,
+      storageMode: noteSets.storageMode,
       externalIngestStatus: noteSets.externalIngestStatus,
       externalIngestedAt: noteSets.externalIngestedAt,
       externalIngestProgress: noteSets.externalIngestProgress,
@@ -114,6 +116,18 @@ export default async function NoteSettPage() {
     )
   const holders = new Set(inFlight.filter((b) => b.status === "grouped").map((b) => b.stagingNoteSetId))
   const rows = allRows.filter((r) => !holders.has(r.id))
+  // Signed links to each set's cover preview (lib/page-image-links.ts): the
+  // browser loads them straight from the private bucket.
+  const coverVersionOf = (r: { updatedAt: Date | string | null }) =>
+    r.updatedAt ? new Date(r.updatedAt).getTime() : null
+  const coverSrcs = new Map(
+    await Promise.all(
+      rows.map(async (r) => [
+        r.id,
+        await previewLinkById(r.coverFileId ?? r.fallbackFileId, coverVersionOf(r), r.storageMode),
+      ] as const),
+    ),
+  )
   const stagingOf = new Map(inFlight.map((b) => [b.stagingNoteSetId, b]))
   const stagingState = (set: (typeof rows)[number]): StagingState | undefined => {
     const batch = stagingOf.get(set.id)
@@ -244,6 +258,7 @@ export default async function NoteSettPage() {
           fileCount={s.fileCount}
           coverFileId={s.coverFileId ?? s.fallbackFileId}
           coverVersion={s.updatedAt ? new Date(s.updatedAt).getTime() : null}
+          coverSrc={coverSrcs.get(s.id)}
           status={s.status}
           statusDetail={s.statusDetail}
           statusWarning={s.statusWarning}
@@ -352,6 +367,7 @@ export default async function NoteSettPage() {
                           fileCount={s.fileCount}
                           previewFileId={s.coverFileId ?? s.fallbackFileId}
                           previewVersion={s.updatedAt ? new Date(s.updatedAt).getTime() : null}
+                          previewSrc={coverSrcs.get(s.id)}
                           processing={s.status === "processing" || s.status === "collecting"}
                           candidateIds={candidateIds(s.reviewCandidates)}
                           sets={pickable}

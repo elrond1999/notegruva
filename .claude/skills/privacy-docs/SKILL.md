@@ -88,4 +88,4 @@ Quick check: `git grep -il -e databehandler -e agreement_accept origin/main -- a
 - No public sub-processor list page.
 - No acceptance table or gate.
 - `voice_name_corrections.changed_by`: no longer written, and cleared at boot (2026-11-13). The column is still there; drop it in a later change, from `syncSchema` and the `CREATE TABLE` in `src/instrumentation.ts`.
-- S3 objects are public by URL (unguessable id, no access check on the object). See spec, *S3 provider*.
+- S3 objects are public by URL (unguessable id, no access check on the object; anonymous GET answered 200 on 2026-12-14). See spec, *S3 provider*. Fixed by `docs/changes/archive/2026-12-14-private-bucket-signed-images` (signed links); the bucket is closed only after that deploy. Until it is, this line is still true.

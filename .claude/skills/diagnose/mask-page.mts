@@ -30,6 +30,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { maskSheetImage, type MaskTextLine } from "../../../packages/core/dist/mask/index.js"
+import { readBlob } from "./blob-read.mts"
 
 const args = process.argv.slice(2)
 function flag(name: string): string | undefined {
@@ -64,11 +65,9 @@ function readLines(file: string): LinesInput {
 const text = linesFile ? readLines(linesFile) : undefined
 
 async function load(input: string): Promise<Buffer> {
-  if (!/^https?:\/\//.test(input)) return readFileSync(input)
-  const res = await fetch(input)
-  // The bucket answers 403 for a missing key: the page was deleted.
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
+  // A bucket address is read with the app's key (the bucket is private); a
+  // missing key means the page was deleted.
+  return readBlob(input)
 }
 
 mkdirSync(outDir, { recursive: true })

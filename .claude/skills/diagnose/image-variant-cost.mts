@@ -10,6 +10,7 @@
  */
 import { createRequire } from "node:module"
 import { readFileSync, writeFileSync } from "node:fs"
+import { readBlob } from "./blob-read.mts"
 const require = createRequire(process.cwd() + "/packages/image/package.json")
 const sharp = require("sharp") as typeof import("sharp")
 sharp.concurrency(1)
@@ -22,12 +23,10 @@ const pool = 6
 let next = 0
 async function one(id: string, cleaned: string, preview: string) {
   const t0 = performance.now()
-  const res = await fetch(cleaned)
-  if (!res.ok) return { id, error: res.status }
-  const buf = Buffer.from(await res.arrayBuffer())
+  const buf = await readBlob(cleaned).catch(() => null)
+  if (!buf) return { id, error: "unreadable" }
   const dlMs = performance.now() - t0
-  const ph = await fetch(preview, { method: "HEAD" })
-  const previewBytes = Number(ph.headers.get("content-length") ?? 0)
+  const previewBytes = (await readBlob(preview).catch(() => Buffer.alloc(0))).length
   const meta = await sharp(buf).metadata()
   const variants: Record<string, { bytes: number; ms: number }> = {}
   for (const w of WIDTHS) {
