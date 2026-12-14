@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process"
 import { resolve } from "node:path"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, sql, not, inArray, type SQL } from "drizzle-orm"
 import { aiAllowed, createOpenAiVlmProvider } from "@notegruva/vlm"
+import { maxFleet } from "@/lib/ingest-fanout"
+import { holdBusy, notePageDone } from "@/lib/process-busy"
 import { db } from "@/db"
 import { noteSets, studioVersions as versions } from "@/db/schema"
 import { withOrgFeature } from "@/lib/org-features"
@@ -9,7 +11,7 @@ import { getStorage } from "@/lib/storage"
 import { tokensUsd, USD_NOK } from "@/lib/metrics/cost-prices"
 import { transcript } from "@/app/api/notestudio/read/transcript"
 import { readerBlock, voices } from "./library"
-import { combinePages, scoreResponse, measureCount } from "./xml"
+import { cleanHomrPage, combinePages, scoreResponse, measureCount } from "./xml"
 import { cachedPage, fingerprint, instructions, type PagePlan } from "./reuse"
 
 function homr(image: Buffer) {
@@ -37,7 +39,7 @@ function homr(image: Buffer) {
   })
 }
 type Row = typeof versions.$inferSelect
-async function run(row: Row, org: string) {
+async function run(row: Row, org: string, progress?: () => void) {
   const active = and(eq(versions.id, row.id), eq(versions.status, "reading"))
   const results: string[] = [],
     details: Record<string, unknown>[] = []
@@ -59,7 +61,7 @@ async function run(row: Row, org: string) {
       const entry = plan[index]
       const hash = fingerprint(image, voice, index, entry?.target)
       if (entry && hash !== entry.hash) throw Error("changed")
-      if (row.source === "homr") results.push(await homr(image))
+      if (row.source === "homr") results.push(cleanHomrPage(await homr(image)))
       else if (entry?.reuse) {
         results.push(await cachedPage(row.setId, voice.id, entry))
         details.push({ ...entry, usd: 0 })
@@ -108,6 +110,7 @@ async function run(row: Row, org: string) {
         .where(active)
         .returning({ id: versions.id })
       if (!saved.length) return
+      progress?.()
     }
   } catch (e) {
     const reason =
@@ -128,40 +131,112 @@ async function run(row: Row, org: string) {
   }
 }
 
-// Take a job once. Lost claims may already have incurred a charge.
-export async function drain() {
+// Lock only the version. Other workers can claim voices from the same set.
+async function claim(filter?: SQL) {
+  return await db.transaction(async (tx) => {
+    const [job] = await tx
+      .select({ version: versions, org: noteSets.orgId })
+      .from(versions)
+      .innerJoin(noteSets, eq(noteSets.id, versions.setId))
+      .where(and(eq(versions.status, "queued"), filter))
+      .orderBy(versions.createdAt)
+      .limit(1)
+      .for("update", { skipLocked: true, of: versions })
+    if (!job) return null
+    await tx
+      .update(versions)
+      .set({ status: "reading", touchedAt: new Date() })
+      .where(eq(versions.id, job.version.id))
+    return job
+  })
+}
+
+// A machine-local volume cannot be read by the temporary fleet.
+function sharedHomr() {
+  return and(
+    eq(versions.source, "homr"),
+    process.env.TIGRIS_BLOB_BUCKET?.trim() ? undefined : eq(noteSets.storageMode, "remote"),
+  )!
+}
+
+export function claimHomr() {
+  return claim(sharedHomr())
+}
+
+export async function tryHomr() {
+  const row = await claimHomr()
+  if (!row) return false
+  const release = holdBusy()
+  void run(row.version, row.org, notePageDone)
+    .catch(() => console.warn("Homr worker unavailable"))
+    .finally(() => {
+      notePageDone()
+      release()
+    })
+  return true
+}
+
+export async function homrDemand() {
+  const [jobs] = await db
+    .select({
+      queued: sql<number>`count(*) filter (where ${versions.status} = 'queued')`.mapWith(Number),
+      total: sql<number>`count(*)`.mapWith(Number),
+      stale: sql<boolean>`min(${versions.createdAt}) < now() - interval '3 minutes'`,
+    })
+    .from(versions)
+    .innerJoin(noteSets, eq(noteSets.id, versions.setId))
+    .where(and(sharedHomr(), inArray(versions.status, ["queued", "reading"])))
+  return {
+    target: jobs.queued ? Math.min(maxFleet(), jobs.total) : 0,
+    stalled: jobs.queued > 0 && jobs.queued === jobs.total && jobs.stale,
+  }
+}
+
+async function scaleHomr() {
+  const { getEphemeralFleet } = await import("@/lib/ephemeral-workers")
+  const fleet = getEphemeralFleet()
+  if (!fleet) return false
+  const { target, stalled } = await homrDemand()
+  if (!target) return true
+  const ok = await fleet.ensureQueued(target, async () => (await homrDemand()).target)
+  return ok && !stalled
+}
+
+// Lost claims may already have incurred a charge. Never automatically replay them.
+export async function drain(filter?: SQL) {
   await db.execute(
     sql`update studio_versions set status='failed' where status='reading' and touched_at < now() - interval '10 minutes'`,
   )
   for (;;) {
-    const row = await db.transaction(async (tx) => {
-      const [job] = await tx
-        .select({ version: versions, org: noteSets.orgId })
-        .from(versions)
-        .innerJoin(noteSets, eq(noteSets.id, versions.setId))
-        .where(eq(versions.status, "queued"))
-        .orderBy(versions.createdAt)
-        .limit(1)
-        .for("update", { skipLocked: true })
-      if (!job) return null
-      await tx
-        .update(versions)
-        .set({ status: "reading", touchedAt: new Date() })
-        .where(eq(versions.id, job.version.id))
-      return job
-    })
+    const row = await claim(filter)
     if (!row) return
     await run(row.version, row.org)
   }
 }
-const state = globalThis as typeof globalThis & { studioRunning?: boolean; studioTimer?: NodeJS.Timeout }
-export function kick() {
+const state = globalThis as typeof globalThis & {
+  studioRunning?: boolean
+  studioTimer?: NodeJS.Timeout
+  studioScaling?: boolean
+}
+function webDrain(filter?: SQL) {
   if (state.studioRunning) return
   state.studioRunning = true
-  void drain()
+  void drain(filter)
     .catch(() => console.warn("Notestudio queue unavailable"))
     .finally(() => {
       state.studioRunning = false
+    })
+}
+export function kick() {
+  if (process.env.STUDIO_HOMR_WORKERS !== "true") return webDrain()
+  // Scale even when the web reader is busy with a long paid job.
+  if (state.studioScaling) return
+  state.studioScaling = true
+  void scaleHomr()
+    .catch(() => false)
+    .then((available) => {
+      state.studioScaling = false
+      webDrain(available ? not(sharedHomr()) : undefined)
     })
 }
 export function startStudio() {

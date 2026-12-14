@@ -273,7 +273,7 @@ export function Shelf({
                   onChange={(e) => select(e.target.value)}
                 >
                   <option value="openai">OpenAI · håndskrift og trykk</option>
-                  <option value="homr">homr · tydelig trykk</option>
+                  <option value="homr">Homr · tydelig trykk</option>
                 </select>
                 {!!pages.length && (
                   <Text size="2" aria-live="polite">
@@ -290,8 +290,8 @@ export function Shelf({
               <Text color="gray" size="2">
                 {block ||
                   (homr
-                    ? "homr kjører på egen maskin. Maskintid kan koste penger."
-                    : "Pris før gjenbruk. Vi sjekker lagrede sider før du bekrefter.")}
+                    ? "Homr passer best for skarpe, trykte noter. Håndskrift og svak kontrast kan gi flere feil. Vi leser på egen server uten OpenAI-kostnad."
+                    : "OpenAI kan også lese håndskrift og utydelige skanninger. Anslaget er før gjenbruk. Du ser et oppdatert anslag før vi sender sider.")}
               </Text>
             </Flex>
           ) : (

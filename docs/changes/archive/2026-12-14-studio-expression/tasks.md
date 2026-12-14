@@ -1,0 +1,3 @@
+- [x] Preserve marks during transcription and engraving.
+- [x] Edit expression and layout in a single part and support undo.
+- [x] Exercise playback, rendering and XML round trips.

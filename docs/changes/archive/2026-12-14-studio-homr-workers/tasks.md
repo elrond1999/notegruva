@@ -1,0 +1,2 @@
+- [x] Route and scale Homr on the shared staging fleet.
+- [x] Add PostgreSQL concurrency and OCR priority tests.

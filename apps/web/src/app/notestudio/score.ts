@@ -1,3 +1,4 @@
+import { signs, type Signs } from "./navigation"
 const value = (el: Element, tag: string) => el.querySelector(tag)?.textContent ?? ""
 export const steps = ["C", "D", "E", "F", "G", "A", "B"]
 export const lengths = [
@@ -32,7 +33,7 @@ export type Hit = {
   grace: boolean
   divisions: number
 }
-export type Bar = { hits: Hit[]; beats: number; issue: boolean; check: boolean }
+export type Bar = { signs?: Signs; hits: Hit[]; beats: number; issue: boolean; check: boolean }
 export type Score = { bars: Bar[]; xml: string; title: string; name: string }
 
 export function readScore(xml: string): Score {
@@ -44,6 +45,9 @@ export function readScore(xml: string): Score {
     throw Error("Velg en ukomprimert MusicXML-fil med én stemme (score-partwise).")
   if (doc.querySelector("image,link,opus")) throw Error("Eksterne ressurser støttes ikke.")
   let dynamic = 1
+  const wedges = new Map<string, { start: number; factor: number; level: number }>()
+  const events: Hit[] = []
+  let changeAt = -1
   const levels: Record<string, number> = {
     ppp: 0.32,
     pp: 0.45,
@@ -68,7 +72,30 @@ export function readScore(xml: string): Score {
     for (const el of m.children) {
       if (el.tagName === "direction") {
         const mark = el.querySelector("direction-type > dynamics")?.firstElementChild?.tagName
-        if (mark) dynamic = levels[mark] ?? dynamic
+        if (mark) {
+          dynamic = levels[mark] ?? dynamic
+          changeAt = events.length
+        }
+        for (const wedge of el.querySelectorAll("direction-type > wedge")) {
+          const key = wedge.getAttribute("number") ?? "1"
+          const type = wedge.getAttribute("type")
+          if (type === "crescendo" || type === "diminuendo") {
+            wedges.set(key, {
+              start: events.length,
+              level: dynamic,
+              factor: type === "crescendo" ? 1.35 : 0.72,
+            })
+          } else if (type === "stop") {
+            const active = wedges.get(key)
+            wedges.delete(key)
+            if (!active || active.start >= events.length) continue
+            const { level, start, factor } = active
+            const target = changeAt > start ? dynamic : Math.min(1.4, Math.max(0.25, level * factor))
+            for (let k = start; k < events.length; k++)
+              events[k].dynamic = level + ((target - level) * (k - start)) / (events.length - start)
+            dynamic = target
+          }
+        }
       }
       if (el.tagName === "attributes") {
         divisions = Number(value(el, "divisions")) || divisions
@@ -111,13 +138,15 @@ export function readScore(xml: string): Score {
         dynamic,
         accent: !!el.querySelector("accent"),
         staccato: !!el.querySelector("staccato"),
-        tied: !!el.querySelector('tie[type="stop"]'),
+        tied: !!el.querySelector('tie[type="stop"],tied[type="stop"],tied[type="continue"]'),
         grace: !!el.querySelector("grace"),
       })
+      events.push(hits[hits.length - 1])
     }
     const expected = m.getAttribute("implicit") === "yes" && end ? end : meter
     return {
       hits,
+      signs: signs(m),
       beats: Math.max(expected, end),
       issue:
         Math.abs(end - expected) > 0.001 || [...voices.values()].some((n) => Math.abs(n - expected) > 0.001),

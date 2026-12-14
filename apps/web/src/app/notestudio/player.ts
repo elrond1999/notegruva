@@ -1,3 +1,4 @@
+import type { Visit } from "./navigation"
 import { createMix, drum as strike } from "./mix"
 import { sampleNote, loadSamples } from "./samples"
 import { midi, type Hit, type Score } from "./score"
@@ -6,12 +7,57 @@ export function soloVoice(score: Score, voice: string) {
   if (!voice) return score
   return { ...score, bars: score.bars.map((b) => ({ ...b, hits: b.hits.filter((h) => h.voice === voice) })) }
 }
-export function sequence(from: number, to: number, ds: boolean) {
-  const list = Array.from({ length: to - from + 1 }, (_, i) => ({ bar: i + from, cut: false }))
-  if (ds && from <= 38 && to >= 39) {
-    list.splice(39 - from, 0, ...Array.from({ length: 16 }, (_, i) => ({ bar: i + 5, cut: i === 15 })))
+// Merge tied notes only along the sequence that will actually be heard.
+export function tiedLength(
+  score: Score,
+  order: Visit[],
+  index: number,
+  h: Hit,
+  previous: number,
+  beats: number,
+) {
+  const same = (n: Hit) =>
+    !n.rest &&
+    !n.grace &&
+    n.voice === h.voice &&
+    n.step === h.step &&
+    n.octave === h.octave &&
+    n.alter === h.alter
+  const bar = h.bar
+  if (h.tied) {
+    const source =
+      h.beat === 0
+        ? previous === bar - 1 && previous > 0
+          ? score.bars[previous - 1]
+          : undefined
+        : score.bars[bar - 1]
+    if (
+      source?.hits.some(
+        (n) => same(n) && n !== h && Math.abs(n.beat + n.duration - (h.beat || source.beats)) < 0.001,
+      )
+    )
+      return 0
   }
-  return list
+  let total = h.duration,
+    end = h.beat + total,
+    j = index,
+    size = beats
+  while (!order[j].cut) {
+    const step = order[j].bar
+    if (Math.abs(end - size) < 0.001) {
+      if (order[j + 1]?.bar !== step + 1) break
+      j++
+      end = 0
+      size = score.bars[step]?.beats
+    }
+    const next = score.bars[order[j].bar - 1]?.hits.find(
+      (n) => n.tied && same(n) && Math.abs(n.beat - end) < 0.001,
+    )
+    if (!next || next.duration <= 0 || next.beat + next.duration <= end) break
+    total += order[j].cut ? Math.min(1, next.duration) : next.duration
+    end = next.beat + next.duration
+  }
+  return total
 }
 export function frequency(h: Hit, shift: number) {
   return 440 * 2 ** ((midi(h.step, h.octave, h.alter) + shift - 69) / 12)
@@ -108,7 +154,7 @@ export type Plan = {
   room: number
   factors: number[]
   loop: boolean
-  ds: boolean
+  order: Visit[]
   written: boolean
   progress: (bar: number, beat: number) => void
   done: () => void
@@ -117,7 +163,8 @@ export type Transport = {
   plan?: Plan
   player?: ReturnType<typeof play>
   group?: number
-  settings?: { from: number; to: number; loop: boolean; written: boolean; ds: boolean }
+  settings?: { from: number; to: number; loop: boolean; written: boolean; ds: boolean; repeats: boolean }
+  resume?: number
   tempos: Map<number | undefined, number>
 }
 
@@ -128,12 +175,14 @@ export function play(state: Transport, first: number) {
   let bus = createMix(ctx)
   let bar = first,
     beat = 0,
-    returning = false,
+    order = state.plan!.order,
+    index =
+      order[state.resume ?? -1]?.bar === first ? state.resume! : order.findIndex((v) => v.bar === first),
     time = ctx.currentTime + 0.035,
     frame = 0,
     ending = false
   let previous = 0
-  const pending: { start: number; bar: number; beat: number; unit: number }[] = []
+  const pending: { start: number; index: number; bar: number; beat: number; unit: number }[] = []
   function queue() {
     const p = state.plan!
     const now = ctx.currentTime
@@ -142,48 +191,31 @@ export function play(state: Transport, first: number) {
     const volume = 1.24 / Math.sqrt(Math.max(1, p.tracks.length))
     if (bus.input.gain.value !== volume) bus.input.gain.setTargetAtTime(volume, now, 0.015)
     if (bus.wet.gain.value !== p.room) bus.wet.gain.setTargetAtTime(p.room, now, 0.03)
-    if ((bar < p.from && !returning) || bar > p.to) {
-      bar = p.from
-      beat = 0
-      returning = false
-      previous = 0
+    if (order !== p.order) {
+      order = p.order
+      if (order[index]?.bar !== bar) index = order.findIndex((v) => v.bar === bar)
     }
-    if (!p.ds) returning = false
+    if (index < 0) {
+      index = 0
+      bar = order[0].bar
+      beat = previous = 0
+    }
     while (time < horizon) {
       const unit = 60 / (p.bpm * (p.factors[bar - 1] || 1))
-      const cut = returning && bar === 20
+      const cut = order[index].cut
       const durations = p.tracks
         .map((t) => t.score.bars[bar - 1]?.beats)
         .filter(Boolean)
         .sort((a, b) => a - b)
       const beats = cut ? 1 : durations[Math.floor((durations.length - 1) / 2)] || 4
       const end = Math.min(beats, beat + (horizon - time) / unit)
-      pending.push({ start: time, bar, beat, unit })
+      pending.push({ start: time, index, bar, beat, unit })
       for (const track of p.tracks) {
         const bars = track.score.bars
         for (const h of bars[bar - 1]?.hits ?? []) {
-          if (
-            h.beat < beat - 1e-7 ||
-            h.beat >= end - 1e-7 ||
-            h.rest ||
-            h.grace ||
-            (h.tied && previous === bar - 1 && previous > 0)
-          )
-            continue
-          let duration = h.duration
-          for (let j = bar; j < p.to && !cut && !(p.ds && j === 38); j++) {
-            const next = bars[j]?.hits.find(
-              (n) =>
-                n.tied &&
-                n.voice === h.voice &&
-                n.step === h.step &&
-                n.octave === h.octave &&
-                n.alter === h.alter,
-            )
-            if (!next || next.beat !== 0) break
-            if (j === bar && Math.abs(h.beat + duration - beats) > 0.001) break
-            duration += next.duration
-          }
+          if (h.beat < beat - 1e-7 || h.beat >= end - 1e-7 || h.rest || h.grace) continue
+          const duration = tiedLength(track.score, order, index, h, previous, beats)
+          if (!duration) continue
           const start = time + (h.beat - beat) * unit
           if (start + duration * unit > now)
             sound(
@@ -202,32 +234,26 @@ export function play(state: Transport, first: number) {
       if (beat < beats - 1e-7) break
       beat = 0
       previous = bar
-      if (cut) {
-        bar = 39
-        returning = false
-      } else if (p.ds && bar === 38 && p.to >= 39) {
-        bar = 5
-        returning = true
-      } else bar++
-      if (bar > p.to) {
+      if (++index >= order.length) {
         if (!p.loop) {
           ending = true
           break
         }
-        previous = 0
-        bar = p.from
-        returning = false
+        previous = index = 0
       }
+      bar = order[index].bar
     }
   }
   function draw() {
     const now = ctx.currentTime
     if (ending && now >= time) {
+      state.resume = undefined
       state.plan!.done()
       return
     }
     while (pending.length > 1 && pending[1].start <= now) pending.shift()
     const point = pending[0]
+    if (point) state.resume = point.index
     if (point) state.plan!.progress(point.bar, point.beat + Math.max(0, now - point.start) / point.unit)
     frame = requestAnimationFrame(draw)
   }
@@ -249,7 +275,8 @@ export function play(state: Transport, first: number) {
     bar = target
     beat = 0
     previous = 0
-    returning = false
+    order = state.plan!.order
+    index = order.findIndex((v) => v.bar === target)
     ending = false
     time = ctx.currentTime + 0.02
     queue()

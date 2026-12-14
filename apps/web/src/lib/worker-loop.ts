@@ -157,6 +157,9 @@ export function startWorkerLoop(): void {
 
   const deps: WorkerTickDeps = {
     runner: getDrainRunner(),
+    tryHomr: process.env.NOTESTUDIO_ENABLED === "true" && process.env.STUDIO_HOMR_WORKERS === "true" && process.env.STUDIO_HOMR_PYTHON
+      ? async () => (await import("@/lib/studio/queue")).tryHomr()
+      : undefined,
     findQueued: () => findQueuedNoteSets(),
     busy: busyState,
     shuttingDown: isShuttingDown,

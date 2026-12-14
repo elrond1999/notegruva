@@ -142,3 +142,14 @@ describe("workerTick", () => {
     })
   })
 })
+
+it("takes Homr before idle exit, after OCR, and never while busy", async () => {
+  const tryHomr = vi.fn(async () => true)
+  const idle = setup({ busy: { lastPageDone: 0 } })
+  expect(await workerTick({ ...idle.deps, tryHomr })).toBe("draining")
+  expect(idle.stop).not.toHaveBeenCalled()
+  const ocr = setup({ queued: ["a"] })
+  expect(await workerTick({ ...ocr.deps, tryHomr })).toBe("draining")
+  expect(await workerTick({ ...setup({ running: true }).deps, tryHomr })).toBe("busy")
+  expect(tryHomr).toHaveBeenCalledOnce()
+})

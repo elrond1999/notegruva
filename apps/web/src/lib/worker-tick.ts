@@ -21,6 +21,7 @@ export type TickOutcome =
 
 export interface WorkerTickDeps {
   runner: Pick<DrainRunner, "request" | "isRunning">
+  tryHomr?: () => Promise<boolean>
   findQueued: () => Promise<string[]>
   busy: () => BusyState
   shuttingDown: () => boolean
@@ -73,6 +74,14 @@ export async function workerTick(deps: WorkerTickDeps): Promise<TickOutcome> {
       })
     }
     return "draining"
+  }
+
+  if (!working() && !deps.shuttingDown() && deps.tryHomr) {
+    const claimed = await deps.tryHomr().catch(() => {
+      log.warn("worker could not read the Homr queue")
+      return false
+    })
+    if (claimed) return "draining"
   }
 
   // Idle since the last page finished (or boot), unless an upload is in

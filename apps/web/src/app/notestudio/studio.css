@@ -699,3 +699,29 @@
 .studio-file:focus-within {
   outline: 2px solid var(--accent-10);
 }
+
+.ns-expression {
+  flex-basis: 100%;
+}
+.ns .ns-expression summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-weight: 600;
+}
+.ns-expression input[type="text"] {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px;
+  background: white;
+  color: inherit;
+}
+@media (max-width: 640px) {
+  .ns-edit:has(.ns-expression[open]) {
+    position: static;
+  }
+  .ns .ns-expression :is(input, select, button) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
