@@ -3,6 +3,7 @@ import { useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, typ
 import { readScore, changeNote, lengths, steps, type Hit } from "./score"
 import { savePdf } from "./pdf"
 import { seat } from "./mix"
+import { sequence } from "./navigation"
 import { tempoPlan } from "./tempo"
 import { type Transport, warmBank, play, soloVoice, audition, type Track } from "./player"
 import { engrave } from "./engrave"
@@ -367,6 +368,7 @@ function Workspace({
     [to, setTo] = useState(Math.min(prefs?.to ?? score.bars.length, score.bars.length))
   const [loop, setLoop] = useState(prefs?.loop ?? false),
     [written, setWritten] = useState(prefs?.written ?? false),
+    [repeats, setRepeats] = useState(prefs?.repeats ?? true),
     [ds, setDs] = useState(prefs?.ds ?? true)
   const minTempo = Math.min(40, plan.initial),
     maxTempo = Math.max(208, plan.initial)
@@ -405,6 +407,28 @@ function Workspace({
         : [],
     [samples, otherScores, score, pilot, sound, part],
   )
+  // Use one roadmap for every instrument, even when the marked part is muted.
+  const marks = useMemo(
+    () =>
+      score.bars.map((b, i) =>
+        ensemble.length ? Object.assign({}, ...ensemble.map((t) => t.score.bars[i]?.signs)) : (b.signs ?? {}),
+      ),
+    [ensemble, score],
+  )
+  const hasRepeats = marks.some((m) => m.times)
+  const hasJumps = arrangement || marks.some((m) => m.ds || m.dc)
+  const order = useMemo(() => {
+    const visits = sequence(marks, from, to, repeats, ds, arrangement)
+    // Some homr system breaks insert an empty measure just before |:.
+    // Keep printed numbers intact, and never drop a rest or another line's music.
+    const audible = visits.filter(
+      ({ bar }) =>
+        !marks[bar]?.start ||
+        score.bars[bar - 1].hits.length ||
+        ensemble.some((line) => line.score.bars[bar - 1]?.hits.length),
+    )
+    return audible.length ? audible : visits
+  }, [marks, from, to, repeats, ds, arrangement, score, ensemble])
   const homr = useMemo(() => {
     const raw = part.sources.find((s) => s.label.startsWith("homr"))
     return pilot && raw ? readScore(raw.xml) : undefined
@@ -544,7 +568,7 @@ function Workspace({
   useLayoutEffect(() => {
     const newPiece = transport.group !== part.group
     transport.group = part.group
-    transport.settings = { from, to, loop, written, ds }
+    transport.settings = { from, to, loop, written, ds, repeats }
     transport.tempos.set(part.group, tempo)
     const listening = soloVoice(score, splitDrums && !(mix && pilot) ? solo : "")
     const tracks: Track[] =
@@ -559,7 +583,7 @@ function Workspace({
       room: session.room,
       factors: plan.factors,
       loop,
-      ds: arrangement && ds,
+      order,
       written: written && !(mix && pilot),
       progress: (i, beat) => {
         if (!listening.bars[i - 1]) return
@@ -583,7 +607,10 @@ function Workspace({
         setBar(from)
       },
     }
-    if (newPiece) transport.player?.seek(1)
+    if (newPiece) {
+      transport.resume = undefined
+      transport.player?.seek(1)
+    }
   })
   function start() {
     setError("")
@@ -595,6 +622,7 @@ function Workspace({
     const target = clamp(i, n)
     setBar(target)
     setSelected("")
+    transport.resume = undefined
     transport.player?.seek(target)
   }
   function update(next: string) {
@@ -748,6 +776,22 @@ function Workspace({
             }}
           >
             ↻ Sløyfe
+          </button>
+          <button
+            disabled={!hasRepeats}
+            title={hasRepeats ? "Følg repetisjonstegn i notene" : "Ingen repetisjonstegn funnet"}
+            aria-pressed={hasRepeats && repeats}
+            onClick={() => setRepeats(!repeats)}
+          >
+            Repetisjoner
+          </button>
+          <button
+            disabled={!hasJumps}
+            title={hasJumps ? "Følg D.S., D.C., Fine og Coda" : "Ingen D.S. eller D.C. funnet"}
+            aria-pressed={hasJumps && ds}
+            onClick={() => setDs(!ds)}
+          >
+            D.S. / Coda
           </button>
           {pilot && (
             <button
@@ -1066,18 +1110,6 @@ function Workspace({
           />
           Skrevet tonehøyde
         </label>
-        {arrangement && (
-          <label>
-            <input
-              type="checkbox"
-              checked={ds}
-              onChange={() => {
-                setDs(!ds)
-              }}
-            />
-            D.S. og coda
-          </label>
-        )}
         <span className="ns-grow" />
         {full ? null : image ? (
           <button aria-pressed={compare} onClick={() => setCompare(!compare)}>

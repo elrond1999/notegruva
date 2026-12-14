@@ -123,3 +123,23 @@ it("rejects markup, external references and unaligned staves", () => {
   expect(cleanXML(full)).toContain('<part id="P2">')
   expect(() => combinePages([full], voice)).toThrow()
 })
+
+it("keeps printed navigation as fixed MusicXML without expanding bars or injecting text", () => {
+  const xml = transcript(
+    JSON.stringify({
+      ...example,
+      bars: ["R:16", "R:16", "R:16"],
+      signs: { 1: ["start", "segno", "<bad/>"], 2: ["repeat", "toCoda"], 3: ["ds"] },
+    }),
+  )
+  expect(cleanXML(xml).match(/<measure /g)).toHaveLength(3)
+  for (const tag of [
+    'direction="forward"',
+    'direction="backward"',
+    'segno="1"',
+    'tocoda="1"',
+    'dalsegno="1"',
+  ])
+    expect(xml).toContain(tag)
+  expect(xml).not.toContain("<bad")
+})

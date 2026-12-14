@@ -1,3 +1,4 @@
+import { signs, type Signs } from "./navigation"
 const value = (el: Element, tag: string) => el.querySelector(tag)?.textContent ?? ""
 export const steps = ["C", "D", "E", "F", "G", "A", "B"]
 export const lengths = [
@@ -32,7 +33,7 @@ export type Hit = {
   grace: boolean
   divisions: number
 }
-export type Bar = { hits: Hit[]; beats: number; issue: boolean; check: boolean }
+export type Bar = { signs?: Signs; hits: Hit[]; beats: number; issue: boolean; check: boolean }
 export type Score = { bars: Bar[]; xml: string; title: string; name: string }
 
 export function readScore(xml: string): Score {
@@ -118,6 +119,7 @@ export function readScore(xml: string): Score {
     const expected = m.getAttribute("implicit") === "yes" && end ? end : meter
     return {
       hits,
+      signs: signs(m),
       beats: Math.max(expected, end),
       issue:
         Math.abs(end - expected) > 0.001 || [...voices.values()].some((n) => Math.abs(n - expected) > 0.001),
