@@ -130,6 +130,7 @@ export function PageThumbnail({ page, onClick, selection, showCategory = true, c
       >
         {hasImage ? (
           <img
+            draggable={false}
             src={isCleaned ? fileImageUrl(page.id, "preview", v) : rawSrc}
             srcSet={
               isCleaned
