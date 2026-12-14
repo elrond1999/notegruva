@@ -197,6 +197,14 @@ that reads one fails the whole test setup with "column does not exist". To test
 the backfill: seed rows, drop the column, call `syncSchema(db)`
 (`typed-metadata.db.test.ts`).
 
+**Removing a column takes two releases.** Stop reading and writing it first
+(remove it from `db/schema.ts`, so drizzle no longer selects it) and leave the
+column in the database. A deploy rolls machine by machine, and `syncSchema`
+runs at each boot: a `DROP COLUMN` there would break the old web and worker
+machines that still select it. Drop it in a later PR (`DROP COLUMN IF EXISTS`
+in `instrumentation.ts`). Done this way for `note_sets.approved_at` /
+`approved_by`, 2026-12-14.
+
 Some tables exist only in `syncSchema()`, never in a `drizzle/*.sql` file
 (`external_sessions`, `stage_timings`; `grep -l <table> apps/web/drizzle/*.sql`
 to check). A column on one of those goes in `instrumentation.ts` only: a
