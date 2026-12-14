@@ -222,7 +222,7 @@ export default async function NoteSetPage({
       // Unsorted pages that may belong here (docs/use-cases.md, UC-7). Streamed
       // in on its own, so the set's page never waits for the staging area.
       unsortedSuggestion={
-        <Suspense fallback={null}>
+        <Suspense key={noteSet.id} fallback={null}>
           <UnsortedSuggestionSlot orgId={orgId} noteSetId={noteSet.id} />
         </Suspense>
       }
