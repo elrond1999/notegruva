@@ -67,6 +67,9 @@ In the same PR as the code:
    only made sense in the delta.
 2. Set `Status: done` and
    `git mv docs/changes/<name> docs/changes/archive/<YYYY-MM-DD>-<name>`.
+   A folder that was never committed is untracked: `git mv` fails on it, and
+   `git mv -k` skips it without a word (2026-12-14). Use plain `mv` then, and
+   `ls` the archive path to check it landed.
 3. Link the archived folder in the PR description.
 4. Take every count in the PR body, the commit message and the review notes
    from the archived proposal, the ticked `tasks.md` or the replay output, with
