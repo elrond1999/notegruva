@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm"
 import { connectTestDb, disconnectTestDb, resetDb, hasTestDb, seedFile, seedNoteSet } from "../../test/db"
 import { files, noteSets, studioVersions } from "../../db/schema"
 import { planVoice, instructions } from "./reuse"
-import { drain } from "./queue"
+import { maxFleet } from "../ingest-fanout"
+import { claimHomr, homrDemand, drain } from "./queue"
 import { library } from "./library"
 import { GET, POST } from "@/app/api/notestudio/read/route"
 const send = vi.hoisted(() => vi.fn())
@@ -39,6 +40,31 @@ describe.skipIf(!hasTestDb)("studio library", () => {
   beforeEach(async () => {
     await resetDb()
     send.mockReset()
+  })
+  it("splits one set across workers and leaves private volumes and paid jobs on web", async () => {
+    vi.stubEnv("TIGRIS_BLOB_BUCKET", "")
+    const db = connectTestDb()
+    const setId = await seedNoteSet({ storageMode: "remote" })
+    const local = await seedNoteSet({ storageMode: "local" })
+    const job = { setId, source: "homr", status: "queued", name: "Test", pages: ["page"] }
+    const ids = ["a", "b", "c", "d"]
+    await db
+      .insert(studioVersions)
+      .values([
+        { ...job, id: "paid", voice: "paid", source: "openai" },
+        { ...job, id: "disk", voice: "disk", setId: local },
+        ...ids.map((id) => ({ ...job, id, voice: id })),
+      ])
+    expect((await homrDemand()).target).toBe(Math.min(maxFleet(), 4))
+    const claims = await Promise.all(Array.from({ length: 8 }, () => claimHomr()))
+    expect(claims.flatMap((row) => (row ? [row.version.id] : [])).sort()).toEqual(ids)
+    expect((await homrDemand()).target).toBe(0)
+    vi.stubEnv("TIGRIS_BLOB_BUCKET", "shared")
+    expect((await homrDemand()).target).toBe(Math.min(maxFleet(), 5))
+    expect((await claimHomr())?.version.id).toBe("disk")
+    expect(await claimHomr()).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    vi.stubEnv("TIGRIS_BLOB_BUCKET", "")
   })
   it("scopes versions, claims once, persists, approves and cascades", async () => {
     const db = connectTestDb(),

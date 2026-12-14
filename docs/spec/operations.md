@@ -187,3 +187,9 @@ Three differences from the app side, all forced by the runtime:
 Events carry area `email-worker` and the environment from a wrangler var; the DSN is a Worker secret (`wrangler secret put SENTRY_DSN`, never a var — a var would reach a local `wrangler dev`).
 
 **What is deliberately withheld from the vendor.** The sender's address is personal data and the recipient address carries the org's inbox token — anyone holding it can mail into that org — so neither travels to Sentry. Worker events carry the message id and the sender's *domain*; app events carry the org id and note-set id. The full addresses stay in the Cloudflare log (`wrangler tail`) and in the `email_deliveries` row, both of which are ours.
+
+### Notestudio Homr on temporary workers
+
+With `STUDIO_HOMR_WORKERS=true` and Notestudio enabled, the app requests one temporary worker per queued or active shared-storage Homr voice while there is pending work, capped by the existing OCR fleet's `MAX_FLEET` (four on staging). Both queues share the same machine slots and idle shutdown. An idle worker checks OCR first, then claims one Homr version under a row lock and reads its pages in order. The organization and source pages are checked again before each read.
+
+OpenAI and filesystem-only work stay on the web machine. Tigris-backed local storage is shared. The web reader can take over when the fleet is unavailable or a queue has waited three minutes without an active Homr reader. Claimed jobs still expire as failures after ten minutes without progress. Disabling the flag restores web-only reading.
