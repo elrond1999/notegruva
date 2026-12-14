@@ -208,9 +208,13 @@ export function sanitiseFilename(value: string): string {
  * automatically when rendering the file list, so we only need the unique
  * voice label here — otherwise the title appears twice in every row of
  * the noteset overview.
+ *
+ * Dots are dropped: the upload page disables a file's row checkbox unless
+ * its name splits into exactly two parts on "." (`name.pdf`), so a voice
+ * like "Baritone B.C." could never be tagged (seen live 2026-12-14).
  */
 export function buildNotefilFilename(voiceLabel: string): string {
-  return sanitiseFilename(voiceLabel)
+  return sanitiseFilename(voiceLabel.replace(/\./g, " "))
 }
 
 export function buildCoverFilename(): string {
