@@ -2,7 +2,7 @@
 
 import type { ComponentType, CSSProperties, ReactNode } from "react"
 import { Badge, Progress, Text } from "@radix-ui/themes"
-import { fileImageUrl } from "@/lib/file-image"
+import { fallBackToImageRoute, fileImageUrl } from "@/lib/file-image"
 import { NEW_MARKER_TEXT } from "@/lib/new-marker"
 import type { NoteSetCardViewProps } from "./note-set-card-view"
 import { NoteSetStatusBadge } from "./note-set-status-badge"
@@ -79,6 +79,7 @@ export function NoteSetRowView({
   fileCount,
   coverFileId,
   coverVersion,
+  coverSrc,
   status,
   statusDetail,
   statusWarning,
@@ -127,7 +128,14 @@ export function NoteSetRowView({
       <div className="set-row-check">{checkbox}</div>
 
       <div className="set-row-thumb">
-        {coverFileId && <img src={fileImageUrl(coverFileId, "preview", coverVersion)} alt="" loading="lazy" />}
+        {coverFileId && (
+          <img
+            src={coverSrc ?? fileImageUrl(coverFileId, "preview", coverVersion)}
+            onError={fallBackToImageRoute(coverFileId, "preview", coverVersion)}
+            alt=""
+            loading="lazy"
+          />
+        )}
       </div>
 
       <div className="set-row-title">

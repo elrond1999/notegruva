@@ -62,7 +62,8 @@ export interface BlobStorage {
 
   /**
    * Read a blob back as a Buffer.
-   * For remote providers this fetches over HTTP; for local it reads from disk.
+   * For remote providers this reads through the S3 API with the app's
+   * credentials (the bucket is private); for local it reads from disk.
    * `timeoutMs` bounds a remote fetch (default 30s); pass a larger value for big
    * blobs like the source PDF, which a worker re-reads under CPU contention.
    */
@@ -74,6 +75,19 @@ export interface BlobStorage {
    * this way.
    */
   readHead(fileId: string, category: BlobCategory, bytes: number): Promise<Buffer>
+
+  /**
+   * Read a blob by the address stored in the DB (`files.*_blob_url`). Remote
+   * storage is private, so nothing may fetch that address directly.
+   */
+  readBlobUrl(url: string, timeoutMs?: number): Promise<Buffer>
+
+  /**
+   * A link a browser may load for a limited time (docs/spec/storage-and-database.md,
+   * *S3 provider*), with `version` signed in. Null when the provider has no
+   * such link (local storage): the browser then uses the image route.
+   */
+  signedUrl(url: string, version?: string | null): Promise<string | null>
 
   /** Resolve the URL for a blob without uploading. */
   getUrl(fileId: string, category: BlobCategory): string
@@ -99,9 +113,9 @@ export interface BlobStorage {
 
   /**
    * Serve a blob for an HTTP response.
-   * Remote: returns a 302 redirect. Local: streams the file bytes.
-   * `version` (the request's cache-bust token) is appended to the redirect
-   * target so a re-edited blob isn't served stale from the browser/S3 cache.
+   * Remote: returns a 302 redirect to a signed link. Local: streams the file
+   * bytes. `version` (the request's cache-bust token) is signed into the
+   * redirect target so a re-edited blob isn't served stale from the browser cache.
    */
   serve(url: string, version?: string | null): Promise<Response>
 

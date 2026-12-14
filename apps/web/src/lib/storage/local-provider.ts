@@ -118,6 +118,16 @@ export class LocalBlobStorage implements BlobStorage {
     })
   }
 
+  async readBlobUrl(url: string): Promise<Buffer> {
+    const { category, fileId } = this.parseUrl(url)
+    return readFile(this.filePath(fileId, category))
+  }
+
+  // No public address for a file on disk: the browser uses the image route.
+  async signedUrl(): Promise<null> {
+    return null
+  }
+
   // `serve` already sends the bytes from this origin.
   serveBytes(url: string, version?: string | null): Promise<Response> {
     return this.serve(url, version)

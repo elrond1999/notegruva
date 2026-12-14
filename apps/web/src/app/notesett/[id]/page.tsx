@@ -1,4 +1,5 @@
 import { db } from "@/db/index"
+import { pageImageLinks } from "@/lib/page-image-links"
 import { noteSets, files, stageRuns, externalSessions } from "@/db/schema"
 import { and, eq, asc, inArray } from "drizzle-orm"
 import { extractForBrowser } from "@/lib/stored-extract"
@@ -46,6 +47,9 @@ export default async function NoteSetPage({
       status: files.status,
       fileSize: files.fileSize,
       cleanedBlobUrl: files.cleanedBlobUrl,
+      previewBlobUrl: files.previewBlobUrl,
+      displayBlobUrl: files.displayBlobUrl,
+      rawBlobUrl: files.rawBlobUrl,
       cleanAnalysis: files.cleanAnalysis,
       duplicateOfId: files.duplicateOfId,
       ignoredAt: files.ignoredAt,
@@ -114,8 +118,14 @@ export default async function NoteSetPage({
   // The client stamps the new "last opened" once mounted (markNoteSetOpened),
   // so this read sees the previous visit, which is the one that matters.
   const previousOpened = noteSet.lastOpenedAt
-  const initialFiles = fileRows.map(({ createdAt, originalExpiresAt, imageEditedAt, ...f }) => ({
+  // Signed links to each page's images (lib/page-image-links.ts): the browser
+  // loads them straight from the private bucket, not through the web machine.
+  const imageLinks = await Promise.all(
+    fileRows.map((f) => pageImageLinks(f, f.updatedAt?.getTime())),
+  )
+  const initialFiles = fileRows.map(({ createdAt, originalExpiresAt, imageEditedAt, previewBlobUrl, displayBlobUrl, rawBlobUrl, ...f }, i) => ({
     ...f,
+    images: imageLinks[i],
     hasOriginal: hasLiveOriginal(originalExpiresAt),
     fileSize: f.fileSize,
     ignoredAt: f.ignoredAt?.toISOString() ?? null,

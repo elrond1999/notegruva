@@ -3,7 +3,7 @@
 import { Text } from "@radix-ui/themes";
 import { Lightbox } from "@/app/_components/lightbox";
 import { useLightboxFocus } from "@/app/_components/use-lightbox-focus";
-import { fileImageUrl } from "@/lib/file-image";
+import { fallBackToImageRoute, pageImageSrc } from "@/lib/file-image";
 import type { PageEntry } from "@/app/_components/types";
 import type { PageReviewCounts } from "@/lib/page-verdict";
 import { countVoiceFilters, type VoiceFilter } from "./voice-filter";
@@ -68,7 +68,8 @@ export function VoiceValidationBanner({
         }}
       >
         <img
-          src={fileImageUrl(overviewPages[0].id, "preview", overviewPages[0].updatedAt)}
+          src={pageImageSrc(overviewPages[0], "preview")}
+          onError={fallBackToImageRoute(overviewPages[0].id, "preview", overviewPages[0].updatedAt)}
           alt="Oversikt"
           style={{
             width: 22,

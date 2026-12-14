@@ -29,7 +29,9 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { tmpdir } from "node:os"
 import { maskSheetImage, type MaskTextLine } from "../../../packages/core/dist/mask/index.js"
+import { readBlob } from "./blob-read.mts"
 
 const args = process.argv.slice(2)
 function flag(name: string): string | undefined {
@@ -38,7 +40,10 @@ function flag(name: string): string | undefined {
   const [, value] = args.splice(at, 2)
   return value
 }
-const outDir = flag("out") ?? "."
+// Not the current folder: run from the repo root, a masked page (named by its
+// production file id) landed in the working tree and nearly got committed to
+// this public repo (2026-12-14).
+const outDir = flag("out") ?? path.join(tmpdir(), "notegruva-masked")
 const linesFile = flag("lines")
 if (args.length === 0) {
   console.error("usage: mask-page.mts [--out <dir>] [--lines <json>] <image or URL> [...]")
@@ -64,11 +69,9 @@ function readLines(file: string): LinesInput {
 const text = linesFile ? readLines(linesFile) : undefined
 
 async function load(input: string): Promise<Buffer> {
-  if (!/^https?:\/\//.test(input)) return readFileSync(input)
-  const res = await fetch(input)
-  // The bucket answers 403 for a missing key: the page was deleted.
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
+  // A bucket address is read with the app's key (the bucket is private); a
+  // missing key means the page was deleted.
+  return readBlob(input)
 }
 
 mkdirSync(outDir, { recursive: true })

@@ -36,7 +36,7 @@ import {
 } from "@/app/notesett/[id]/actions";
 import { errorMessage } from "@/lib/error-message";
 import { isSelectKey, SELECT_KEY_LABEL, selectedCountText, type LightboxSelection } from "./lightbox-selection";
-import { editableImageUrl, fileImageUrl } from "@/lib/file-image";
+import { editableImageUrl, fallBackToImageRoute, fileImageUrl, pageImageSrc } from "@/lib/file-image";
 import { DISPLAY_WIDTH } from "@/lib/image-edit-geometry";
 import type { VoiceHeadingParts } from "@/lib/voice-heading";
 import { LightboxTitle, type VoiceRename } from "@/app/_components/voice-name-editor";
@@ -574,7 +574,8 @@ function Thumb({
     >
       <img
         loading="lazy"
-        src={edited?.url ?? fileImageUrl(page.id, "preview", page.updatedAt)}
+        src={edited?.url ?? pageImageSrc(page, "preview")}
+        onError={edited?.url ? undefined : fallBackToImageRoute(page.id, "preview", page.updatedAt)}
         alt=""
         draggable={false}
         style={{
@@ -968,7 +969,7 @@ function pageImageSources(
   page: PageEntry,
   showRaw: boolean,
   editedImages: EditedImages,
-): PreloadImage & { placeholder?: string; zoomSrc?: string } {
+): PreloadImage & { placeholder?: string; zoomSrc?: string; routeSrc?: string; routeZoomSrc?: string } {
   const v = page.updatedAt;
   const edited = editedImages.get(page.id);
   if (edited?.url && !showRaw) return { src: edited.url };
@@ -977,11 +978,16 @@ function pageImageSources(
   if (showRaw && page.hasOriginal) return { src: fileImageUrl(page.id, "original", v) };
   if (showRaw && isDev) return { src: fileImageUrl(page.id, "raw-full", v) };
   if (page.cleanStatus !== "done") {
-    return { src: fileImageUrl(page.id, "raw", v) };
+    return { src: pageImageSrc(page, "raw"), routeSrc: fileImageUrl(page.id, "raw", v) };
   }
-  const preview = fileImageUrl(page.id, "preview", v);
-  const display = fileImageUrl(page.id, "display", v);
+  // Signed links straight to the bucket when the page data has them
+  // (docs/spec/architecture.md, *Page images*); the image route otherwise,
+  // and as the fallback when a link fails.
+  const preview = pageImageSrc(page, "preview");
+  const display = pageImageSrc(page, "display");
   return {
+    routeSrc: fileImageUrl(page.id, "display", v),
+    routeZoomSrc: fileImageUrl(page.id, "cleaned", v),
     // The screen-size copy, never the full scan: that is several MB and, on a
     // tablet, about 64 MB once decoded (docs/spec/architecture.md, *Page images*).
     src: display,
@@ -989,7 +995,7 @@ function pageImageSources(
     // On a phone or small tablet the page fills the width.
     sizes: "(max-width: 900px) 100vw, 45vw",
     placeholder: preview,
-    zoomSrc: fileImageUrl(page.id, "cleaned", v),
+    zoomSrc: pageImageSrc(page, "cleaned"),
   };
 }
 
@@ -1103,6 +1109,16 @@ function PageImage({
           setLoadedSrc(src);
           if (marked) readDrawn();
           onLoaded?.();
+        }}
+        onError={(event) => {
+          // A signed link that failed (expired in a tab open for a day): load
+          // the same image once through the org-gated route instead.
+          const img = event.currentTarget;
+          const route = zooming ? sources.routeZoomSrc : sources.routeSrc;
+          if (!route || img.dataset.routeFallback === "1") return;
+          img.dataset.routeFallback = "1";
+          img.removeAttribute("srcset");
+          img.src = route;
         }}
         src={src}
         srcSet={sharpest ? undefined : srcSet}

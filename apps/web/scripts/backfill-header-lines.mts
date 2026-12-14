@@ -29,6 +29,7 @@ import { writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { detectMusicRegions, headerLines, type OcrLine } from "@notegruva/core/pipeline/stages/extract-stage"
+import { getStorage } from "../src/lib/storage/index.js"
 
 const args = process.argv.slice(2)
 const write = args.includes("--write")
@@ -102,9 +103,9 @@ async function check(row: (typeof todo)[number]): Promise<void> {
   const stats = perSet.get(row.noteSetId) ?? { title: row.title, checked: 0, changed: 0, restored: 0 }
   perSet.set(row.noteSetId, stats)
   try {
-    const res = await fetch(row.cleanedBlobUrl!)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const regions = await detectMusicRegions(Buffer.from(await res.arrayBuffer()))
+    // The bucket is private: read with the app's key, never a plain fetch.
+    const page = await getStorage("remote").readBlobUrl(row.cleanedBlobUrl!)
+    const regions = await detectMusicRegions(page)
     const lines = headerLines(r.rawLines!, r.pageHeight!, regions)
     const ocrText = lines.map((l) => l.text).join("\n")
     stats.checked++

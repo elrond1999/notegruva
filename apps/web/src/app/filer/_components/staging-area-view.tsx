@@ -48,6 +48,7 @@ function toEntry(page: StagingPage, ignored = false): PageEntry {
             : "queued",
     activeStage: null,
     updatedAt: page.updatedAt ?? undefined,
+    images: page.images,
     hasOriginal: page.hasOriginal,
     scanCut: page.scanCut ? true : null,
     duplicates: page.duplicateIds.map((id) => ({

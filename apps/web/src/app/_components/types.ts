@@ -1,3 +1,4 @@
+import type { PageImageLinks } from "@/lib/file-image"
 export interface SplitJob {
   jobId: string
   fileName: string
@@ -108,6 +109,9 @@ export interface PageEntry {
    *  image URL after an in-place edit (crop/rotate). Absent on optimistic
    *  client entries that haven't been persisted yet. */
   updatedAt?: number
+  /** Signed links to the page's images (lib/page-image-links.ts). Absent on
+   *  optimistic entries and with local storage: the image route is used then. */
+  images?: PageImageLinks
   cleanStatus: PageCleanStatus
   activeStage: FileStageName | null
   errorMessage?: string

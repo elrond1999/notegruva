@@ -2,7 +2,7 @@
 
 import type { ComponentType, CSSProperties, ReactNode } from "react"
 import { Badge, Flex, Text } from "@radix-ui/themes"
-import { fileImageUrl } from "@/lib/file-image"
+import { fallBackToImageRoute, fileImageUrl } from "@/lib/file-image"
 import type { PickableSet } from "./note-set-picker-model"
 import { ReviewCandidatesLine } from "./review-candidates-line"
 
@@ -21,6 +21,8 @@ export interface ReviewCardProps {
   fileCount: number
   previewFileId: string | null
   previewVersion?: number | null
+  /** Signed link to the preview (lib/page-image-links.ts); else the image route. */
+  previewSrc?: string
   /** Still being analyzed: the actions wait until it is done. */
   processing: boolean
   /** The sets sorting thinks the pages belong to, named on the card. */
@@ -52,6 +54,7 @@ export function ReviewCard({
   fileCount,
   previewFileId,
   previewVersion,
+  previewSrc,
   processing,
   candidates = [],
   actions,
@@ -85,7 +88,8 @@ export function ReviewCard({
         >
           {previewFileId ? (
             <img
-              src={fileImageUrl(previewFileId, "preview", previewVersion)}
+              src={previewSrc ?? fileImageUrl(previewFileId, "preview", previewVersion)}
+              onError={fallBackToImageRoute(previewFileId, "preview", previewVersion)}
               alt=""
               style={{ width: "100%", height: "100%", objectFit: "cover" }}
             />

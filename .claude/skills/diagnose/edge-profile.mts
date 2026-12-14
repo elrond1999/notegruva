@@ -10,8 +10,9 @@
  * within --depth of the edge, as `offset-from-edge x thickness @ peak ink share`.
  * --all prints every row.
  */
-import { readFileSync } from "node:fs"
+
 import sharp from "../../../packages/core/node_modules/sharp/lib/index.js"
+import { readBlob } from "./blob-read.mts"
 
 const args = process.argv.slice(2)
 function flag(name: string): string | undefined {
@@ -26,9 +27,7 @@ const all = allAt >= 0
 if (all) args.splice(allAt, 1)
 
 for (const input of args) {
-  const buf = /^https?:/.test(input)
-    ? Buffer.from(await (await fetch(input)).arrayBuffer())
-    : readFileSync(input)
+  const buf = await readBlob(input)
   const meta = await sharp(buf).metadata()
   const scale = Math.min(1, 800 / (meta.width ?? 1))
   const w = Math.round((meta.width ?? 1) * scale)
