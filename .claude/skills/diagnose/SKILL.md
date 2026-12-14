@@ -578,6 +578,8 @@ names in the header read as one shared part, and a taller line (`@60`) is not
 part of the block. `probe-parser.mts` and `ocr-census.mts` import core's
 `pickPageInstrument`, which loads the **built** parser: after a parser edit run
 `pnpm --filter @notegruva/parser build` before trusting the "page voice".
+In a fresh worktree it dies at once with `ERR_MODULE_NOT_FOUND ... parser/dist/index.js`:
+run `pnpm install --frozen-lockfile && pnpm -r build` first (about a minute).
 
 **A voice name with a "+" is a shared part** (since 2026-11-11): one sheet
 whose label names several instruments, stored as `name:
