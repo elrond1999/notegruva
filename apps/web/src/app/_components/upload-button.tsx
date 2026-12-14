@@ -2,24 +2,21 @@
 
 import { Button, DropdownMenu, Flex, Text } from "@radix-ui/themes";
 import type { SyncPages } from "./external-sync";
-
-/** Asked before "Last opp alle stemmer" starts. */
-export const UPLOAD_ALL_CONFIRM =
-  "Laste opp alle stemmene med alle sidene, også de som ikke er godkjent?\n\n" +
-  "Sider ingen har sett over kan ha feil stemme eller mangle. Det er lettere å rette dem i Notegruva før opplastingen enn i Styreportalen etterpå.";
+import { mainUploadChoice, UPLOAD_ALL_CONFIRM } from "./upload-choice";
 
 /**
  * An upload to Styreportalen. The button sends each voice with only its
- * approved pages, so nothing unchecked goes up by accident. The arrow beside
- * it holds "Last opp alle stemmer" (every voice, approved or not), with a
- * warning in the menu and a confirm before it starts.
+ * approved pages, so nothing unchecked goes up by accident. With no approved
+ * page it asks, then sends every page instead. The arrow beside it holds
+ * "Last opp alle stemmer" (every voice, approved or not), with a warning in
+ * the menu and a confirm before it starts.
  */
 export function UploadButton({
   label,
   disabled,
   title,
   className,
-  approvedDisabledReason,
+  noneApproved = false,
   allNote,
   onStart,
 }: {
@@ -28,13 +25,16 @@ export function UploadButton({
   disabled: boolean;
   title?: string;
   className?: string;
-  /** Why the main button (approved voices only) cannot run, e.g. no voice is approved yet. The menu still works. */
-  approvedDisabledReason?: string | null;
+  /** No voice has an approved page: the main button asks before it sends every page. */
+  noneApproved?: boolean;
   /** Under "Last opp alle stemmer", e.g. "34 av 44 sider er godkjent". */
   allNote?: string;
   onStart: (pages: SyncPages) => void;
 }) {
-  const approvedBlocked = approvedDisabledReason != null;
+  const startMain = () => {
+    const { pages, confirm } = mainUploadChoice(noneApproved);
+    if (confirm === null || window.confirm(confirm)) onStart(pages);
+  };
   const startAll = () => {
     if (window.confirm(UPLOAD_ALL_CONFIRM)) onStart("all");
   };
@@ -44,13 +44,15 @@ export function UploadButton({
         variant="solid"
         color="bronze"
         size="2"
-        disabled={disabled || approvedBlocked}
+        disabled={disabled}
         title={
           disabled
             ? title
-            : (approvedDisabledReason ?? "Laster opp de godkjente sidene i hver stemme")
+            : noneApproved
+              ? "Ingen sider er godkjent ennå. Du blir spurt om du vil laste opp alle stemmene."
+              : "Laster opp de godkjente sidene i hver stemme"
         }
-        onClick={() => onStart("approved")}
+        onClick={startMain}
         style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
       >
         {label}

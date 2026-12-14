@@ -8,6 +8,6 @@ validate skill that proves a task where there is one.
 
 Always last:
 
-- [ ] Tests, typecheck and lint pass
+- [ ] Tests and typecheck pass (the repo has no linter, see the `common` skill)
 - [ ] `delta.md` is applied to `docs/use-cases.md` and `docs/spec/`
 - [ ] Folder moved to `docs/changes/archive/<YYYY-MM-DD>-<name>/`, status `done`
