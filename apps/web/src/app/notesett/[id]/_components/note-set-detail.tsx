@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { Button, Callout, Flex, Separator, Text } from "@radix-ui/themes";
 import Link from "next/link";
@@ -175,6 +175,20 @@ interface NoteSetDetailProps {
     updatedAt: number | null;
     isNew: boolean;
   }[];
+}
+
+const subscribeNoop = () => () => {};
+
+// Radix derives dialog and menu IDs from the React tree. A streamed page
+// can give the toolbar different ID paths on the server and during hydration.
+// Mount the interactive controls together once the client owns the tree.
+function ToolbarActions({ children }: { children: ReactNode }) {
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  return (
+    <Flex gap="2" align="center" wrap="wrap" style={{ minHeight: "var(--space-6)" }}>
+      {mounted ? children : null}
+    </Flex>
+  );
 }
 
 export function NoteSetDetail({
@@ -1065,7 +1079,7 @@ export function NoteSetDetail({
               >
                 ← Notesett
               </Link>
-              <Flex gap="2" align="center" wrap="wrap">
+              <ToolbarActions>
                 {/* The next step. On a phone this pins to the bottom of the
                     screen and a button that cannot be used yet is left out
                     (globals.css, .set-primary-actions). */}
@@ -1115,7 +1129,7 @@ export function NoteSetDetail({
                   onPipelineReprocessStart={startPipelinePolling}
                   onMarkPagesReprocessing={markPagesReprocessing}
                 />
-              </Flex>
+              </ToolbarActions>
             </Flex>
 
             {editsPending && (
