@@ -1,4 +1,5 @@
 import { db } from "@/db/index"
+import { setTitleForDisplay } from "@/lib/set-title"
 import { noteSets, files, stageRuns, externalSessions } from "@/db/schema"
 import { and, eq, asc, inArray } from "drizzle-orm"
 import { notFound } from "next/navigation"
@@ -168,7 +169,7 @@ export default async function NoteSetPage({
       noteSet={{
         id: noteSet.id,
         studio: process.env.NOTESTUDIO_ENABLED === "true",
-        title: noteSet.title,
+        title: setTitleForDisplay(noteSet, fileRows.filter(f => f.status === "done")),
         composer: noteSet.composer,
         lyricist: noteSet.lyricist,
         arranger: noteSet.arranger,

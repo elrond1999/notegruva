@@ -126,16 +126,20 @@ export function MetadataHeader({
     userEdited,
   ]);
 
+  const flush = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (!Object.keys(pending.current).length) return;
+    void updateNoteSetMetadata(noteSetId, pending.current);
+    pending.current = {};
+  }, [noteSetId]);
+
   const save = useCallback(
     (data: NoteSetMetadataUpdate) => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
       pending.current = { ...pending.current, ...data };
-      debounceRef.current = setTimeout(() => {
-        updateNoteSetMetadata(noteSetId, pending.current);
-        pending.current = {};
-      }, 500);
+      debounceRef.current = setTimeout(flush, 500);
     },
-    [noteSetId]
+    [flush]
   );
 
   useEffect(() => {
@@ -170,7 +174,7 @@ export function MetadataHeader({
             <textarea
               aria-label="Tittel"
               onFocus={() => setEditingTitle(true)}
-              onBlur={() => setEditingTitle(false)}
+              onBlur={() => { flush(); setEditingTitle(false); }}
               ref={titleRef}
               rows={1}
               value={title}

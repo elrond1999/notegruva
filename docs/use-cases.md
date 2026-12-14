@@ -585,6 +585,8 @@ ExternalBulkSync
 (Searching, browsing, and sharing parts with musicians are the *destination archive's* job, not Notegruva's — this tool's responsibility ends once a set is synced.)
 
 ### Notestudio
+From the player, **Tilbake til Notestudio** shows the same selection of voices and versions. **Fortsett i spilleren** returns to the current work, including unsaved edits in this tab. From the list, **Tilbake til notesettet** leaves the studio. Directors can use **Rediger tittel** to correct the title of the whole set.
+
 Members can edit dynamics, hairpins, slurs, ties, accents, staccato, rehearsal marks and line breaks in a part. They can switch between the written systems and automatic layout.
 
 Members open saved versions or local MusicXML, listen, edit, suggest changes to a stored part and export PDF or MusicXML. Directors select one, several or all processed voices, review an estimate and confirm a background reading. They can save revisions, approve one without discarding alternatives, assemble a score from aligned voices and extract individual parts from a score. A scan is always a draft to verify.

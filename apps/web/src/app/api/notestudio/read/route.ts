@@ -60,6 +60,20 @@ export async function POST(request: Request) {
   const data = await voices(body.set, org)
   if (!data) return fail(404)
   const setId = data.set.id
+  if (body.action === "rename") {
+    const title = typeof body.title === "string" ? body.title.trim() : ""
+    if (!title || title.length > 300 || /[\r\n]/.test(title)) return fail(400)
+    const { updateNoteSetMetadata } = await import("@/app/notesett/[id]/actions")
+    const { NoteSetLockedError, NoteSetNotFoundError } = await import("@/lib/note-set-access")
+    try {
+      await updateNoteSetMetadata(setId, { title })
+      return Response.json({ title }, { headers })
+    } catch (error) {
+      if (error instanceof NoteSetLockedError) return fail(423)
+      if (error instanceof NoteSetNotFoundError) return fail(404)
+      throw error
+    }
+  }
   if (body.action === "suggest") {
     if (typeof body.parent !== "string") return fail(400)
     const parent = await db.query.studioVersions.findFirst({

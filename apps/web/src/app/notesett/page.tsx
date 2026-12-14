@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic"
 
 import { db } from "@/db/index"
 import { noteSets, files, ingestBatches, externalSessions } from "@/db/schema"
-import { and, desc, eq, gt, isNull, ne, or, sql, count } from "drizzle-orm"
+import { brokenTitle, filenameTitle } from "@/lib/set-title"
+import { and, inArray, desc, eq, gt, isNull, ne, or, sql, count } from "drizzle-orm"
 import { Badge, Button, Flex, Text } from "@radix-ui/themes"
 import Link from "next/link"
 import { NoteSetRow } from "../_components/note-set-row"
@@ -59,6 +60,7 @@ export default async function NoteSettPage() {
     .select({
       id: noteSets.id,
       title: noteSets.title,
+      titleManual: noteSets.titleManual,
       composer: noteSets.composer,
       lyricist: noteSets.lyricist,
       arranger: noteSets.arranger,
@@ -115,6 +117,22 @@ export default async function NoteSettPage() {
     )
   const holders = new Set(inFlight.filter((b) => b.status === "grouped").map((b) => b.stagingNoteSetId))
   const rows = allRows.filter((r) => !holders.has(r.id))
+  // Load names only for suspect legacy titles. Reading the list never changes a set.
+  const suspect = rows.filter(r => !r.titleManual && r.title?.trim() && brokenTitle(r.title))
+  if (suspect.length) {
+    const names = await db.select({ set: files.noteSetId, originalName: files.originalName })
+      .from(files)
+      .innerJoin(noteSets, eq(files.noteSetId, noteSets.id))
+      .where(and(eq(noteSets.orgId, orgId), inArray(files.noteSetId, suspect.map(s => s.id)),
+        isNull(files.ignoredAt), isNull(files.duplicateOfId), eq(files.status, "done")))
+    const bySet = new Map<string, typeof names>()
+    for (const name of names) {
+      const group = bySet.get(name.set)
+      if (group) group.push(name)
+      else bySet.set(name.set, [name])
+    }
+    for (const row of suspect) row.title = filenameTitle(bySet.get(row.id) ?? [])
+  }
   const stagingOf = new Map(inFlight.map((b) => [b.stagingNoteSetId, b]))
   const stagingState = (set: (typeof rows)[number]): StagingState | undefined => {
     const batch = stagingOf.get(set.id)

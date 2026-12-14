@@ -199,7 +199,15 @@ export async function updateNoteSetMetadata(
   const seen = await observe(id)
   await db
     .update(noteSets)
-    .set({ ...data, updatedAt: new Date() })
+    .set({
+      title: data.title,
+      titleManual: data.title === undefined ? undefined : !!data.title.trim(),
+      composer: data.composer,
+      lyricist: data.lyricist,
+      arranger: data.arranger,
+      recordingArtist: data.recordingArtist,
+      updatedAt: new Date(),
+    })
     .where(and(eq(noteSets.id, id), eq(noteSets.orgId, orgId)))
   await recordManualAction({
     action: "set.metadata.edit",

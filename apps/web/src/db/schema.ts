@@ -63,6 +63,7 @@ export const noteSets = pgTable("note_sets", {
   // org-scoped and every read/write filters by it (see lib/note-set-access.ts).
   orgId: text("org_id").notNull(),
   title: text("title"),
+  titleManual: boolean("title_manual").notNull().default(false),
   composer: text("composer").array(),
   lyricist: text("lyricist").array(),
   arranger: text("arranger").array(),

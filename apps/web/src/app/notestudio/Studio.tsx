@@ -1,5 +1,6 @@
 "use client"
 import { useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, type ChangeEvent } from "react"
+import { Button, Link, TextField } from "@radix-ui/themes"
 import { readScore, changeNote, lengths, steps, type Hit } from "./score"
 import { savePdf } from "./pdf"
 import { seat } from "./mix"
@@ -94,14 +95,82 @@ function instrument(name: string, xml: string) {
     if (pattern.test(name)) return sound
   return "Piano"
 }
+function StudioTitle({ data, saved }: { data: Library; saved: (value: string) => void }) {
+  const [draft, edit] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState("")
+  if (draft === null)
+    return (
+      <div className="ns-row">
+        <h1>{data.title}</h1>
+        {data.admin && (
+          <Button variant="soft" onClick={() => edit(data.title === "Uten tittel" ? "" : data.title)}>
+            Rediger tittel
+          </Button>
+        )}
+      </div>
+    )
+  function cancel() {
+    if (busy) return
+    edit(null)
+    setMessage("")
+  }
+  return (
+    <form
+      className="ns-row"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") cancel()
+      }}
+      onSubmit={async (e) => {
+        e.preventDefault()
+        const title = draft.trim()
+        if (busy || !title) return
+        setBusy(true)
+        setMessage("")
+        try {
+          await send(data.id, { action: "rename", title })
+          saved(title)
+          edit(null)
+        } catch (error) {
+          setMessage(error instanceof Error ? error.message : "Kunne ikke lagre tittelen.")
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <TextField.Root
+        autoFocus
+        aria-label="Tittel på notesettet"
+        value={draft}
+        maxLength={300}
+        disabled={busy}
+        onChange={(e) => edit(e.target.value)}
+        style={{ width: "min(420px, 100%)" }}
+      />
+      <Button type="submit" disabled={busy || !draft.trim()}>
+        Lagre tittel
+      </Button>
+      <Button type="button" variant="soft" disabled={busy} onClick={cancel}>
+        Avbryt
+      </Button>
+      {message && <span role="alert">{message}</span>}
+    </form>
+  )
+}
+
 export default function Studio({ initial }: { initial: Library | null }) {
   const [data, setData] = useState(initial)
   const [shelf, setShelf] = useState(true)
+  const refreshId = useRef(0)
   const refresh = useCallback(async () => {
     if (!initial) return
-    const res = await fetch("/api/notestudio/read?set=" + encodeURIComponent(initial.id), { cache: "no-store" })
+    const id = ++refreshId.current
+    const res = await fetch("/api/notestudio/read?set=" + encodeURIComponent(initial.id), {
+      cache: "no-store",
+    })
     if (!res.ok) throw Error("Kunne ikke oppdatere arkivet.")
-    setData(await res.json())
+    const next = await res.json()
+    if (id === refreshId.current) setData(next)
   }, [initial])
   const [parts, setParts] = useState(samples),
     [index, setIndex] = useState(0),
@@ -142,7 +211,8 @@ export default function Studio({ initial }: { initial: Library | null }) {
         let name = xmls.length === 1 ? item.name : score.name || "Stemme " + (i + 1)
         if (names.has(name)) name += " (" + (i + 1) + ")"
         names.add(name)
-        const voice = xmls.length === 1 ? item.voice : data?.voices.find((v) => v.name === name && !v.score)?.id
+        const voice =
+          xmls.length === 1 ? item.voice : data?.voices.find((v) => v.name === name && !v.score)?.id
         return {
           group: parts.length,
           parent: xmls.length === 1 ? item.parent : undefined,
@@ -187,12 +257,49 @@ export default function Studio({ initial }: { initial: Library | null }) {
   }
   return (
     <>
-      {data && shelf && (
-        <>
+      {data && (
+        <nav className="ns-row" aria-label="Navigasjon i Notestudio">
+          {shelf ? (
+            <Link size="2" href={"/notesett/" + encodeURIComponent(data.id)}>
+              ← Tilbake til notesettet
+            </Link>
+          ) : (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setShelf(true)
+                void refresh().catch(() => setError("Kunne ikke hente arkivet."))
+                window.scrollTo(0, 0)
+              }}
+            >
+              ← Tilbake til Notestudio
+            </Button>
+          )}
+          {part && shelf && (
+            <Button
+              variant="soft"
+              onClick={() => {
+                setShelf(false)
+                window.scrollTo(0, 0)
+              }}
+            >
+              Fortsett i spilleren
+            </Button>
+          )}
+        </nav>
+      )}
+      {data && (
+        <div hidden={!shelf}>
           <header className="studio-heading">
             <div>
               <span className="editorial-eyebrow">Notestudio</span>
-              <h1>{data.title}</h1>
+              <StudioTitle
+                data={data}
+                saved={(value) => {
+                  refreshId.current++
+                  setData((current) => current && { ...current, title: value })
+                }}
+              />
             </div>
             <label className="studio-file">
               Åpne MusicXML
@@ -200,28 +307,17 @@ export default function Studio({ initial }: { initial: Library | null }) {
             </label>
           </header>
           <Shelf data={data} refresh={refresh} open={load} />
-        </>
+        </div>
       )}
       {(part || !data) && (
         <>
-          <div className="ns">
+          <div className="ns" hidden={!!data && shelf}>
             <div className="ns-title">
               <div>
                 <div className="ns-cap">Notestudio</div>
-                <h1>{part ? title : data?.title || "MusicXML"}</h1>
+                <h1>{part?.showScore && data ? data.title : part ? title : "MusicXML"}</h1>
               </div>
               <div className="ns-row">
-                {part && data && (
-                  <button
-                    onClick={() => {
-                      setShelf(!shelf)
-                      void refresh().catch(() => setError("Kunne ikke hente arkivet."))
-                      window.scrollTo(0, 0)
-                    }}
-                  >
-                    {shelf ? "Skjul arkiv" : "Stemmer og partitur"}
-                  </button>
-                )}
                 {part && (
                   <select
                     aria-label="Stemme"
@@ -292,7 +388,7 @@ export default function Studio({ initial }: { initial: Library | null }) {
           </div>
         </>
       )}
-      {!part && data && error && <p role="alert">{error}</p>}
+      {shelf && data && error && <p role="alert">{error}</p>}
     </>
   )
 }

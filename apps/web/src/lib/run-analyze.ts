@@ -1,5 +1,6 @@
 import { db } from "@/db/index"
 import { files, stageRuns, noteSets } from "@/db/schema"
+import { brokenTitle, filenameTitle } from "@/lib/set-title"
 import { and, eq, isNull, inArray, asc, or, sql } from "drizzle-orm"
 import { executeAnalyzeStage } from "@notegruva/core/pipeline/stages/analyze-stage"
 import { executeExtractStage } from "@notegruva/core/pipeline/stages/extract-stage"
@@ -688,7 +689,7 @@ interface StoredTitles {
  * has no title yet, so a title someone typed is never replaced.
  */
 function ingestTitleFallback(stored: StoredTitles | undefined): string {
-  if (!stored?.ingestTitle || stored.title?.trim()) return ""
+  if (!stored?.ingestTitle || !brokenTitle(stored.title)) return ""
   return stored.ingestTitle.charAt(0).toUpperCase() + stored.ingestTitle.slice(1)
 }
 
@@ -935,11 +936,15 @@ async function runAnalyzeScoped(
     }
     const stored = await db.query.noteSets.findFirst({
       where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
-      columns: { title: true, ingestTitle: true },
+      columns: { title: true, ingestTitle: true, titleManual: true },
     })
-    const title = output.title || ingestTitleFallback(stored)
-    if (title) {
-      metadataUpdate.title = title
+    const title = !brokenTitle(output.title) ? output.title
+      : !brokenTitle(stored?.title) ? ""
+      : !brokenTitle(stored?.ingestTitle) ? ingestTitleFallback(stored)
+      : output.title?.trim() || stored?.title?.trim() ? filenameTitle(fileRows) : null
+    if (title && !stored?.titleManual) {
+      // A correction can land after the SELECT while analysis is finishing.
+      metadataUpdate.title = sql`case when ${noteSets.titleManual} then ${noteSets.title} else ${title} end`
       // A title that names another piece than before is new evidence for the
       // duplicate check (lib/note-set-duplicates.ts), which otherwise runs
       // once: a set checked under a wrong first title, or before its siblings

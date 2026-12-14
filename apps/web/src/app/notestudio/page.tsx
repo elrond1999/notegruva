@@ -13,9 +13,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   if (sett && !data) notFound()
   return (
     <Flex direction="column" gap="3" py="3">
-      <Link size="2" href={sett ? "/notesett/" + encodeURIComponent(sett) : "/notesett"}>
-        ← {data?.title || "Alle notesett"}
-      </Link>
+      {!data && <Link size="2" href="/notesett">← Alle notesett</Link>}
       <Client key={sett} initial={data} />
     </Flex>
   )
