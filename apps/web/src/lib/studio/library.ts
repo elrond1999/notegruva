@@ -1,4 +1,4 @@
-import { and, eq, desc, isNotNull, isNull, getTableColumns } from "drizzle-orm"
+import { and, eq, desc, sql, isNotNull, isNull, getTableColumns } from "drizzle-orm"
 import { db } from "@/db"
 import { files, noteSets, studioVersions as versions } from "@/db/schema"
 import { loadVoiceValidation } from "@/lib/voice-summary"
@@ -60,7 +60,7 @@ export async function library(setId: string, org: string, admin: boolean): Promi
   if (!data) return null
   const { xml, details, touchedAt, createdAt, setId: ignored, ...columns } = getTableColumns(versions)
   const rows = await db
-    .select({ ...columns, createdAt })
+    .select({ ...columns, createdAt, target: sql<number|null>`(${details}->0->>'target')::integer` })
     .from(versions)
     .where(eq(versions.setId, setId))
     .orderBy(desc(versions.createdAt))

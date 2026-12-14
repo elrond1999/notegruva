@@ -4,6 +4,7 @@ import { db } from "@/db"
 import { studioVersions as versions, noteSets } from "@/db/schema"
 import { directorGuard, getOrgIdOrNull, isDirector } from "@/lib/auth"
 import { library, voices, readerBlock } from "@/lib/studio/library"
+import { planVoice } from "@/lib/studio/reuse"
 import { kick } from "@/lib/studio/queue"
 import { cleanXML, measureCount } from "@/lib/studio/xml"
 
@@ -68,17 +69,15 @@ export async function POST(request: Request) {
     if (!parent || parent.voice === "score") return fail(404)
     try {
       const xml = cleanXML(body.xml)
-      await db
-        .insert(versions)
-        .values({
-          ...parent,
-          setId,
-          id: randomUUID(),
-          xml,
-          bars: measureCount(xml),
-          source: "suggestion",
-          details: { parent: body.parent },
-        })
+      await db.insert(versions).values({
+        ...parent,
+        setId,
+        id: randomUUID(),
+        xml,
+        bars: measureCount(xml),
+        source: "suggestion",
+        details: { parent: body.parent },
+      })
     } catch {
       return fail(422)
     }
@@ -136,9 +135,9 @@ export async function POST(request: Request) {
     }
     return Response.json({ ok: true }, { headers })
   }
+  const preview = body.action === "quote"
   if (
-    body.action !== "order" ||
-    body.confirmed !== true ||
+    (!preview && (body.action !== "order" || body.confirmed !== true)) ||
     !["openai", "homr"].includes(body.source) ||
     typeof body.token !== "string" ||
     !/^[0-9a-f-]{36}$/.test(body.token) ||
@@ -148,18 +147,66 @@ export async function POST(request: Request) {
   )
     return fail(400)
   if (await readerBlock(org, body.source)) return fail(403)
+  const target = body.target
+  if (
+    target !== undefined &&
+    (body.source !== "openai" || !Number.isInteger(target) || target < 1 || target > 12000)
+  )
+    return fail(400)
   const jobs = []
+  const selected = []
   const seen = new Set<string>()
+  const summary = []
+  const digest = createHash("sha256").update(
+    JSON.stringify([setId, body.source, body.token, target, body.force === true]),
+  )
   for (const item of body.selection) {
     const v = data.list.find((x) => x.id === item?.id)
-    if (!v || JSON.stringify(v.pages) !== JSON.stringify(item.pages) || v.pages.some((p) => seen.has(p)))
+    if (
+      !v ||
+      (target && v.score) ||
+      JSON.stringify(v.pages) !== JSON.stringify(item.pages) ||
+      v.pages.some((p) => seen.has(p))
+    )
       return fail(409)
     for (const id of v.pages) seen.add(id)
-    const id = createHash("sha256")
-      .update(JSON.stringify([setId, body.token, v.id]))
-      .digest("hex")
-    jobs.push({ id, setId, voice: v.id, name: v.name, pages: v.pages, source: body.source, status: "queued" })
+    selected.push(v)
   }
+  // Validate the entire selection before reading any blobs. Bound simultaneous
+  // downloads while keeping the order stable for the quote and the dialog.
+  for (let start = 0; start < selected.length; start += 4) {
+    const batch = selected.slice(start, start + 4)
+    const plans = await Promise.all(
+      batch.map((v) =>
+        body.source === "openai"
+          ? planVoice(setId, data.set.storageMode, v, body.force === true, target)
+          : { plan: [], complete: false },
+      ),
+    )
+    for (const [i, v] of batch.entries()) {
+      const id = createHash("sha256")
+        .update(JSON.stringify([setId, body.token, v.id]))
+        .digest("hex")
+      const { plan, complete } = plans[i]
+      digest.update(JSON.stringify([v.id, v.pages, plan, complete]))
+      summary.push({ id: v.id, reused: plan.filter((p) => p.reuse).length, complete })
+      if (!complete)
+        jobs.push({
+          id,
+          setId,
+          voice: v.id,
+          name: v.name,
+          pages: v.pages,
+          source: body.source,
+          status: "queued",
+          details: plan,
+        })
+    }
+  }
+  const quote = digest.digest("hex")
+  if (preview) return Response.json({ quote, summary }, { headers })
+  if (body.source === "openai" && body.quote !== quote) return fail(409)
+  if (!jobs.length) return Response.json({ ok: true }, { headers })
   try {
     await db.insert(versions).values(jobs)
   } catch (error) {

@@ -586,3 +586,5 @@ ExternalBulkSync
 
 ### Notestudio
 Members open saved versions or local MusicXML, listen, edit, suggest changes to a stored part and export PDF or MusicXML. Directors select one, several or all processed voices, review an estimate and confirm a background reading. They can save revisions, approve one without discarding alternatives, assemble a score from aligned voices and extract individual parts from a score. A scan is always a draft to verify.
+
+Directors can preview how many pages an OpenAI order reuses and the estimated charge for the remaining pages. They can explicitly request a fresh reading. When a score excludes parts with different measure counts, a director can separately order a check against the score length. The result is a draft. Only matching lengths can join the score.

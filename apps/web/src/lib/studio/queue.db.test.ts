@@ -2,6 +2,7 @@ import { it, describe, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { eq } from "drizzle-orm"
 import { connectTestDb, disconnectTestDb, resetDb, hasTestDb, seedFile, seedNoteSet } from "../../test/db"
 import { files, noteSets, studioVersions } from "../../db/schema"
+import { planVoice, instructions } from "./reuse"
 import { drain } from "./queue"
 import { library } from "./library"
 import { GET, POST } from "@/app/api/notestudio/read/route"
@@ -20,7 +21,10 @@ vi.mock("@/lib/org-features", () => ({
   orgHasFeature: async () => true,
   withOrgFeature: (_org: string, _flag: string, fn: () => unknown) => fn(),
 }))
-vi.mock("@/lib/storage", () => ({ getStorage: () => ({ read: async () => Buffer.from("image") }) }))
+const images = vi.hoisted(() => new Map<string, string>())
+vi.mock("@/lib/storage", () => ({
+  getStorage: () => ({ read: async (id: string) => Buffer.from(images.get(id) ?? "image") }),
+}))
 describe.skipIf(!hasTestDb)("studio library", () => {
   beforeAll(() => {
     connectTestDb()
@@ -80,8 +84,23 @@ describe.skipIf(!hasTestDb)("studio library", () => {
           body: JSON.stringify({ set, ...body }),
         }),
       )
+    const request = { source: "openai", token: crypto.randomUUID(), selection: [voice] }
+    const preview = await post({ ...request, action: "quote" })
+    const { summary, quote } = await preview.json()
+    expect(summary).toEqual([{ id: voice.id, reused: 1, complete: true }])
+    expect((await post({ ...request, action: "order", confirmed: true, quote })).status).toBe(200)
+    expect(send).toHaveBeenCalledOnce()
+    expect((await planVoice("different-set", "local", voice, false)).complete).toBe(false)
+    expect((await planVoice(set, "local", voice, true)).plan[0].reuse).toBeUndefined()
+    images.set(page, "edited")
+    expect((await post({ ...request, action: "order", confirmed: true, quote })).status).toBe(409)
+    images.clear()
+    expect((await planVoice(set, "local", voice, false, 62)).plan[0].reuse).toBeUndefined()
+    expect(instructions(voice, 62)).toContain("62 written measures")
     expect((await post({ action: "approve", id: "job" })).status).toBe(200)
-    expect((await post({ action: "save", items: [{ voice: voice.id, name: voice.name, xml }] })).status).toBe(200)
+    expect((await post({ action: "save", items: [{ voice: voice.id, name: voice.name, xml }] })).status).toBe(
+      200,
+    )
     expect((await post({ action: "suggest", parent: "other", xml })).status).toBe(404)
     expect((await post({ action: "suggest", parent: "job", xml })).status).toBe(200)
     const saved = await library(set, "test-org", false)
@@ -95,5 +114,60 @@ describe.skipIf(!hasTestDb)("studio library", () => {
     await db.delete(files).where(eq(files.noteSetId, set))
     await db.delete(noteSets).where(eq(noteSets.id, set))
     expect(await db.select().from(studioVersions)).toHaveLength(0)
+  })
+
+  it("reuses individual pages, never pays for a lost hit, and keeps the true number of measures", async () => {
+    const db = connectTestDb(),
+      set = await seedNoteSet()
+    for (let i = 0; i < 2; i++) {
+      const page = await seedFile({ noteSetId: set, status: "done", cleanedBlobUrl: "test" })
+      await db
+        .update(files)
+        .set({
+          pageCategory: "instrument",
+          assignedInstrument: { name: "cornet", key: "Bb", voice: 1 },
+          sortOrder: i,
+        })
+        .where(eq(files.id, page))
+    }
+    const voice = (await library(set, "test-org", true))!.voices[0]
+    expect(voice.pages).toHaveLength(2)
+    const job = {
+      setId: set,
+      name: voice.name,
+      source: "openai",
+      status: "queued",
+      voice: voice.id,
+      pages: voice.pages,
+    }
+    send.mockResolvedValue({
+      text: JSON.stringify({ beats: 4, beatType: 4, clef: "G", fifths: 0, bars: ["C4:16"], uncertain: [] }),
+    })
+    await db.insert(studioVersions).values({ ...job, id: "initial" })
+    await drain()
+    expect(send).toHaveBeenCalledTimes(2)
+    images.set(voice.pages[1], "edited")
+    const { plan } = await planVoice(set, "local", voice, false)
+    expect(plan.map((p) => p.reuse)).toEqual(["initial", undefined])
+    await db.insert(studioVersions).values({ ...job, id: "mixed", details: plan })
+    await drain()
+    expect(send).toHaveBeenCalledTimes(3)
+    expect((await planVoice(set, "local", voice, false)).complete).toBe(true)
+    await db.insert(studioVersions).values({ ...job, id: "lost", details: plan })
+    await db.delete(studioVersions).where(eq(studioVersions.id, "initial"))
+    await drain()
+    expect(send).toHaveBeenCalledTimes(3)
+    const check = await planVoice(set, "local", voice, false, 3)
+    await db.insert(studioVersions).values({ ...job, id: "check", details: check.plan })
+    await drain()
+    const result = (await library(set, "test-org", true))!.versions
+    expect(result.find((r) => r.id === "check")).toMatchObject({
+      approved: false,
+      bars: 2,
+      target: 3,
+      status: "ready",
+    })
+    expect(result.find((r) => r.id === "lost")?.status).toBe("failed")
+    expect(send.mock.calls.at(-1)?.[0].prompt).toContain("3 written measures across ALL pages")
   })
 })

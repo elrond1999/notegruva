@@ -1,5 +1,6 @@
 export type Voice = { id: string; name: string; pages: string[]; score: boolean; shift: number }
 export type Revision = {
+  target?: number | null
   bars: number | null
   reason: string | null
   id: string

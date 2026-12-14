@@ -7,6 +7,15 @@ import { readScore } from "./score"
 
 const endpoint = "/api/notestudio/read"
 export type Item = { parent?: string; voice: string; name: string; xml: string; pages?: string[] }
+type Review = {
+  token: string
+  source: string
+  target?: number
+  force: boolean
+  voices: Voice[]
+  quote: string
+  summary: { id: string; reused: number; complete: boolean }[]
+}
 export async function send(set: string, action: object) {
   const response = await fetch(endpoint, {
     method: "POST",
@@ -21,6 +30,7 @@ export async function send(set: string, action: object) {
           ? "Kontroller rolle og organisasjonens tillatelser."
           : "Kunne ikke lagre. Kontroller filen og tilgangen.",
     )
+  return response
 }
 async function load(set: string, version: Revision) {
   const response = await fetch(endpoint + "?" + new URLSearchParams({ set, version: version.id }), {
@@ -58,7 +68,7 @@ export function Shelf({
 }) {
   const [chosen, choose] = useState<string[]>([])
   const [source, select] = useState(data.ai && !data.homr ? "homr" : "openai")
-  const [token, confirm] = useState("")
+  const [review, confirm] = useState<Review | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [message, notify] = useState("")
@@ -67,7 +77,10 @@ export function Shelf({
   const active = data.versions.some(pending)
   useEffect(() => {
     if (!active) return
-    const t = setInterval(() => void refresh().catch(() => setError("Kunne ikke oppdatere fremdriften.")), 3500)
+    const t = setInterval(
+      () => void refresh().catch(() => setError("Kunne ikke oppdatere fremdriften.")),
+      3500,
+    )
     return () => clearInterval(t)
   }, [active, refresh])
   const homr = source === "homr",
@@ -93,7 +106,7 @@ export function Shelf({
   const cost = estimate(pages.length, homr, toRead.filter((v) => v.score).flatMap((v) => v.pages).length)
   const snapshot = JSON.stringify([source, toRead.map((v) => [v.id, v.pages])])
   useEffect(() => {
-    confirm("")
+    confirm(null)
   }, [snapshot])
   // Match only the score. Keep the separate reading order and its estimate intact.
   const parts = selected.filter((v) => !v.score && current(v))
@@ -113,17 +126,50 @@ export function Shelf({
       setBusy(false)
     }
   }
+  const excluded = parts.filter((v) => selectable.includes(v) && !ready(v).some((r) => r.bars === bars))
+  const local = review?.source === "homr"
+  const reused = review?.summary.reduce((n, r) => n + r.reused, 0) ?? 0
+  const fresh = review?.voices.map((v, i) => v.pages.length - review.summary[i].reused) ?? []
+  const count = fresh.reduce((n, x) => n + x, 0)
+  const total = estimate(
+    count,
+    local,
+    fresh.reduce((n, x, i) => n + (review?.voices[i].score ? x : 0), 0),
+  )
+  const allSaved = review?.summary.every((r) => r.complete)
+  async function reviewOrder(voices: Voice[], provider: string, force = false, target?: number) {
+    const token = crypto.randomUUID()
+    const response = await send(data.id, {
+      action: "quote",
+      token,
+      source: provider,
+      force,
+      target,
+      selection: voices.map(({ id, pages }) => ({ id, pages })),
+    })
+    const { quote, summary } = await response.json()
+    confirm({ token, source: provider, voices, force, target, quote, summary })
+  }
   async function order() {
+    if (!review || allSaved) return
+    const { token, source, force, target, quote, voices } = review
     await send(data.id, {
       action: "order",
       token,
       confirmed: true,
       source,
-      selection: toRead.map(({ id, pages }) => ({ id, pages })),
+      force,
+      target,
+      quote,
+      selection: voices.map(({ id, pages }) => ({ id, pages })),
     })
-    confirm("")
-    choose([])
-    notify("Bestillingen er registrert. Du kan lukke fanen og komme tilbake senere.")
+    confirm(null)
+    if (!target) choose([])
+    notify(
+      target
+        ? "Kontrollen er bestilt. Du kan lage partituret når lesingen er ferdig."
+        : "Bestillingen er registrert. Du kan lukke fanen og komme tilbake senere.",
+    )
     await refresh()
   }
   async function compose() {
@@ -147,12 +193,13 @@ export function Shelf({
           partitur. Tidligere versjoner beholdes.
         </Text>
         <Flex gap="2" wrap="wrap">
-          <Button size="1" variant="soft" onClick={() => choose(rows.map((v) => v.id))}>
+          <Button size="1" variant="soft" disabled={busy} onClick={() => choose(rows.map((v) => v.id))}>
             Velg alle
           </Button>
           <Button
             size="1"
             variant="soft"
+            disabled={busy}
             onClick={() => choose(selectable.filter((v) => !current(v)).map((v) => v.id))}
           >
             Mangler MusicXML
@@ -160,11 +207,18 @@ export function Shelf({
           <Button
             size="1"
             variant="soft"
+            disabled={busy}
             onClick={() => choose(rows.filter((v) => !v.score && current(v)).map((v) => v.id))}
           >
             Alle med noter
           </Button>
-          <Button size="1" variant="ghost" ml="2" disabled={!chosen.length} onClick={() => choose([])}>
+          <Button
+            size="1"
+            variant="ghost"
+            ml="2"
+            disabled={busy || !chosen.length}
+            onClick={() => choose([])}
+          >
             Fjern valg
           </Button>
         </Flex>
@@ -184,20 +238,40 @@ export function Shelf({
             </Button>
           </Flex>
           {parts.length >= 2 && ensemble.length < 2 ? (
-            <Text size="2" role="status">Ingen av de valgte stemmene har samme taktantall.</Text>
+            <Text size="2" role="status">
+              Ingen av de valgte stemmene har samme taktantall.
+            </Text>
           ) : ensemble.length >= 2 && (skipped.length > 0 || switched.length > 0) ? (
             <Text size="2" role="status">
               Partituret får {bars} takter.{" "}
               {switched.map((r) => `Bruker ${method(r.source)}-versjonen av ${r.name}. `)}
               {skipped.length > 0 && `${skipped.join(", ")} er utelatt fordi taktantallet er ulikt.`}
             </Text>
-          ) : ensemble.length > 0 && ensemble.length < chosen.length && (
-            <Text size="1">Partituret bruker bare valgte stemmer med MusicXML.</Text>
+          ) : (
+            ensemble.length > 0 &&
+            ensemble.length < chosen.length && (
+              <Text size="1">Partituret bruker bare valgte stemmer med MusicXML.</Text>
+            )
+          )}
+          {data.admin && !data.ai && bars && excluded.length > 0 && (
+            <Button
+              size="2"
+              variant="soft"
+              disabled={busy}
+              onClick={() => act(() => reviewOrder(excluded, "openai", false, bars))}
+            >
+              Sjekk mot {bars} takter med AI ({excluded.length})
+            </Button>
           )}
           {data.admin ? (
             <Flex gap="2" direction="column">
               <Flex gap="2" wrap="wrap" align="center">
-                <select aria-label="Lesemetode" value={source} onChange={(e) => select(e.target.value)}>
+                <select
+                  disabled={busy}
+                  aria-label="Lesemetode"
+                  value={source}
+                  onChange={(e) => select(e.target.value)}
+                >
                   <option value="openai">OpenAI · håndskrift og trykk</option>
                   <option value="homr">homr · tydelig trykk</option>
                 </select>
@@ -208,10 +282,7 @@ export function Shelf({
                 )}
                 <Button
                   disabled={busy || !!block || !pages.length}
-                  onClick={() => {
-                    setError("")
-                    confirm(crypto.randomUUID())
-                  }}
+                  onClick={() => act(() => reviewOrder(toRead, source))}
                 >
                   Se over bestillingen
                 </Button>
@@ -220,11 +291,16 @@ export function Shelf({
                 {block ||
                   (homr
                     ? "homr kjører på egen maskin. Maskintid kan koste penger."
-                    : "Én forespørsel per side. Du bekrefter før noe sendes.")}
+                    : "Pris før gjenbruk. Vi sjekker lagrede sider før du bekrefter.")}
               </Text>
             </Flex>
           ) : (
             <Text size="2">En administrator kan bestille lesing og lagre versjoner i arkivet.</Text>
+          )}
+          {busy && !review && (
+            <Text size="2" role="status">
+              Henter noter …
+            </Text>
           )}
           {active && (
             <Text role="status" size="2">
@@ -236,7 +312,7 @@ export function Shelf({
               {message}
             </Text>
           )}
-          {error && !token && (
+          {error && !review && (
             <Text role="alert" color="red" size="2">
               {error}
             </Text>
@@ -256,8 +332,11 @@ export function Shelf({
                   <label>
                     <Checkbox
                       aria-label={v.name}
+                      disabled={busy}
                       checked={chosen.includes(v.id)}
-                      onCheckedChange={(on) => choose(on ? [...chosen, v.id] : chosen.filter((id) => id !== v.id))}
+                      onCheckedChange={(on) =>
+                        choose(on ? [...chosen, v.id] : chosen.filter((id) => id !== v.id))
+                      }
                     />
                     <Text weight="medium" size="2">
                       {v.name}
@@ -281,9 +360,18 @@ export function Shelf({
                   ) : !rev ? (
                     <Badge color="gray">Mangler</Badge>
                   ) : null}
+                  {latest?.target && latest.status === "ready" && (
+                    <Badge color={latest.bars === latest.target ? "green" : "amber"}>
+                      {latest.bars === latest.target
+                        ? `Kontrollert lengde · ${latest.bars} takter`
+                        : `Fortsatt avvik · ${latest.bars} av forventet ${latest.target} takter`}
+                    </Badge>
+                  )}
                   {latest?.source === "suggestion" && !latest.approved && <Badge color="blue">Forslag</Badge>}
                   {rev && (
-                    <Badge color={rev.approved ? "green" : "amber"}>{rev.approved ? "Godkjent" : "Utkast"}</Badge>
+                    <Badge color={rev.approved ? "green" : "amber"}>
+                      {rev.approved ? "Godkjent" : "Utkast"}
+                    </Badge>
                   )}
                 </Flex>
                 {rev && (
@@ -295,7 +383,8 @@ export function Shelf({
                     >
                       {versions.map((r, i) => (
                         <option key={r.id} value={r.id}>
-                          v{versions.length - i} · {method(r.source)} · {r.bars ? r.bars + " takter · " : ""}
+                          v{versions.length - i} · {method(r.source)}
+                          {r.target ? " (taktkontroll)" : ""} · {r.bars ? r.bars + " takter · " : ""}
                           {new Date(r.date).toLocaleDateString("nb-NO")}
                           {r.approved ? " ✓" : ""}
                         </option>
@@ -354,56 +443,121 @@ export function Shelf({
           })}
         </div>
       </Flex>
-      <Dialog.Root
-        open={!!token}
-        onOpenChange={(value) => {
-          if (!value && !busy) confirm("")
-        }}
-      >
-        <Dialog.Content maxWidth="510px">
-          <Dialog.Title>Bekreft {homr ? "lokal lesing" : "betalt AI-lesing"}</Dialog.Title>
-          <Dialog.Description size="2">
-            {data.title} · {pages.length} sider · {cost}
-          </Dialog.Description>
-          {toRead.some((v) => v.score) && (
-            <Text size="2" as="p" my="2">
-              Partiturlesing er eksperimentell. Kontroller instrumenter, flerstemte systemer og taktgrenser før
-              bruk.
-            </Text>
-          )}
-          <ul>
-            {toRead.map((v) => (
-              <li key={v.id}>
-                {v.name} ({v.pages.length}){current(v) ? " · ny versjon" : ""}
-              </li>
-            ))}
-          </ul>
-          <Text as="p" size="2">
-            {homr
-              ? "homr behandler sidene på vår maskin. Ingen bilder sendes til OpenAI. Maskintid kan koste penger."
-              : "De valgte notesidene sendes til OpenAI (GPT-6.2 Sol). Med store: false lagrer OpenAI ikke svaret for senere henting via API-et. Dette utelukker ikke midlertidige sikkerhetslogger hos OpenAI. Beløpet er et anslag. Det kan bli høyere, og mislykkede forsøk kan koste penger."}
-          </Text>
-          <Text as="p" my="3" size="2">
-            MusicXML lagres på notesettet. Ved å bestille bekrefter du at du har rett til å behandle disse sidene
-            {homr ? "" : " hos OpenAI"}.
-          </Text>
-          {error && (
-            <Text role="alert" color="red">
-              {error}
-            </Text>
-          )}
-          <Flex gap="3" justify="end" wrap="wrap">
-            <Dialog.Close>
-              <Button variant="soft" color="gray" disabled={busy}>
-                Avbryt
+      {review && (
+        <Dialog.Root
+          open
+          onOpenChange={(value) => {
+            if (!value && !busy) confirm(null)
+          }}
+        >
+          <Dialog.Content maxWidth="510px">
+            <Dialog.Title>
+              {allSaved
+                ? "Alle sidene er lest"
+                : local
+                  ? "Bekreft lokal lesing"
+                  : count
+                    ? "Bekreft betalt AI-lesing"
+                    : "Bruk lagrede sider"}
+            </Dialog.Title>
+            <Dialog.Description size="2">
+              {data.title} · {reused} {reused === 1 ? "side" : "sider"} gjenbrukes · {count} til lesing ·{" "}
+              {count ? total : "0 kr"}
+            </Dialog.Description>
+            {review.target && (
+              <Text as="p" my="2" size="2">
+                OpenAI leser de behandlede sidene på nytt og kontrollerer taktstreker og pauser mot{" "}
+                {review.target} takter. Resultatet blir et eget utkast. Antall takter kan fortsatt avvike.
+              </Text>
+            )}
+            {!!reused && (
+              <Text as="p" size="2" my="2">
+                Gjenbruk sparer{" "}
+                {estimate(
+                  reused,
+                  false,
+                  review.summary.reduce((n, r, i) => n + (review.voices[i].score ? r.reused : 0), 0),
+                )}
+                . Lagrede sider sendes ikke på nytt.
+              </Text>
+            )}
+            {!local &&
+              !review.force &&
+              !review.target &&
+              review.voices.some((v, i) => fresh[i] > 0 && ready(v).some((r) => r.source === "openai")) && (
+                <Text as="p" size="2" my="2">
+                  Noen sider er lest før, men vi kan ikke bekrefte at sidene og leseinnstillingene er uendret.
+                  Ny lesing av disse sidene koster penger.
+                </Text>
+              )}
+            {review.voices.some((v) => v.score) && (
+              <Text size="2" as="p" my="2">
+                Partiturlesing er eksperimentell. Kontroller instrumenter, flerstemte systemer og taktgrenser
+                før bruk.
+              </Text>
+            )}
+            <ul>
+              {review.voices.map((v, i) => (
+                <li key={v.id}>
+                  {v.name} ·{" "}
+                  {fresh[i]
+                    ? v.pages.length === 1
+                      ? "1 side til lesing"
+                      : fresh[i] + " av " + v.pages.length + " sider til lesing"
+                    : "gjenbruk"}
+                  {fresh[i] && current(v) ? " · ny versjon" : ""}
+                </li>
+              ))}
+            </ul>
+            {!local && !review.target && (!!reused || review.force) && (
+              <Button
+                size="1"
+                variant="soft"
+                disabled={busy}
+                onClick={() => act(() => reviewOrder(review.voices, review.source, !review.force))}
+              >
+                {review.force ? "Bruk lagrede sider" : "Vis pris for å lese alt på nytt"}
               </Button>
-            </Dialog.Close>
-            <Button disabled={busy || !!block || !pages.length} onClick={() => act(order)}>
-              {busy ? "Sender …" : homr ? "Start homr" : "Bestill og godta kostnad"}
-            </Button>
-          </Flex>
-        </Dialog.Content>
-      </Dialog.Root>
+            )}
+            {count > 0 && (
+              <>
+                <Text as="p" size="2" mt="3">
+                  {local
+                    ? "homr behandler sidene på vår maskin. Ingen bilder sendes til OpenAI. Maskintid kan koste penger."
+                    : "Bare sidene til lesing sendes til OpenAI (GPT-6.2 Sol). Med store: false lagrer OpenAI ikke svaret for senere henting via API-et. Dette utelukker ikke midlertidige sikkerhetslogger hos OpenAI. Beløpet er et anslag. Det kan bli høyere, og mislykkede forsøk kan koste penger."}
+                </Text>
+                <Text as="p" my="3" size="2">
+                  MusicXML lagres på notesettet. Ved å bestille bekrefter du at du har rett til å behandle
+                  disse sidene{local ? "" : " hos OpenAI"}.
+                </Text>
+              </>
+            )}
+            {error && (
+              <Text role="alert" color="red">
+                {error}
+              </Text>
+            )}
+            <Flex gap="3" mt="3" justify="end" wrap="wrap">
+              <Dialog.Close>
+                <Button variant="soft" color="gray" disabled={busy}>
+                  {allSaved ? "Ferdig" : "Avbryt"}
+                </Button>
+              </Dialog.Close>
+              {!allSaved && (
+                <Button disabled={busy} onClick={() => act(order)}>
+                  {busy
+                    ? "Sender …"
+                    : local
+                      ? "Start homr"
+                      : count
+                        ? "Bestill og godta kostnad"
+                        : "Sett sammen"}
+                </Button>
+              )}
+            </Flex>
+          </Dialog.Content>
+        </Dialog.Root>
+      )}
     </Card>
   )
 }

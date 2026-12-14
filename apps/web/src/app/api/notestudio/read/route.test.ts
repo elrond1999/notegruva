@@ -12,6 +12,9 @@ const f = vi.hoisted(() => ({
 }))
 vi.mock("@/lib/auth", () => ({ directorGuard: f.director, getOrgIdOrNull: () => "org" }))
 vi.mock("@/lib/studio/library", () => ({ voices: f.voices, readerBlock: f.access }))
+vi.mock("@/lib/studio/reuse", () => ({
+  planVoice: async () => ({ plan: [{ hash: "a" }, { hash: "b" }], complete: false }),
+}))
 vi.mock("@/lib/studio/queue", () => ({ kick: f.kick }))
 vi.mock("@/db", () => ({ db: { insert: () => ({ values: f.insert }) } }))
 const voice = { name: "Kornett", id: "v", pages: ["a", "b"], shift: -2, score: false }
@@ -61,7 +64,17 @@ it("requires same origin, confirmation, role, feature and current pages", async 
   expect(f.kick).not.toHaveBeenCalled()
 })
 it.each(["openai", "homr"])("enqueues one job per voice with %s", async (source) => {
-  expect((await order({ source })).status).toBe(202)
+  const token = crypto.randomUUID()
+  const response = await order({ action: "quote", token, source, confirmed: false })
+  const { quote } = await response.json()
+  expect(f.insert).not.toHaveBeenCalled()
+  expect(f.kick).not.toHaveBeenCalled()
+  if (source === "openai") {
+    expect((await order({ source, token, quote, force: true })).status).toBe(409)
+    expect((await order({ source, token, quote, target: 62 })).status).toBe(409)
+    expect((await order({ source, token, quote, confirmed: false })).status).toBe(400)
+  }
+  expect((await order({ source, token, quote })).status).toBe(202)
   expect(f.insert).toHaveBeenCalledWith([expect.objectContaining({ source, voice: "v", pages: ["a", "b"] })])
   expect(f.kick).toHaveBeenCalledOnce()
 })
@@ -77,7 +90,9 @@ it("preserves tempo, uncertain bars, percussion, transposition and page order", 
     'tempo="126"',
   ])
     expect(xml).toContain(tag)
-  expect(transcript(JSON.stringify({ ...example, clef: "P", bars: ["X:16"] }))).toContain("<chord/><unpitched>")
+  expect(transcript(JSON.stringify({ ...example, clef: "P", bars: ["X:16"] }))).toContain(
+    "<chord/><unpitched>",
+  )
   expect(shiftFor("piccolo", "Db")).toBe(13)
   expect(estimate(2, false)).toContain("1,20")
 })
@@ -86,7 +101,9 @@ it("rejects markup, external references and unaligned staves", () => {
   expect(() => cleanXML(page.replace("<note>", "<note><image/>"))).toThrow()
   const first = { ...example, name: "First", shift: -2 },
     second = { ...example, name: "Second" }
-  expect(() => scoreResponse(JSON.stringify({ parts: [first, { ...second, bars: ["R:16", "R:16"] }] }))).toThrow()
+  expect(() =>
+    scoreResponse(JSON.stringify({ parts: [first, { ...second, bars: ["R:16", "R:16"] }] })),
+  ).toThrow()
   const full = scoreResponse(JSON.stringify({ parts: [first, second] }))
   expect(cleanXML(full)).toContain('<part id="P2">')
   expect(() => combinePages([full], voice)).toThrow()

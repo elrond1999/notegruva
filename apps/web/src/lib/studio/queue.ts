@@ -7,13 +7,10 @@ import { noteSets, studioVersions as versions } from "@/db/schema"
 import { withOrgFeature } from "@/lib/org-features"
 import { getStorage } from "@/lib/storage"
 import { tokensUsd, USD_NOK } from "@/lib/metrics/cost-prices"
-import { prompt, transcript } from "@/app/api/notestudio/read/transcript"
+import { transcript } from "@/app/api/notestudio/read/transcript"
 import { readerBlock, voices } from "./library"
 import { combinePages, scoreResponse, measureCount } from "./xml"
-
-const scorePrompt =
-  prompt.replace("one scanned band part", "all instruments of a scanned conductor score") +
-  ' For this score, wrap the result as {"parts":[...]} using the above schema for each printed instrument in top-to-bottom order, combining successive systems. Add a name and integer shift (semitones from written to concert pitch) to each. Keep identical bar counts. Use the same labels for abbreviated names. Never combine staves belonging to different instruments.'
+import { cachedPage, fingerprint, instructions, type PagePlan } from "./reuse"
 
 function homr(image: Buffer) {
   return new Promise<string>((ok, fail) => {
@@ -43,10 +40,12 @@ type Row = typeof versions.$inferSelect
 async function run(row: Row, org: string) {
   const active = and(eq(versions.id, row.id), eq(versions.status, "reading"))
   const results: string[] = [],
-    details: unknown[] = []
+    details: Record<string, unknown>[] = []
   let cost: number | null = 0
   try {
-    for (const page of row.pages) {
+    const plan: PagePlan[] = Array.isArray(row.details) ? row.details : []
+    if (plan.length && plan.length !== row.pages.length) throw Error("changed")
+    for (const [index, page] of row.pages.entries()) {
       const data = await voices(row.setId, org)
       const voice = data?.list.find((v) => v.id === row.voice)
       if (
@@ -57,13 +56,19 @@ async function run(row: Row, org: string) {
       )
         throw Error("changed")
       const image = await getStorage(data.set.storageMode).read(page, "cleaned")
+      const entry = plan[index]
+      const hash = fingerprint(image, voice, index, entry?.target)
+      if (entry && hash !== entry.hash) throw Error("changed")
       if (row.source === "homr") results.push(await homr(image))
-      else {
+      else if (entry?.reuse) {
+        results.push(await cachedPage(row.setId, voice.id, entry))
+        details.push({ ...entry, usd: 0 })
+      } else {
         const reply = await withOrgFeature(org, "ai", async () => {
           if (!aiAllowed()) throw Error("disabled")
           return createOpenAiVlmProvider("studio").transcribe({
             image,
-            prompt: voice.score ? scorePrompt : prompt,
+            prompt: instructions(voice, entry?.target, index),
             maxTokens: voice.score ? 24000 : 10500,
           })
         })
@@ -81,11 +86,15 @@ async function run(row: Row, org: string) {
             reply.serviceTier,
           )
         cost = usd == null || cost === null ? null : cost + usd * USD_NOK
-        details.push({ model: reply.model, usage: u, usd })
+        details.push({ hash, target: entry?.target, model: reply.model, usage: u, usd })
         if (!reply.text) throw Error("unreadable")
         results.push(voice.score ? scoreResponse(reply.text) : transcript(reply.text))
       }
       const done = results.length === row.pages.length
+      // Keep multi-page fragments only once the entire voice is ready.
+      if (done && row.source === "openai" && row.pages.length > 1) {
+        for (const [i, detail] of details.entries()) detail.pageXml = results[i]
+      }
       const xml = done ? combinePages(results, voice) : null
       const saved = await db
         .update(versions)
@@ -102,9 +111,11 @@ async function run(row: Row, org: string) {
     }
   } catch (e) {
     const reason =
-      e instanceof Error && e.message === "Flere stemmer"
-        ? "Leseren fant flere stemmer på én side. Kontroller skanningen."
-        : "Kontroller sidene og lesemetoden før nytt forsøk."
+      e instanceof Error && e.message === "changed"
+        ? "Sidene eller tilgangen er endret. Se over bestillingen på nytt."
+        : e instanceof Error && e.message === "Flere stemmer"
+          ? "Leseren fant flere stemmer på én side. Kontroller skanningen."
+          : "Kontroller sidene og lesemetoden før nytt forsøk."
     await db
       .update(versions)
       .set({
