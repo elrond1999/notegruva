@@ -23,7 +23,7 @@ describe("headerFacts", () => {
     expect(facts.map((f) => `${plain(f.value)} ${f.label}`)).toEqual([
       "12 publisert",
       "1 432 sider skannet",
-      "1 uke og 1 dag spart",
+      "48 timer spart",
       "7,2 kg papir",
       "14 cm høy bunke",
       "425 m på rekke",
@@ -40,16 +40,9 @@ describe("headerFacts", () => {
   })
 
   it("says the time saved is an estimate at 2 minutes a page", () => {
-    const saved = headerFacts({ published: 0, pages: 7174 }).find((f) => f.id === "saved")
-    expect(plain(saved?.value ?? "")).toBe("1 måned og 2 uker")
-    expect(saved?.detail).toMatch(/^Et anslag: .*2 minutter/)
-    expect(plain(saved?.detail ?? "")).toContain("Til sammen 239 timer")
-  })
-
-  it("gives no hour total while the time saved is already in hours", () => {
-    const saved = headerFacts({ published: 0, pages: 100 }).find((f) => f.id === "saved")
-    expect(saved?.value).toBe("3,3 timer")
-    expect(saved?.detail).not.toContain("Til sammen")
+    const saved = headerFacts({ published: 0, pages: 8310 }).find((f) => f.id === "saved")
+    expect(plain(saved?.value ?? "")).toBe("277 timer")
+    expect(saved?.detail).toMatch(/^Et anslag: 2 minutter per side/)
   })
 
   it("gives every fact a detail line for the overview", () => {
@@ -67,18 +60,10 @@ describe("units", () => {
     expect(plain(formatDuration(7 * 60))).toBe("7,0 timer")
   })
 
-  it("counts longer times in whole working years, months, weeks and days", () => {
-    expect(plain(formatDuration(7.5 * 60))).toBe("1 dag")
-    expect(plain(formatDuration(30 * 60))).toBe("4 dager")
-    // 4 days and 4.5 hours: the hours are dropped
-    expect(plain(formatDuration(34.5 * 60))).toBe("4 dager")
-    expect(plain(formatDuration(37.5 * 60))).toBe("1 uke")
-    expect(plain(formatDuration(48 * 60))).toBe("1 uke og 1 dag")
-    // 239 hours: 162.5 for the month, 75 for two weeks, 1.5 left over
-    expect(plain(formatDuration(14_348))).toBe("1 måned og 2 uker")
-    expect(plain(formatDuration((162.5 + 37.5 + 15) * 60))).toBe("1 måned, 1 uke og 2 dager")
-    expect(plain(formatDuration(1950 * 60))).toBe("1 år")
-    expect(plain(formatDuration((1950 + 5 * 162.5 + 4 * 7.5) * 60))).toBe("1 år, 5 måneder og 4 dager")
+  it("keeps counting in hours for long times", () => {
+    expect(plain(formatDuration(60))).toBe("1,0 timer")
+    expect(plain(formatDuration(16_620))).toBe("277 timer")
+    expect(plain(formatDuration(150_000))).toBe("2 500 timer")
   })
 
   it("weighs in grams below a kilo, then kilos", () => {
