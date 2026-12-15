@@ -74,6 +74,37 @@ describe.skipIf(!hasTestDb)("original scans: who can see them, and deleting them
     expect((await originalOf(fileId)).status).toBe(404)
   })
 
+  it("renders only the requested legacy scanner page without rewriting or extending its original", async () => {
+    const { fileId } = await seedPage()
+    const db = connectTestDb()
+    const old = { sourceId: "old-source", sourcePageNumber: 2, createdAt: new Date(0) }
+    await db.update(files).set(old).where(eq(files.id, fileId))
+    const render = vi.spyOn(await import("./source-cache.js"), "recoverScannerPage")
+    render.mockResolvedValue({ scannerMasks: true, image: Buffer.from("complete"), longSideMm: 297 })
+    try {
+      getOrgId.mockResolvedValue("org-b")
+      expect((await originalOf(fileId)).status).toBe(404)
+      expect(render).not.toHaveBeenCalled()
+      getOrgId.mockResolvedValue("org-a")
+      const response = await originalOf(fileId)
+      expect(await response.text()).toBe("complete")
+      expect(response.headers.get("Cache-Control")).toContain("private")
+      expect(render).toHaveBeenCalledWith("old-source", 2, getStorage("local"), expect.any(String))
+      const [row] = await db.select().from(files).where(eq(files.id, fileId))
+      expect(row.originalExpiresAt).toEqual(IN_A_WEEK)
+      expect(await getStorage("local").read(fileId, "original")).toEqual(SCAN)
+      render.mockRejectedValueOnce(new Error("missing source"))
+      expect(await (await originalOf(fileId)).text()).toBe(SCAN.toString())
+      await db.update(files).set({ createdAt: new Date("2026-12-16") }).where(eq(files.id, fileId))
+      expect(await (await originalOf(fileId)).text()).toBe(SCAN.toString())
+      await db.update(files).set({ ...old, originalExpiresAt: new Date(0) }).where(eq(files.id, fileId))
+      expect((await originalOf(fileId)).status).toBe(404)
+      expect(render).toHaveBeenCalledTimes(2)
+    } finally {
+      render.mockRestore()
+    }
+  })
+
   it("deleteFile removes the original along with the page's other blobs", async () => {
     const { fileId } = await seedPage({ withCleaned: true })
 

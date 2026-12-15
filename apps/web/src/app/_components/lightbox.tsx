@@ -1869,6 +1869,9 @@ export function Lightbox({
   // first, so the next page is a cache hit. The page on screen loads on its
   // own and is left out so it never waits behind a preload.
   const preloadImages = useMemo(() => {
+    // An older PDF original can require a page render. Only request the
+    // original being viewed instead of prefetching an entire source PDF.
+    if (showRaw) return []
     return rippleOrder(items.length, focusedItemIdx)
       .map((i) => items[i])
       .filter((it) => it.groupId !== focusedItem?.groupId)

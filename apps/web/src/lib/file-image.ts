@@ -16,6 +16,8 @@ export function fileImageUrl(
 ): string {
   const params = new URLSearchParams()
   if (variant) params.set("variant", variant)
+  // Bypass old cached background-only originals, even without a new OCR run.
+  if (variant === "original") params.set("layers", "1")
   if (version != null) params.set("v", String(version))
   const qs = params.toString()
   return `/api/files/${id}/image${qs ? `?${qs}` : ""}`
