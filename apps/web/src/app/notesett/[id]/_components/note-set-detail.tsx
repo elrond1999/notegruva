@@ -59,6 +59,15 @@ import { confirmedScanCut, isScanCut } from "@/lib/scan-cut-rules";
 import { FeedbackButton } from "./feedback-button";
 import { xhrUpload } from "@/app/_components/sse";
 import { useNoteSetState } from "./use-note-set-state";
+import {
+  PendingVerdictsContext,
+  addPendingVerdicts,
+  applyPendingVerdicts,
+  prunePendingVerdicts,
+  settlePendingVerdicts,
+  type PendingVerdicts,
+  type VerdictHandoff,
+} from "@/app/_components/pending-verdicts";
 import type {
   PageEntry,
   FileStageName,
@@ -289,6 +298,24 @@ export function NoteSetDetail({
     refreshPage,
   );
 
+  // Verdicts given in the lightbox show here the moment it closes, before
+  // the saves are in and the page is rendered again (pending-verdicts.ts).
+  const [pendingVerdicts, setPendingVerdicts] = useState<PendingVerdicts>(new Map());
+  useEffect(() => {
+    setPendingVerdicts((prev) => prunePendingVerdicts(prev, initialFiles));
+  }, [initialFiles]);
+  const takeVerdicts = useCallback((handoff: VerdictHandoff) => {
+    setPendingVerdicts((prev) => addPendingVerdicts(prev, handoff.verdicts));
+    for (const { ids, save } of handoff.saves) {
+      // A failed save goes at once (the lightbox showed its error); a saved
+      // one stays until the render that follows has it.
+      save.then(
+        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, false)),
+        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, true)),
+      );
+    }
+  }, []);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<{ jobId: string; file: File }[]>([]);
   const processingRef = useRef(false);
@@ -500,7 +527,10 @@ export function NoteSetDetail({
   // Merge server + client pages. Group duplicates under their primary for
   // category/lightbox use, but also keep a flat list for the all-files gallery
   // so every scan is visible there.
-  const merged = flattenDuplicateChains([...serverPages, ...pages]);
+  const merged = applyPendingVerdicts(
+    flattenDuplicateChains([...serverPages, ...pages]),
+    pendingVerdicts,
+  );
   const duplicateMap = new Map<string, PageEntry[]>();
   const topLevel: PageEntry[] = [];
 
@@ -930,6 +960,7 @@ export function NoteSetDetail({
   }
 
   return (
+    <PendingVerdictsContext.Provider value={takeVerdicts}>
     <TextGatherProvider
       enabled={canGather && canMovePages}
       onSet={noteSet.id}
@@ -1385,5 +1416,6 @@ export function NoteSetDetail({
       />
     </FileDropzone>
     </TextGatherProvider>
+    </PendingVerdictsContext.Provider>
   );
 }
