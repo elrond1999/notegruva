@@ -39,9 +39,23 @@ export async function GET(
   }
 
   if (variant === "original") {
-    return hasLiveOriginal(file.originalExpiresAt)
-      ? storage.serve(storage.getUrl(id, "original"), version)
-      : Response.json({ error: "File not found" }, { status: 404 })
+    const missing = () => Response.json({ error: "File not found" }, { status: 404 })
+    if (!hasLiveOriginal(file.originalExpiresAt)) return missing()
+    if (file.sourceId && file.sourcePageNumber) {
+      const { legacyOriginal } = await import("@/lib/legacy-original")
+      const image = await legacyOriginal(file, storage, request.signal)
+      const remaining = Math.floor((file.originalExpiresAt!.getTime() - Date.now()) / 1000)
+      if (remaining <= 0) return missing()
+      if (image) {
+        return new Response(new Uint8Array(image), {
+          headers: {
+            "Content-Type": "image/png",
+            "Cache-Control": `private, max-age=${Math.min(remaining, 86400)}`,
+          },
+        })
+      }
+    }
+    return storage.serve(storage.getUrl(id, "original"), version)
   }
 
   // Redirect to blob URL (raw falls back to cleaned since new files skip raw upload)
