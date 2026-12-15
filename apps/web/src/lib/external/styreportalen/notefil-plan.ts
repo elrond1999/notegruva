@@ -19,6 +19,7 @@ import {
   sharedMemberLabels,
   voiceLabeler,
 } from "./voice-label"
+import { sortPagesInPart } from "@/lib/page-order"
 import { customVoiceName, type VoiceNames } from "@/lib/voice-names"
 
 /** The part key the cover went up under before 2026-11-20. The cover is no
@@ -36,7 +37,7 @@ export type PlanFile = Pick<
   IngestFile,
   "fileId" | "pageCategory" | "assignedInstrument" | "sortOrder" | "contentHash"
 > &
-  Partial<Pick<IngestFile, "approved">>
+  Partial<Pick<IngestFile, "approved" | "analysis">>
 
 export interface NotefilPlan<F extends PlanFile = PlanFile> {
   /** `SCORE_KEY`, or the voice key (`voiceLabeler`). */
@@ -54,7 +55,8 @@ export interface NotefilPlan<F extends PlanFile = PlanFile> {
    *  own name in the band's list it goes under the shared "Annet" voice
    *  (`matchVoices`). */
   other?: boolean
-  /** The part's pages in display order. */
+  /** The part's pages in the order they are sent: a voice as the set's page
+   *  shows it (`inShownOrder`), the score in scan order. */
   files: F[]
   fingerprint: string
 }
@@ -71,8 +73,10 @@ export interface PlannedPart<F extends PlanFile = PlanFile> {
 /**
  * Plan the per-voice notefils for a set's pages.
  *
- * `score` pages → one notefil "Partitur", tagged `Dirigent / Partitur` too.
- * `instrument` pages → one notefil per `assignedInstrument` voice.
+ * `score` pages → one notefil "Partitur", tagged `Dirigent / Partitur` too,
+ * in scan order (how the set's page shows the Partitur row).
+ * `instrument` pages → one notefil per `assignedInstrument` voice, its pages
+ * in the order the set's page shows them (`inShownOrder`), not scan order.
  * `cover` pages, `overview` pages (the instrument list) and instrument pages
  * without `assignedInstrument` → dropped. The cover waits until the portal
  * can hold a cover image: `Dirigent / Partitur` is for score pages only.
@@ -117,7 +121,7 @@ export function planNotefils<F extends PlanFile>(
 
   const usedNames = new Set(result.map((p) => p.filename.toLowerCase()))
   for (const [key, bucket] of buckets) {
-    const pages = [...bucket].sort(bySortOrder)
+    const pages = inShownOrder(bucket)
     const custom = pages
       .map((p) => (p.assignedInstrument ? customVoiceName(voiceNames, p.assignedInstrument) : null))
       .find((n) => n !== null)
@@ -197,7 +201,10 @@ export function choosePages<F extends PlanFile>(
  * when its pages are byte-for-byte the same in the same order: a better scan
  * preferred over the old one, a rotate or crop, a page added, removed or
  * moved all change the fingerprint and make it `changed`, and so does a new
- * file name (the voice was renamed). A part whose voice the entry already had
+ * file name (the voice was renamed). A voice whose shown order changed (a new
+ * analysis, a better order rule, or an upload from when files followed scan
+ * order) is `changed` too: the file in the archive no longer reads as the
+ * set's page does. A part whose voice the entry already had
  * (`kept`) stays `unchanged`: that file is not ours.
  */
 export function diffNotefils<F extends PlanFile>(
@@ -316,4 +323,27 @@ export function partsSentSince(parts: ReadonlyArray<ExternalPart>, since: Date):
 
 function bySortOrder(a: PlanFile, b: PlanFile): number {
   return a.sortOrder - b.sortOrder
+}
+
+/**
+ * A voice's pages in the order the set's page shows them (docs/spec.md,
+ * *Page order within a voice*), so the file in the archive reads like the
+ * voice a member reviewed. Scan order is not reliable: a stack fed back sides
+ * first has page 2 before page 1.
+ *
+ * Only `sortPagesInPart` decides, and it gets what the set's page gives it:
+ * all of the voice's pages at once, in scan order. Its rules take the whole
+ * voice (a song book, a hint only some pages carry), so comparing two pages
+ * at a time here could give another order than the page shows.
+ */
+function inShownOrder<F extends PlanFile>(pages: ReadonlyArray<F>): F[] {
+  return sortPagesInPart(
+    [...pages].sort(bySortOrder).map((file) => ({
+      id: file.fileId,
+      sortOrder: file.sortOrder,
+      assignedInstrument: file.assignedInstrument,
+      analysis: file.analysis ?? undefined,
+      file,
+    })),
+  ).map((p) => p.file)
 }

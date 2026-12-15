@@ -1,4 +1,4 @@
-import type { AssignedInstrument } from "@/app/_components/types"
+import type { AssignedInstrument, PageEntry } from "@/app/_components/types"
 import type { VoiceNames } from "@/lib/voice-names"
 
 /**
@@ -79,6 +79,10 @@ export interface IngestFile {
   contentHash: string
   /** A member approved this page in page review (`files.page_approved_at`). */
   approved: boolean
+  /** The page's stored analysis (`files.clean_analysis`). It holds what the
+   *  order of a voice's pages is read from (`lib/page-order.ts`), so the
+   *  upload can put a voice's file in the order the set's page shows. */
+  analysis: PageEntry["analysis"] | null
 }
 
 /**
