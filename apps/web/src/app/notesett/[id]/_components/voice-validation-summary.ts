@@ -16,7 +16,7 @@ import {
   sharedPartNames,
 } from "@notegruva/parser";
 import type { PageEntry } from "@/app/_components/types";
-import { sortPagesInPart } from "@/lib/page-order";
+import { isSongBookVoice, sortPagesInPart } from "@/lib/page-order";
 import { countPageReview } from "@/lib/page-verdict";
 import { voiceGroupOf } from "@/lib/custom-voice";
 import { missingPartNumbers } from "@/lib/flex-parts";
@@ -30,6 +30,7 @@ import {
   detectVoiceSequenceGap,
   isVoiceStructurallyShort,
   missingLettersIndicateMissingPages,
+  missingSongs,
 } from "./voice-completeness";
 
 export type ExpectedSource = "overview" | "overview-variant" | "scan-only" | "manual";
@@ -71,6 +72,10 @@ export interface InstrumentRow {
    *  don't show. Empty array = covered; null = no consensus claim for the
    *  set (too little data) so the UI should stay quiet on this signal. */
   missingRehearsalLetters: string[] | null;
+  /** In a song book, the songs the other voices have and this one may be
+   *  missing (`missingSongs`): the row then says "kan mangle sang 1 til 16".
+   *  Absent: no such claim. */
+  missingSongs?: number[];
   /** What a page put on this row (the voice list) is assigned. `clef` keeps a T.C. and a
    *  B.C. voice of the same name apart, `part` the parts of a flex set. */
   instrument: { name: string; key: string; voice: number; clef?: string; label?: string; part?: string };
@@ -597,6 +602,10 @@ function buildExpectedSections(
     hasSequenceGap: voiceHasSequenceGap(r),
   }));
   const threshold = computeStaffShortThreshold(voiceInputs);
+  const songsByRow = missingSongs(
+    rowsWithPages.map((r) => ({ key: r.key, pageSongs: r.pages.map((p) => p.analysis?.pageOrder?.songs ?? []) })),
+    rowsWithPages.some((r) => isSongBookVoice(r.pages)),
+  );
   for (const row of allRows) {
     if (row.pages.length === 0) continue;
     const rowVoiceLetters = lettersByRow.get(row.key) ?? null;
@@ -605,8 +614,11 @@ function buildExpectedSections(
       rowVoiceLetters === null
         ? null
         : deriveMissingRehearsalLetters(rowVoiceLetters, consensus);
+    const rowMissingSongs = songsByRow.get(row.key);
+    if (rowMissingSongs) row.missingSongs = rowMissingSongs;
     row.isStructurallyShort = isVoiceStructurallyShort(
       {
+        hasMissingSongs: rowMissingSongs !== undefined,
         totalStaves: voiceTotalStaves(row),
         hasStaffData: voiceHasStaffData(row),
         hasFinalBarline: voiceHasFinalBarline(row),

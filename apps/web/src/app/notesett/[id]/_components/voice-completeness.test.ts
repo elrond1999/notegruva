@@ -5,6 +5,8 @@ import {
   deriveMissingRehearsalLetters,
   isVoiceStructurallyShort,
   missingLettersIndicateMissingPages,
+  missingSongs,
+  songRangeText,
 } from "./voice-completeness";
 
 const v = (
@@ -282,5 +284,65 @@ describe("deriveMissingRehearsalLetters", () => {
     expect(
       deriveMissingRehearsalLetters(["A", "B", "C"], ["A", "B", "C"]),
     ).toEqual([]);
+  });
+});
+
+describe("missingSongs", () => {
+  // "18 Christmas Songs": every voice holds songs 1 to 18 on 11 pages.
+  const book = [[1, 2], [3, 4], [5], [6, 7], [8], [9, 10], [11], [12, 13], [14, 15], [16], [17, 18]];
+  const voice = (key: string, pageSongs: number[][]) => ({ key, pageSongs });
+
+  it("flags a voice with 1 page where the others have 11", () => {
+    const voices = [voice("flute", [[17, 18]]), voice("clarinet", book), voice("trumpet", book), voice("horn", book)];
+    const flagged = missingSongs(voices, true);
+    expect(flagged.get("flute")).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+    expect([...flagged.keys()]).toEqual(["flute"]);
+  });
+
+  it("flags a voice whose first page was never scanned, in a set of two voices", () => {
+    // "12 Easy Christmas Songs": three songs on each page.
+    const flagged = missingSongs(
+      [
+        voice("flute", [[4, 5, 6], [7, 8, 9], [10, 11, 12]]),
+        voice("clarinet", [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]]),
+      ],
+      true,
+    );
+    expect(flagged.get("flute")).toEqual([1, 2, 3]);
+    expect(flagged.has("clarinet")).toBe(false);
+  });
+
+  it("takes one number gone from the middle of a page as a heading OCR missed", () => {
+    const missedHeading = book.map((songs) => songs.filter((n) => n !== 7));
+    expect(missingSongs([voice("flute", missedHeading), voice("clarinet", book), voice("trumpet", book)], true).size).toBe(0);
+  });
+
+  it("flags one song that starts a page in the other voices: a lost page that held one song", () => {
+    const lostPage = book.filter((songs) => songs[0] !== 5);
+    expect(missingSongs([voice("flute", lostPage), voice("clarinet", book), voice("trumpet", book)], true).get("flute")).toEqual([5]);
+  });
+
+  it("does not judge a voice with a page where no number was read", () => {
+    const flute = [[17, 18], []];
+    expect(missingSongs([voice("flute", flute), voice("clarinet", book), voice("trumpet", book)], true).size).toBe(0);
+  });
+
+  it("lets no number that only one voice reads make the others short", () => {
+    const misread = [...book, [40, 41]];
+    const voices = [voice("flute", misread), voice("clarinet", book), voice("trumpet", book), voice("horn", book)];
+    expect(missingSongs(voices, true).size).toBe(0);
+  });
+
+  it("says nothing in a set that is no song book, or for a voice that reads no numbers", () => {
+    expect(missingSongs([voice("flute", [[17, 18]]), voice("clarinet", book)], false).size).toBe(0);
+    expect(missingSongs([voice("tuba", [[], []]), voice("clarinet", book), voice("trumpet", book)], true).size).toBe(0);
+  });
+});
+
+describe("songRangeText", () => {
+  it("writes runs as a range and single songs as they are", () => {
+    expect(songRangeText([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])).toBe("1 til 16");
+    expect(songRangeText([5])).toBe("5");
+    expect(songRangeText([9, 1, 2, 3])).toBe("1 til 3, 9");
   });
 });

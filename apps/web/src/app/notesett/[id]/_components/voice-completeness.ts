@@ -32,6 +32,9 @@
  * A voice flags when (3) judges the missing-letter pattern concerning
  * OR when it looks short on (2) and (1) doesn't rescue it. Otherwise no
  * warning.
+ *
+ * A song book adds a fourth: the song numbers of its headings, which every
+ * voice holds alike (`missingSongs`).
  */
 
 /** Voice row reduced to the minimum needed for the completeness check. */
@@ -62,6 +65,9 @@ export interface VoiceCompletenessInput {
    *  tolerates a single mid-sequence OCR miss but flags multi-letter
    *  gaps or a missing terminal letter. */
   missingPagesLikely: boolean;
+  /** True when the voice of a song book lacks songs the other voices have
+   *  (`missingSongs`). Ground truth like a page-number gap. */
+  hasMissingSongs?: boolean;
 }
 
 /**
@@ -229,6 +235,7 @@ export function isVoiceStructurallyShort(
 ): boolean {
   if (voice.hasSequenceGap) return true;
   if (voice.missingPagesLikely) return true;
+  if (voice.hasMissingSongs) return true;
   if (threshold === null) return false;
   if (!voice.hasStaffData) return false;
   if (voice.hasFinalBarline) return false;
@@ -263,4 +270,79 @@ export function detectVoiceSequenceGap(
     if (!present.has(i)) return true;
   }
   return false;
+}
+
+/** One voice of a song book, for `missingSongs`. */
+export interface SongVoiceInput {
+  key: string;
+  /** The song numbers each page of the voice reads; [] for a page that reads
+   *  none. */
+  pageSongs: ReadonlyArray<ReadonlyArray<number>>;
+}
+
+/**
+ * The songs each voice of a song book may be missing (docs/spec/note-set-status.md,
+ * *Missing songs in a song book*), by voice key. A voice that is not in the
+ * map is not flagged. `songBook`: some voice of the set passes the
+ * three-page test of the page order (`isSongBookVoice`); in any other set
+ * nothing is flagged.
+ *
+ * - The voices that count read a song number on some page. A voice is judged
+ *   only when every one of its pages reads one: a page with no number read
+ *   may hold the songs.
+ * - A song is missing from a voice when it reads the number on no page and
+ *   at least half of the other voices that count do (rounded up, at least
+ *   one). So one voice's misread number makes no other voice short.
+ * - The voice is flagged when two or more missing songs are in a row, or
+ *   when one missing song is the lowest number on a page in at least half of
+ *   the other voices (a lost page that held one song). One missing number
+ *   alone is a heading OCR did not read. Only the songs of a flagged run are
+ *   returned.
+ */
+export function missingSongs(
+  voices: ReadonlyArray<SongVoiceInput>,
+  songBook: boolean,
+): Map<string, number[]> {
+  const flagged = new Map<string, number[]>();
+  if (!songBook) return flagged;
+  const counting = voices.filter((v) => v.pageSongs.some((songs) => songs.length > 0));
+  for (const voice of counting) {
+    if (voice.pageSongs.some((songs) => songs.length === 0)) continue;
+    const others = counting.filter((v) => v.key !== voice.key);
+    const half = Math.max(1, Math.ceil(others.length / 2));
+    const readBy = new Map<number, number>();
+    const startBy = new Map<number, number>();
+    for (const other of others) {
+      for (const n of new Set(other.pageSongs.flat())) readBy.set(n, (readBy.get(n) ?? 0) + 1);
+      const starts = new Set(other.pageSongs.filter((s) => s.length > 0).map((s) => Math.min(...s)));
+      for (const n of starts) startBy.set(n, (startBy.get(n) ?? 0) + 1);
+    }
+    const have = new Set(voice.pageSongs.flat());
+    const missing = [...readBy]
+      .filter(([n, count]) => count >= half && !have.has(n))
+      .map(([n]) => n)
+      .sort((a, b) => a - b);
+    const hits = songRuns(missing).filter((run) => run.length >= 2 || (startBy.get(run[0]) ?? 0) >= half);
+    if (hits.length > 0) flagged.set(voice.key, hits.flat());
+  }
+  return flagged;
+}
+
+/** Numbers in a row, as runs: [1, 2, 3, 9] gives [[1, 2, 3], [9]]. */
+function songRuns(numbers: ReadonlyArray<number>): number[][] {
+  const runs: number[][] = [];
+  for (const n of numbers) {
+    const last = runs[runs.length - 1];
+    if (last && last[last.length - 1] === n - 1) last.push(n);
+    else runs.push([n]);
+  }
+  return runs;
+}
+
+/** The songs a voice may be missing, as the voice table says them: "1 til 3,
+ *  9". */
+export function songRangeText(numbers: ReadonlyArray<number>): string {
+  return songRuns([...numbers].sort((a, b) => a - b))
+    .map((run) => (run.length === 1 ? `${run[0]}` : `${run[0]} til ${run[run.length - 1]}`))
+    .join(", ");
 }

@@ -66,7 +66,7 @@ Sign-in, organizations, roles and members.
 
 The states a note set moves through and what each one allows.
 
-- **Note set status**: *Rescans*, *Page review*, *Page order within a voice*, *Putting a page on a voice*, *Pages with no voice*
+- **Note set status**: *Rescans*, *Page review*, *Page order within a voice*, *Missing songs in a song book*, *Putting a page on a voice*, *Pages with no voice*
 
 ### `docs/spec/external-sync.md`
 

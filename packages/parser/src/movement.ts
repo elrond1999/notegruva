@@ -16,11 +16,14 @@
  *   "“O (from O)" - Composed by BENOIT JUTRAS", the way a medley names the
  *   song a passage is from.
  *
- * "17. mai" is a title: a day and a month.
+ * "17. mai" is a title: a day and a month. Only a whole month name or its
+ * short form counts as one: "8. Deck The Halls" is a song.
  */
+import { FOOTER_BAND, MARKING_WORDS, type PositionedLine } from "./footer.js"
+import { matchInstruments } from "./instruments.js"
 
 const MONTH_AFTER_DAY =
-  /^(?:jan|feb|mar|apr|mai|may|jun|jul|aug|sep|okt|oct|nov|des|dec)[\p{L}]*\.?$/iu
+  /^(?:jan(?:uary?)?|feb(?:ruary?)?|mar(?:s|ch)?|apr(?:il)?|ma[iy]|jun[ie]?|jul[iy]?|aug(?:ust)?|sept?(?:ember)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cs](?:ember)?)\.?$/iu
 
 const NUMBERED = /^(\d{1,2})\.\s*(\p{L}.*)$/u
 /** A numeral, then a dot, colon or dash, or just a space, then a word. */
@@ -58,4 +61,46 @@ export function movementNumber(title: string): MovementNumber | undefined {
 /** Whether a page title has the shape of a movement title (see above). */
 export function isMovementTitle(title: string): boolean {
   return movementNumber(title) !== undefined || QUOTED.test(title.trim())
+}
+
+/** OCR reads the capital O of "16. O Tannenbaum" as a zero. */
+const ZERO_FOR_O = /^(\d{1,2}\.\s*)0(\s+\p{L})/u
+const CAPITAL_FIRST = /^\p{Lu}/u
+const LONG_WORD = /\p{L}{4,}/u
+const FIRST_WORD = /^\p{L}+/u
+
+/**
+ * The song number of a song heading in a song book ("5. Stille Nacht" gives
+ * 5), or undefined. Stricter than `movementNumber`, since this number moves
+ * pages (docs/spec/note-set-status.md, *Page order within a voice*): a
+ * numbered title from 1 to 99 whose name starts with a capital letter, holds
+ * a word of four letters or more, and opens with neither a word of the music
+ * ("1. Solo p sub.", "2. Play 83") nor an instrument's name ("3. Bass
+ * Clarinet" is a part label). "7. Jingle Bells" counts: only the first word
+ * is checked. Roman numerals are not read ("Horn I", "Part III").
+ */
+export function songHeadingNumber(text: string): number | undefined {
+  const heading = movementNumber(text.trim().replace(ZERO_FOR_O, "$1O$2"))
+  if (!heading?.number.startsWith("#")) return undefined
+  const n = Number(heading.number.slice(1))
+  if (n < 1 || !CAPITAL_FIRST.test(heading.name) || !LONG_WORD.test(heading.name)) return undefined
+  const firstWord = FIRST_WORD.exec(heading.name)?.[0] ?? ""
+  if (MARKING_WORDS.has(firstWord.toLowerCase())) return undefined
+  if (matchInstruments([firstWord]).entries.length > 0) return undefined
+  return n
+}
+
+/**
+ * Every song number a page reads, lowest first: the song headings above the
+ * footer band. The page with the lowest song number comes first in its
+ * voice. Without a page height no line counts as footer.
+ */
+export function songNumbers(lines: PositionedLine[], pageHeight: number): number[] {
+  const found = new Set<number>()
+  for (const line of lines) {
+    if (pageHeight > 0 && line.centerY / pageHeight >= FOOTER_BAND) continue
+    const n = songHeadingNumber(line.text)
+    if (n !== undefined) found.add(n)
+  }
+  return [...found].sort((a, b) => a - b)
 }

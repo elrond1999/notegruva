@@ -154,6 +154,20 @@ describe("orderSetPages", () => {
     ]);
   });
 
+  it("places an ignored page of a song book by its song number", () => {
+    const ignoredAt = "2026-11-06T10:00:00Z";
+    const song = (id: string, sortOrder: number, songs: number[], fields: Partial<PageEntry> = {}) =>
+      scan(id, {
+        ...voice("Flute"),
+        sortOrder,
+        analysis: { orientation: 0, skewDeg: 0, isBlank: false, crop: { left: 0, top: 0, width: 1, height: 1 }, pageOrder: { songs, first: true } },
+        ...fields,
+      });
+    const scans = [song("s1", 1, [1, 2]), song("s7", 2, [7, 8]), song("s4", 3, [4, 5], { ignoredAt }), song("s9", 4, [9])];
+    const voicePages = [scans[0], scans[1], scans[3]];
+    expect(ids(orderSetPages(scans, voicePages))).toEqual(["s1", "s4", "s7", "s9"]);
+  });
+
   it("puts an ignored page with no voice left last", () => {
     const scans = [
       scan("gone", { ...voice("Tuba"), ignoredAt: "2026-11-06T10:00:00Z" }),

@@ -122,7 +122,7 @@ export function footerFingerprints(lines: PositionedLine[], pageHeight: number):
  *  dash is a marking in the last staff ("cresc. - 3", "poco a poco - 2"), not
  *  a running footer: the footer band also holds the last staff on a tightly
  *  cropped page. */
-const MARKING_WORDS = new Set([
+export const MARKING_WORDS = new Set([
   "cresc", "crescendo", "decresc", "decrescendo", "dim", "diminuendo", "rit", "ritard", "ritardando",
   "rall", "rallentando", "accel", "accelerando", "poco", "molto", "piu", "meno", "sim", "simile",
   "solo", "soli", "tutti", "div", "divisi", "unis", "unison", "coda", "fine", "segno", "tacet",
@@ -228,16 +228,21 @@ const MIN_BAR = 10
 const MAX_BAR = 400
 
 /** A number of one to three digits that stands alone: not part of a word, a
- *  longer number, a decimal or a metronome mark ("=120"). */
-const LONE_NUMBER = /(?<![\p{L}\d=.,])\d{1,3}(?![\p{L}\d.,])/gu
+ *  longer number, a decimal or a tempo mark. A tempo mark is a note sign, "="
+ *  and a number ("♩ = 92"): OCR loses the note sign and often reads a space
+ *  after the "=", so a number after "=" never counts, with or without one
+ *  to three spaces ("=120", "= 92", "Andante = 84"). */
+const LONE_NUMBER = /(?<![\p{L}\d=.,]|=\s{1,3})\d{1,3}(?![\p{L}\d.,])/gu
 
 /**
  * Where in the piece a page is, from the bar numbers printed in the music:
  * the middle one (median) of the numbers from 10 to 400 that OCR read
  * between the header and the footer. Page 2 of a part holds higher bar
  * numbers than page 1, so the value orders the pages of one part. It is not
- * a bar number to show anyone: OCR reads rest counts and tempo marks too,
- * and the median only has to rise from page to page.
+ * a bar number to show anyone: OCR reads rest counts too, and the median
+ * only has to rise from page to page. Tempo marks are left out: in a song
+ * book ("18 Christmas Songs") they were the only numbers in the music, and
+ * the pages were sorted by how fast each song goes.
  *
  * Measured on 2026-11-12 on the 93 pairs of pages of one part whose order is
  * known from a printed page number: 84 in the right order, 0 wrong, 9 with no

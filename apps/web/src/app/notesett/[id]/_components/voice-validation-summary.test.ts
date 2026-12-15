@@ -629,3 +629,38 @@ describe("computeVoiceValidationSummary, a flex set", () => {
     expect(computeVoiceValidationSummary(list, [flexPages[0]]).missingNames).toEqual([])
   })
 })
+
+describe("computeVoiceValidationSummary — missing songs in a song book", () => {
+  const song = (id: string, name: string, sortOrder: number, songs: number[]): PageEntry => ({
+    ...instrumentPage(id, { name, key: "", voice: 1 }),
+    sortOrder,
+    analysis: { orientation: 0, skewDeg: 0, isBlank: false, crop: { left: 0, top: 0, width: 1, height: 1 }, pageOrder: { songs, first: true } },
+  })
+  const fullVoice = (name: string) =>
+    [[1, 2], [3, 4], [5], [6, 7], [8]].map((songs, i) => song(`${name}-${i}`, name, i, songs))
+  const expected: ExpectedInstrument[] = ["Flute", "Clarinet", "Trumpet"].map((name) => ({
+    name,
+    key: "",
+    voice: 1,
+    source: "scan-only",
+  }))
+
+  it("counts a voice that lacks songs as short and names the songs, with no other signal", () => {
+    const pages = [song("flute-0", "Flute", 0, [8]), ...fullVoice("Clarinet"), ...fullVoice("Trumpet")]
+    const summary = computeVoiceValidationSummary(expected, pages)
+    const flute = summary.orderedRows.find((r) => r.instrument.name === "Flute")
+    expect(flute?.missingSongs).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(flute?.isStructurallyShort).toBe(true)
+    expect(summary.shortNames).toHaveLength(1)
+    expect(summary.orderedRows.find((r) => r.instrument.name === "Clarinet")?.missingSongs).toBeUndefined()
+  })
+
+  it("leaves the score out: it is never short and does not vote", () => {
+    // The score prints a heading only on the first page of each song.
+    const score: PageEntry = { ...song("score-0", "", 9, [8]), pageCategory: "score", assignedInstrument: null }
+    const summary = computeVoiceValidationSummary(expected, [score, ...fullVoice("Flute"), ...fullVoice("Clarinet")])
+    expect(summary.scoreRow?.isStructurallyShort).toBe(false)
+    expect(summary.scoreRow?.missingSongs).toBeUndefined()
+    expect(summary.shortNames).toEqual([])
+  })
+})

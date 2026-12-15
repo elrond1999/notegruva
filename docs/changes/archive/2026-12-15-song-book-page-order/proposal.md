@@ -1,6 +1,6 @@
 # Song books: page order and missing songs
 
-Status: approved <!-- proposed | approved | building | done -->
+Status: done <!-- proposed | approved | building | done -->
 Date: 2026-12-15
 
 ## Why
@@ -61,9 +61,11 @@ three or more of its pages start with three different numbers. Below that the
 voice is ordered as today.
 
 **A page with no song number** in such a voice (the end of a song that runs
-over the page turn) keeps its place: the numbered pages are put in order among
-themselves, and the page without a number stays where the weaker signs put it.
-The same now holds for bar numbers, which also only some pages have. This fixes
+over the page turn) keeps its place: it takes the song number of the page
+scanned before it, so it stays right after that page. Bar numbers, which also
+only some pages have, work as slots: the pages with a bar number are put in
+order among themselves, and a page without one stays where the weaker signs put
+it. This fixes
 a fault in today's sort: when only some pages of a voice have a bar number, the
 pairwise comparison is not one consistent order, and the result can depend on
 the order the pages came in. 8 of 197 voices with three or more pages have such
@@ -208,6 +210,19 @@ and are not part of the change.
   leave the others in place. Of three ways to make the sort one consistent
   order, this one did best on the 831 known pairs (794 right; the other two 789
   and 786). 2026-12-15.
+- Found while building: for song numbers, the slots of the bar numbers would
+  put a page that only ends a song last in the voice. It has no credits, so the
+  first-page sign, which is weaker than the song numbers, puts it after every
+  page that starts a song. So a page with no song number takes the number of
+  the page scanned before it, which is what the approved text promised ("stays
+  after the page it was scanned after"). Bar numbers keep the slots. No stored
+  voice has such a page today, so the replay is the same either way.
+  2026-12-15.
+- Found while building: `movementNumber` read "8. Deck The Halls" as a date,
+  because any word that starts like a month counted ("Dec"). A month is now a
+  whole month name or its short form. That rule also keeps two scans apart
+  (`page-identity.ts`), where the fix only lets more numbered titles count.
+  2026-12-15.
 - The owner approved the proposal on 2026-12-15 and answered its seven open
   questions the same day:
   1. The order rule needs three pages with three different numbers, not two.

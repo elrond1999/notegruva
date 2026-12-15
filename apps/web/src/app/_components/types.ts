@@ -167,6 +167,6 @@ export interface PageEntry {
     /** What the page says about its place in its part, written by the
      *  analysis (lib/page-order.ts). Missing on pages analyzed before
      *  2026-11-12. */
-    pageOrder?: { page?: number; first?: boolean; bar?: number; manual?: boolean }
+    pageOrder?: { page?: number; songs?: number[]; first?: boolean; bar?: number; manual?: boolean }
   }
 }
