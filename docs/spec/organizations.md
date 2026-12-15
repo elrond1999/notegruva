@@ -48,15 +48,42 @@ A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The org's enabled flag
 
 `gather` enables gathering pages by a line of text (*Batch ingestion* → *Gathering pages by a line of text*). It has no `scope` and no setting for directors: nothing happens until a person presses a button. A flag that is removed hides it within a minute, and pages already gathered stay where they are.
 
+### Model vendors get text, never a page
+
+Sheet music is licensed. No page image goes to an AI model vendor: not a full
+page, a band, a crop or a masked copy. This holds for every org, with or without
+the `ai` feature flag, and it has no setting.
+
+What may go to a vendor is **text outside the music**: the words OCR read
+outside the music regions (title, credits, part names, headings). Words inside
+the music regions, where lyrics stand, stay on our machines. Whether an org's
+text goes at all is the org's choice (*AI is opt-in per organization*).
+
+A task that must see the page runs on a model on our own machines, like the
+music reader (*Music reading is opt-in per organization*), or not at all. No
+such model is installed, so nothing reads a page with a vision model today: OCR
+is Paddle and Tesseract, clefs and key signatures come from template matching,
+and rehearsal marks come from the local detector.
+
+**How it is enforced.** `packages/vlm` holds no provider that calls a vendor. A
+`VlmProvider` is a model on our own machines, and the vision tasks in
+`packages/core/src/vlm-tasks/` call nothing else. One file may import a vendor
+SDK, the analyze stage, for its text call.
+`packages/vlm/src/vendor-sdk-imports.test.ts` lists it and fails when any other
+file under `packages/`, `apps/` or `scripts/` imports a vendor SDK or names a
+vendor's API host, when another package depends on one, or when the analyze
+stage holds an image payload. CI runs it on every run of `ci.yml`, whatever
+packages the change touches.
+
 ### AI is opt-in per organization
 
-Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then serves the org the `ai` feature flag (see *Organization feature flags*) with a rule for that org. *Everyone else* must stay False for this flag: True would send every org's pages to the vendor without their consent, and nothing in the code stops it. A demo org starts without it.
+An org's text (see *Model vendors get text, never a page*) goes to an AI model vendor only when the org has opted in. The owner agrees with the org first, then serves the org the `ai` feature flag (see *Organization feature flags*) with a rule for that org. *Everyone else* must stay False for this flag: True would send every org's text to the vendor without their consent, and nothing in the code stops it. A demo org starts without it.
 
-**What the flag gates.** All three model calls: `ocr-vision` and `rehearsal-marks` (the page image, `packages/core/src/vlm-tasks/`) and `analyze-metadata` (OCR text, the analyze stage). Without the flag the pipeline runs as it does with no provider configured: OCR is Paddle and Tesseract only, rehearsal marks come from the local detector only, and the title and credits come from the heuristic. Analysis records no `llmError` for this, since nothing failed.
+**What the flag gates.** The one vendor call: `analyze-metadata` (the header lines of the cover and overview pages, in the analyze stage). Without the flag the title and credits come from the heuristic. Analysis records no `llmError` for this, since nothing failed.
 
 **How it is enforced.** The packages know nothing about orgs. They have an ambient AI policy (`packages/vlm/src/ai-policy.ts`, re-exported as `@notegruva/core/ai-policy`): `runWithAi(allowed, fn)` scopes a piece of work with `AsyncLocalStorage`, and each model call asks `aiAllowed()` right before it calls. `runWithAi` is the `ai` flag's `scope`, so `withOrgFeature(orgId, "ai", fn)` runs `fn` with the org's answer. Outside any scope the answer is the process default, and that is **not allowed, everywhere**: in the web app (`instrumentation.ts` also says `setAiDefault(false)`), in the CLI, in a script and in a test. So a code path nobody wrapped sends nothing, instead of leaking, and running the pipeline on real pages on a developer's machine with an API key in the environment sends nothing either. A test of a model task registers a fake provider and allows calls for its own file (`setAiDefault(true)`).
 
-**Where the web app opens a scope:** each claimed page in `drainQueue` (which covers the re-extract and "Kjør AI OCR" re-runs, read on the workers) and `runAnalyze`. `rerunVisionOcr` returns at once for an org without the flag, so it queues nothing. A new feature that sends org data to a model must run inside one of these scopes, or open its own.
+**Where the web app opens a scope:** `runAnalyze`, and each claimed page in `drainQueue`. No model call runs on a claimed page today; the scope stays so that a vision task on a local model is covered the day one exists. A new feature that sends org data to a model must run inside one of these scopes, or open its own.
 
 ### Music reading is opt-in per organization
 

@@ -38,11 +38,7 @@ Part of the technical specification. The index is `docs/spec.md`.
 | `SHARED_SHARE` | `1` | Notegruva's part, 0 to 1, of the database and Cloudflare plans. |
 | `DB_POOL_MAX` | `10` | Max connections in each machine's database pool. Fleet budget ≈ `(MAX_FLEET + web machines) × DB_POOL_MAX`; keep under the pooler's limit. |
 | `OCR_PROVIDER` | `paddle` | Selects the `@notegruva/ocr` provider (`paddle` \| `tesseract`). Unknown values fall back to Paddle. |
-| `VLM_PROVIDER` | `anthropic` | Selects the `@notegruva/vlm` provider for vision tasks (`anthropic` \| `gemini` \| `openai` skeleton). Unknown values fall back to Anthropic. |
-| `GEMINI_API_KEY` | — | Gates the Gemini VLM provider (`GOOGLE_API_KEY` accepted as fallback). Absent → the provider reports unavailable and vision tasks degrade to no-data. |
-| `GEMINI_MODEL` | `gemini-3.5-flash` | Gemini model id for the VLM provider. |
-| `GEMINI_MEDIA_RESOLUTION` | `high` | Per-image token budget for Gemini vision: `low` \| `medium` \| `high` \| `ultra`. Fine-detail tasks (small circled rehearsal letters on full pages) are the case for `high`/`ultra`. |
-| `REHEARSAL_VLM_MIN_GAP_MS` | `3000` | Minimum spacing between rehearsal-mark VLM fallback calls, process-wide (~20 calls/min at the default). Bounds the task's input-token rate so a large upload can't saturate the provider's per-minute budget; the local-first detector makes these calls rare. `0` disables (tests). |
+| `VLM_PROVIDER` | (none) | Selects the `@notegruva/vlm` provider for vision tasks: a model on our own machines. None is registered, so unset or unknown means no vision model. |
 | `EMAIL_INGEST_TOKEN` | — | Shared secret the Cloudflare Email Worker presents to `/api/ingest/email`; must equal the Worker's `INGEST_TOKEN`. **Unset → the route fails closed** (503) and no mail is accepted. |
 | `EMAIL_INGEST_DOMAIN` | `post.notegruva.no` | Domain the inbound MX + Email Worker serve. Changing it invalidates every address already handed out. |
 | `EMAIL_INGEST_MAILBOX` | `noter` | Local part of the single Email Routing rule all org mail arrives on; each org's address is `<this>+<token>@<domain>`. Changing it requires changing the Cloudflare rule to match, and invalidates every address already handed out. |

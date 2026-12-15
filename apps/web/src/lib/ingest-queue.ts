@@ -204,9 +204,8 @@ export async function hasQueuedPages(
  * - **pre-cleaned** (legacy, an edited image): orient + clean already done,
  *   only extract remains.
  * - **re-run by hand** (`rerunMode`, lib/rerun-pages.ts): `raw` runs orient →
- *   clean → extract again from the stored raw scan, `vision` runs extract on
- *   the cleaned image with the vision model. Checked first, since such a
- *   page already has a cleaned image.
+ *   clean → extract again from the stored raw scan. Checked first, since such
+ *   a page already has a cleaned image.
  *
  * All paths set the file `done` (and may create sibling rows for extra voices).
  */
@@ -221,7 +220,7 @@ async function processClaimedFile(
   // flipping them back to `processing` would strand them (processExtractOnly
   // never re-completes them). The source/raw paths run the full pipeline, so all
   // stages legitimately enter `processing`.
-  const extractOnly = file.rerunMode === "vision" || (file.rerunMode === null && file.cleanedBlobUrl)
+  const extractOnly = file.rerunMode === null && file.cleanedBlobUrl
   const stagesToMark = extractOnly
     ? new Set(["extract"])
     : new Set(pipeline.fileStages.map((s) => s.name))
@@ -249,9 +248,7 @@ async function processClaimedFile(
     const cleanedBuffer = await storage.read(file.id, "cleaned")
     const imageType =
       (file.cleanAnalysis as { imageType?: "sheet" | "cover" } | null)?.imageType ?? "sheet"
-    await processExtractOnly(file.id, noteSetId, cleanedBuffer, imageType, storage, readStartedAt, {
-      forceVision: file.rerunMode === "vision",
-    })
+    await processExtractOnly(file.id, noteSetId, cleanedBuffer, imageType, storage, readStartedAt)
     return
   }
 

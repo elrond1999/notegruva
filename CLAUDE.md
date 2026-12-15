@@ -12,7 +12,7 @@ pnpm monorepo:
 
 - `packages/image` — provider-swappable raster ops (`ImageOps`/`getImageOps`, hides sharp) plus pure-pixel algorithms (dhash, template matching, projection profiles, photo detection, preview). Leaf package, no internal deps.
 - `packages/ocr` — `OcrProvider` registry (`getOcrProvider`, env `OCR_PROVIDER`) with Paddle (v5→v4) and Tesseract engines, plus clef/key template detection. Depends on `@notegruva/image`.
-- `packages/vlm` — `VlmProvider` registry (`getVlmProvider`, env `VLM_PROVIDER`) with Anthropic (default), Gemini (implemented, pending validation), and an OpenAI skeleton. The model that answers; prompts live in core. Depends on `@notegruva/image`.
+- `packages/vlm`: `VlmProvider` registry (`getVlmProvider`, env `VLM_PROVIDER`) for vision models on our own machines. None is installed, and no provider may call a model vendor (a page image never goes to one). Also the ambient AI policy (`aiAllowed`). Prompts live in core. Depends on `@notegruva/image`.
 - `packages/core`: orchestration + sheet-music domain logic (orient/clean/split, pipeline stages, vlm-tasks prompts, library search, and `mask`: the staves-covered copy of a page that an agent may look at). Imports from image/ocr/vlm/parser and stays the facade clients import from.
 - `packages/parser` — pure text parsing (OCR text → metadata). No I/O, no deps.
 - `packages/log` — vendor-neutral logging: an area-stamped `Logger` fanning `LogEvent`s out to `LogSink`s (console always, Sentry when a DSN is set). Leaf package, no vendor dependency; the web app picks the vendor in `apps/web/src/lib/log.ts`. See `docs/spec.md` — *Operational alerting*.

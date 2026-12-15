@@ -141,15 +141,12 @@ export async function processExtractOnly(
   /** When the caller began fetching `cleanedBuffer`: an image edit stamped
    *  before it is covered by this read (lib/image-edits.ts). */
   readStartedAt: Date,
-  /** `forceVision`: read with the vision model, for a "Kjør AI OCR" re-run (lib/rerun-pages.ts). */
-  opts: { forceVision?: boolean } = {},
 ): Promise<void> {
   const ctx = { noteSetId, fileId: id }
-  const forceVision = opts.forceVision === true
   const [previewBuffer, extractResult] = await Promise.all([
     timed({ stage: "preview", ...ctx }, () => generatePreview(cleanedBuffer, 600)),
     timed({ stage: "extract", ...ctx }, () =>
-      executeExtractStage({ cleanedBuffer, imageType, context: ctx, forceVision }),
+      executeExtractStage({ cleanedBuffer, imageType, context: ctx }),
     ),
   ])
 
@@ -188,8 +185,10 @@ export async function processExtractOnly(
       ...(displayBlobUrl ? { displayBlobUrl } : {}),
       status: "done",
       imageEditedAt: imageEditAfterRead(readStartedAt),
-      // The vision re-run asked for is done (lib/rerun-pages.ts).
-      ...(forceVision ? { rerunMode: null } : {}),
+      // A page on this path has no re-run waiting: a `raw` one is read by
+      // `processAndStore`. This clears an old `vision` mark (removed
+      // 2026-12-15, lib/rerun-pages.ts) so it does not stay on the row.
+      rerunMode: null,
       updatedAt: new Date(),
     })
     .where(eq(files.id, id))

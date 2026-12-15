@@ -27,7 +27,6 @@ import {
   ignoreFile,
   unignoreFile,
   setPageVerdict,
-  rerunVisionOcr,
   rerunAnalysis,
   applyImageEdit,
   storeImageEdit,
@@ -736,7 +735,6 @@ function MoreActionsMenu({
 }: MoreActionsMenuProps) {
   const router = useRouter();
   const [running, setRunning] = useState(false);
-  const showVisionOcr = variant.extract?.symbolSource !== "vision";
   const isCover = coverFileId === variant.id;
   const isOverview = variant.pageCategory === "overview";
   const isScore = variant.pageCategory === "score";
@@ -771,17 +769,6 @@ function MoreActionsMenu({
       // The route only queues the pages for the workers and answers at
       // once; the page follows their progress by polling.
       if (!response.ok) return;
-      router.refresh();
-    } finally {
-      setRunning(false);
-    }
-  }
-
-  async function handleVisionOcr() {
-    setRunning(true);
-    onPipelineRestart?.();
-    try {
-      await rerunVisionOcr(variant.id);
       router.refresh();
     } finally {
       setRunning(false);
@@ -935,11 +922,6 @@ function MoreActionsMenu({
                 <DropdownMenu.Item onSelect={handleReprocess}>
                   OCR + Analyse
                 </DropdownMenu.Item>
-                {showVisionOcr && (
-                  <DropdownMenu.Item onSelect={handleVisionOcr}>
-                    Kjør AI OCR
-                  </DropdownMenu.Item>
-                )}
               </DropdownMenu.SubContent>
             </DropdownMenu.Sub>
           </>

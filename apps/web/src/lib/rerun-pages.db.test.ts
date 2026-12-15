@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb, seedNoteSet, seedFile } from "../test/db.js"
 import { files, stageRuns } from "../db/schema.js"
 import type { BlobStorage } from "./storage/types.js"
@@ -51,7 +51,7 @@ describe.skipIf(!hasTestDb)("re-runs by hand go through the worker queue (DB int
     const page = await seedReadPage(noteSetId)
     await db.update(files).set({ staleClaims: 2, errorMessage: "old" }).where(eq(files.id, page))
 
-    expect(await queuePagesForRerun(noteSetId, [page], "raw")).toEqual([page])
+    expect(await queuePagesForRerun(noteSetId, [page])).toEqual([page])
 
     const [row] = await db.select().from(files).where(eq(files.id, page))
     expect(row.status).toBe("pending")
@@ -62,25 +62,13 @@ describe.skipIf(!hasTestDb)("re-runs by hand go through the worker queue (DB int
     expect(stages.every((s) => s.status === "pending")).toBe(true)
   })
 
-  it("queues a vision re-run with only extract waiting", async () => {
-    const db = connectTestDb()
-    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
-    const page = await seedReadPage(noteSetId)
-
-    await queuePagesForRerun(noteSetId, [page], "vision")
-
-    const stages = await db.select().from(stageRuns).where(eq(stageRuns.fileId, page))
-    const byStage = Object.fromEntries(stages.map((s) => [s.stage, s.status]))
-    expect(byStage).toEqual({ orient: "done", clean: "done", extract: "pending" })
-  })
-
-  it("skips a page without the image the mode reads, and pages of another set", async () => {
+  it("skips a page without a raw scan, and pages of another set", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
     const other = await seedNoteSet({ pipelineStatus: "done" })
     const noRaw = await seedFile({ noteSetId, status: "done", cleanedBlobUrl: "blob://cleaned" })
     const elsewhere = await seedReadPage(other)
 
-    expect(await queuePagesForRerun(noteSetId, [noRaw, elsewhere], "raw")).toEqual([])
+    expect(await queuePagesForRerun(noteSetId, [noRaw, elsewhere])).toEqual([])
   })
 
   it("leaves a page that is queued or in work to that read", async () => {
@@ -91,7 +79,7 @@ describe.skipIf(!hasTestDb)("re-runs by hand go through the worker queue (DB int
     await db.update(files).set({ status: "processing", claimedAt: new Date() }).where(eq(files.id, inWork))
     await db.update(files).set({ status: "failed" }).where(eq(files.id, failed))
 
-    expect(await queuePagesForRerun(noteSetId, [inWork, failed], "raw")).toEqual([failed])
+    expect(await queuePagesForRerun(noteSetId, [inWork, failed])).toEqual([failed])
 
     const [row] = await db.select().from(files).where(eq(files.id, inWork))
     expect(row.status).toBe("processing")
@@ -101,29 +89,31 @@ describe.skipIf(!hasTestDb)("re-runs by hand go through the worker queue (DB int
   it("hands the claimed page its mode, and the worker reads it that way", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "file_processing" })
     const raw = await seedReadPage(noteSetId)
-    const vision = await seedReadPage(noteSetId)
+    const oldVision = await seedReadPage(noteSetId)
     const plain = await seedReadPage(noteSetId)
-    await queuePagesForRerun(noteSetId, [raw], "raw")
-    await queuePagesForRerun(noteSetId, [vision], "vision")
-    // An edited image goes back on the plain path.
-    await connectTestDb().update(files).set({ status: "pending" }).where(eq(files.id, plain))
+    await queuePagesForRerun(noteSetId, [raw])
+    // A row left by the removed "Kjør AI OCR" (rerun_mode = 'vision'), and an
+    // edited image: both go on the plain path, which calls no model.
+    const db = connectTestDb()
+    await db.execute(sql`update files set status = 'pending', rerun_mode = 'vision' where id = ${oldVision}`)
+    await db.update(files).set({ status: "pending" }).where(eq(files.id, plain))
 
     await drainQueue(noteSetId, storage, { batchSize: 1 })
 
     expect(processAndStore).toHaveBeenCalledTimes(1)
     expect(processAndStore.mock.calls[0]).toContain(raw)
     const extractCalls = processExtractOnly.mock.calls as unknown as unknown[][]
-    const byId = Object.fromEntries(extractCalls.map((c) => [c[0], c[6]]))
-    expect(byId[vision]).toEqual({ forceVision: true })
-    expect(byId[plain]).toEqual({ forceVision: false })
+    expect(extractCalls.map((c) => c[0]).sort()).toEqual([oldVision, plain].sort())
+    // No option asks for a vision read any more: the call ends at the read's start time.
+    for (const call of extractCalls) expect(call).toHaveLength(6)
     expect(preparePageAndStore).not.toHaveBeenCalled()
   })
 
   it("the claim returns the mode", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "file_processing" })
     const page = await seedReadPage(noteSetId)
-    await queuePagesForRerun(noteSetId, [page], "vision")
-    expect((await claimNextFile(noteSetId))?.rerunMode).toBe("vision")
+    await queuePagesForRerun(noteSetId, [page])
+    expect((await claimNextFile(noteSetId))?.rerunMode).toBe("raw")
   })
 
   it("an edited page is read as edited, never from the raw scan", async () => {
@@ -143,7 +133,7 @@ describe.skipIf(!hasTestDb)("re-runs by hand go through the worker queue (DB int
     const noteSetId = await seedNoteSet({ pipelineStatus: "file_processing" })
     const page = await seedReadPage(noteSetId)
     await db.update(stageRuns).set({ result: { ocrText: "Trumpet 1" } }).where(eq(stageRuns.fileId, page))
-    await queuePagesForRerun(noteSetId, [page], "raw")
+    await queuePagesForRerun(noteSetId, [page])
 
     await abortNoteSetProcessing(noteSetId, "test-org")
 

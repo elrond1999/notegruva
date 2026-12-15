@@ -3,6 +3,10 @@
  * answers*; the caller (core's vlm-tasks) owns *what we ask* — the prompts and
  * the parsing of the reply stay in core so a different VLM can answer the same
  * sheet-music task unchanged.
+ *
+ * A provider is a model on our own machines. A request carries a page image,
+ * and a page image never goes to a model vendor (docs/spec/organizations.md,
+ * *Model vendors get text, never a page*).
  */
 
 export interface VlmRequest {
@@ -35,17 +39,17 @@ export interface VlmReply {
 
 export interface VlmProvider {
   name: string
-  /** Whether the provider can run (e.g. its API key is present). Synchronous. */
+  /** Whether the provider can run (e.g. its model is loaded). Synchronous. */
   available(): boolean
   /** True when the model sees the image at (or near) the resolution the
-   *  provider was given — no lossy server-side resample on the provider's
-   *  end. Callers may then skip client-side workarounds sized for the
-   *  Anthropic API's ~1.15MP resample, such as band-splitting large pages
-   *  for small-glyph tasks. Absent means assume the resample. */
+   *  provider was given, with no lossy resample on the provider's end.
+   *  Callers may then skip workarounds sized for a model that resamples to
+   *  about 1.15MP, such as band-splitting large pages for small-glyph
+   *  tasks. Absent means assume the resample. */
   fullResolution?: boolean
   /** Transcribe the image per the prompt. The reply's `text` is `null` when
-   *  no usable response is produced; `usage` is what the API billed, so the
-   *  caller can record the call's cost. May throw on transport/API errors;
-   *  callers decide whether to degrade. */
+   *  no usable response is produced; `usage` is the tokens the model
+   *  counted, so the caller can record the call. May throw; callers decide
+   *  whether to degrade. */
   transcribe(req: VlmRequest): Promise<VlmReply>
 }

@@ -54,7 +54,7 @@ export async function unsortedPagesByHolder(orgId: string, fileIds: string[]): P
 export async function rerunStagingOcr(orgId: string, fileIds: string[]): Promise<Map<string, string[]>> {
   const queued = new Map<string, string[]>()
   for (const [holderId, ids] of await unsortedPagesByHolder(orgId, fileIds)) {
-    const ok = await queuePagesForRerun(holderId, ids, "raw")
+    const ok = await queuePagesForRerun(holderId, ids)
     if (ok.length === 0) continue
     queued.set(holderId, ok)
     await kickProcessing(holderId, orgId)

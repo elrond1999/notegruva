@@ -269,6 +269,40 @@ order by assigned_instrument->>'name', sort_order
 - `manual: true`: a person dragged the row; it follows `sort_order` on purpose.
 - Hints there but wrong: look at the last `rawLines` of the page (`centerY / pageHeight` above 0.88) and at the numbers in the music; the readers are `footerPageNumber`, `marginPageNumber`, `hasCopyrightFooter` and `barNumberHint` in `packages/parser/src/footer.ts`.
 
+To see the order a member sees without a browser, replay the app's own sort on the stored pages: `npx tsx .claude/skills/diagnose/page-order.mts <noteSetId>` (read-only, through `prod-sql.sh`). Per voice it prints scan order and shown order, each page as `sort_order[hints]{numbered headings}`, and marks the voices where the two differ.
+
+**Song books** (seen 2026-12-15, the set "18 Christmas Songs", Reift flex, 11 pages a part): the pages print no page number, every page starts a new song with its own "Arr.:" line, and the only numbers in the music are tempo marks. So nearly every page gets `first`, `bar` is the tempo (`LONE_NUMBER` rejects "=92" but not "= 92": the check looks only at the character right before the digits, and OCR often reads a space there), and 8 of 9 voices were shown sorted by tempo although scan order was right. The true sequence is the song number in the headings ("5. Stille Nacht"), which OCR read on 89 of 89 part pages; no rule reads it yet. The same set shows two gaps the voice table does not flag: a voice with 1 page where every other voice has 11, and a score that starts at song 2. When a member asks for "page numbers within each voice", run the tool first: it is likely this, not a missing feature.
+
+How far a numbered-heading rule reaches: `npx tsx .claude/skills/diagnose/song-number-census.mts` (read-only, whole library). On 2026-12-15 it acted on 2 of 125 done sets ("18 Christmas Songs": 8 voices, "12 Easy Christmas Songs": 1 voice) with no false hit; a voice label such as "2. Clarinet" never gives 3 different numbers in one voice. The one thin case was a real one ("Suite for Fun": "2. Andante", "3. Waltz"). Re-run it after writing the rule.
+
+#### Trying a model on a set's OCR text (set map spike, 2026-12-15)
+
+To test what a model can tell from a set's OCR text (kind of set, the printed thing that gives page order, a place for each page, gaps, misfiled pages) without the production API:
+
+```bash
+npx tsx .claude/skills/diagnose/set-map-input.mts <noteSetId> <outDir>      # input.txt (pages shuffled, no scan order) + key.json
+# give a FRESH subagent set-map-prompt.md + input.txt, have it write <outDir>/answer.json (Read and Write only, no code)
+npx tsx .claude/skills/diagnose/set-map-score.mts <outDir> <noteSetId> answer.json --truth=song|roman|app [--voice=oboe]
+```
+
+OCR text only, never a page image, and only inside a dev session: in production a model call needs the org's `ai` flag (docs/spec/organizations.md). A fresh subagent has no view of your conclusions; pass a cheaper `model` (haiku is what production would use). Subagent token counts include harness overhead, so estimate cost from the text size (the largest set, 131 pages, was 62k characters in and 10k out) and `apps/web/src/lib/metrics/cost-prices.ts`.
+
+What one run per model on three sets showed:
+
+| set | model `seq` (Haiku and Sonnet) | model's `lineRegex` as code | app today | scan order |
+|---|---|---|---|---|
+| 18 Christmas Songs (song book, `--truth=song`) | 440 of 440 pairs | 440 | 242 | 440 |
+| PLAY (warm-ups) (exercise book, `--truth=roman`) | 81 of 81 | 68, 13 undecided | 51 | 43 |
+| Chicken Run (ordinary piece, `--truth=app`) | 14 of 15 | Sonnet 6 right 1 wrong, Haiku none | 15 | 3 |
+
+- The model finds an order signal nobody wrote a rule for (roman-numeral exercise headings). On an ordinary piece it adds nothing over the app's rules.
+- Gaps found and true: a voice with 1 of 11 pages, a score without song 1, a voice without its first page. Not found: parts the score's staff labels name but the set lacks.
+- Misfiled pages: both models flagged a PLAY cover filed in the Chicken Run set and a page labelled oboe that is no oboe part; both held up against the OCR text. Haiku is noisy here (17 doubts against Sonnet's 6) and repeats the app's own "Mangler" rows as gaps.
+- Score pages after the first of a song cannot be placed from text (bar numbers restart per song): keep scan order as the fallback.
+- A model's regex written against `input.txt` may include the "12%" position prefix of that format; give the lines without it if the regex is the thing under test.
+
+Also: `sortPagesInPart`'s comparator is not a consistent order when only some pages have a `bar` hint (a pair with one hint missing falls through to rehearsal letters and scan order), so the shown order can depend on the input order. In zsh, quote grep globs (`--include='*.ts'`): unquoted, the shell aborts the whole command line with "no matches found". zsh also does not split an unquoted `$var` into words (`set -- $s` gives one argument), so a loop over "id name" pairs passes both as one: write the calls out, or split with `${s%% *}` and `${s##* }`.
+
 After batch grouping `sort_order` is unique in the set (document `sort_start` plus 100 per page), so the "restarts per upload" rule above is about uploads straight onto a set. A stack fed back sides first gives page 2 first in scan order. Seen 2026-11-11 on set `6Spjdm79JVYYfehz3Iy9q` (Hal Leonard, page number only in the footer, boxed bar numbers and no rehearsal letters): 6 of 22 voices. To measure a change to the rules, compare against the pages whose order is known from a printed number (86 pairs on 2026-11-12: export with the census `pages` query, run `executeAnalyzeStage` per set, count pairs each rule orders right and wrong).
 
 ### What did a note set cost? (compute + model calls + sync)
@@ -1412,7 +1446,7 @@ The layers that show the splash are listed under *A blank or stuck page in the w
    .claude/skills/diagnose/prod-sql.sh "select a.created_at logged, round(extract(epoch from (sr.updated_at - a.created_at))) work_s from manual_actions a join stage_runs sr on sr.file_id = a.file_ids->>0 and sr.stage = 'extract' where a.action = '<action>' and a.created_at > now() - interval '2 days' order by 1 desc limit 15"
    ```
    On 2026-11-12 this gave 8 to 19 s for `page.image.edit`: `applyImageEdit` ran `executeExtractStage` (OCR) in the request. Fixed by queueing the read for the workers (docs/spec.md, *Image edits* and *Fast requests on the web machine*).
-3. Grep the action for `executeExtractStage`, a vision call or an awaited Phase 2. `fly.toml` says `web` runs no OCR; any such call in `apps/web/src/app/**/actions.ts` breaks that. `rerunVisionOcr` still does (known).
+3. Grep the action for `executeExtractStage`, a vision call or an awaited Phase 2. `fly.toml` says `web` runs no OCR; any such call in `apps/web/src/app/**/actions.ts` breaks that. (`rerunVisionOcr`, the last one that did, was removed on 2026-12-15 with the "Kjør AI OCR" button.)
 
 4. Was the web vCPU throttled? This is the usual cause when steps 1 to 3 find nothing. `shared-cpu-1x` runs on a CPU balance and is cut to 1/16 of a CPU when it hits 0, and a fresh machine (every deploy) starts at about 4,500 instead of 50,000. Read balance, throttle, busy CPU and responses per minute with the read-only `fly-metrics.sh` (it sends the `FlyV1` token; `Bearer` gives 401):
    ```bash
@@ -1738,9 +1772,9 @@ cd apps/web && source .env.local && psql "$DATABASE_URL" -c "<query>"
 | `extract` | per file | whole OCR stage (sum of the `ocr.*` sub-passes + filtering) |
 | `ocr.paddle-base` | inside extract | primary PaddleOCR pass; `detail.masked` = photo-masked |
 | `ocr.secondary` | inside extract | 1800/2400px upscaled passes (combined) |
-| `ocr.vision` | inside extract | Claude Vision fallback (covers / forced) |
+| `ocr.vision` | inside extract | vision model fallback on covers. No model is installed since 2026-12-15 (a page never goes to a vendor), so new rows are a few ms and found nothing; rows before 2026-11-13 are real vendor calls |
 | `rehearsal.local` | inside clean | local rehearsal-mark detection (pixel candidates + Paddle on crops); `success=false` rows mean the page's letters came back unknown unless the VLM fallback rescued it |
-| `rehearsal.vlm` | inside clean | VLM fallback for rehearsal marks, fired only when local found nothing/errored (`detail.trigger`); rate-limited via `REHEARSAL_VLM_MIN_GAP_MS` |
+| `rehearsal.vlm` | inside clean | VLM fallback for rehearsal marks, fired only when local found nothing/errored (`detail.trigger`). No model is installed since 2026-12-15, so new rows are a few ms and found nothing |
 | `symbol.template` / `music-regions` / `dhash` / `photo-detect` | inside extract | analysis sub-passes |
 | `preview` | per file | 600px preview render |
 | `upload.cleaned` / `upload.preview` | per file | blob writes to S3/local |

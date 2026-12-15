@@ -102,4 +102,6 @@ e.g.  list "label:bug state:open"
 - Default to read-only / least privilege; make any write or destructive command explicit and obvious.
 - Note the auth scope, plus any rate limits or cost, so the next run doesn't trip them.
 
+**This repo is public.** In a skill note or a tool's comment, name a note set by its title and a batch by its date, never by a production id, and name no member. On 2026-12-15 a `diagnose` note written here held three set ids; they were caught only because the `spec-change` skill was read later in the same session. Grep what you wrote for ids before you report.
+
 **Report at the end:** name each skill you created or improved, or say in one line that there was nothing durable.
