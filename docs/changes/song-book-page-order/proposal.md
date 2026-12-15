@@ -1,6 +1,6 @@
 # Song books: page order and missing songs
 
-Status: proposed <!-- proposed | approved | building | done -->
+Status: approved <!-- proposed | approved | building | done -->
 Date: 2026-12-15
 
 ## Why
@@ -58,7 +58,7 @@ read the same way, and its numbers rise through the part too.
 
 **How much evidence a voice needs.** The song numbers order a voice only when
 three or more of its pages start with three different numbers. Below that the
-voice is ordered as today. (See open question 1.)
+voice is ordered as today.
 
 **A page with no song number** in such a voice (the end of a song that runs
 over the page turn) keeps its place: the numbered pages are put in order among
@@ -67,14 +67,15 @@ The same now holds for bar numbers, which also only some pages have. This fixes
 a fault in today's sort: when only some pages of a voice have a bar number, the
 pairwise comparison is not one consistent order, and the result can depend on
 the order the pages came in. 8 of 197 voices with three or more pages have such
-a loop today. (See open question 3.)
+a loop today.
 
 **Tempo marks stop counting as bar numbers.** A number after "=" is a tempo
 mark, with or without a space ("=92", "= 92", "Andante = 84").
 
 ### Step 2: a warning for missing songs
 
-Built after step 1, on the same stored song numbers. It may be its own PR.
+Built after step 1, on the same stored song numbers, and shipped in the same
+PR.
 
 In a song book (a set where some voice passes the three-page rule above), a
 voice **may be missing songs** when it does not read a song number that at
@@ -104,7 +105,7 @@ is then not marked complete.
   number makes no other voice short).
 - The score. A score is not a part: only the first score page of each song
   prints the heading, and the "Partitur" row is never short today. The score
-  does not vote on which songs the set has either. (See open question 4.)
+  does not vote on which songs the set has either.
 - Any set that is not a song book. An ordinary piece, and a suite with two or
   three numbered movements, are left alone.
 
@@ -118,13 +119,13 @@ heading of a song it rests in is fine.
 The headings are in the stored OCR lines (`rawLines`) of each page, so a set
 gets the new order from **Kjør på nytt → Analyse**, with no new OCR. A set that
 is not analysed again keeps its stored signs: the consistent sort applies to it
-at once, the song numbers and the tempo fix when it is next analysed. (See open
-question 5.)
+at once, the song numbers, the tempo fix and the warning when it is next
+analysed. No command re-reads every set: after the deploy, Analyse is run on the
+two song books by hand, after a replay shows what it would change.
 
 - **"18 Christmas Songs"** after Analyse: the 8 scrambled voices are shown in
   song order, which is the order they were scanned in (440 of 440 page pairs).
-  After step 2 the flute voice (1 page, songs 17 and 18) says "kan mangle sang
-  1 til 16". The set is uploaded already, and an analysis adds no pages, so it
+  The flute voice (1 page, songs 17 and 18) says "kan mangle sang 1 til 16". The set is uploaded already, and an analysis adds no pages, so it
   stays *Publisert*. Its archive files were built in scan order, so they are
   in the right order today.
 - **"12 Easy Christmas Songs"** after Analyse: the clarinet and trumpet voice
@@ -132,8 +133,8 @@ question 5.)
   voice (3 pages) is already shown 4 to 6, 7 to 9, 10 to 12, by luck of the
   tempos, and stays so. That is the opposite of scan order, and the headings
   say it is right: the page with "4. Il est né le divin enfant" came in a later
-  upload, after the pages with songs 7 to 12. After step 2 the flute voice says
-  "kan mangle sang 1 til 3". The set is *Mangler stemmer* already (six voices
+  upload, after the pages with songs 7 to 12. The flute voice says "kan mangle
+  sang 1 til 3". The set is *Mangler stemmer* already (six voices
   of its instrument list have no page).
 
 ## Evidence
@@ -174,16 +175,24 @@ and are not part of the change.
 ## Out of scope
 
 - Books that number their sections with roman numerals, such as the warm-up
-  book "PLAY" ("IV Another Kind of Harmony"). (See open question 2.)
+  book "PLAY" ("IV Another Kind of Harmony"). "Horn I" and "Part III" make
+  roman numerals risky to read as headings, and one book in the library uses
+  them. Today's rules put 49 of 75 of its page pairs right, this change 48.
 - A model that reads a set's OCR text to find gaps and misfiled pages (an idea
   from the first session). It waits for this change.
-- The order of a score's pages, and a warning on the score.
+- The order of a score's pages, and a warning on the score. It would be a true
+  hit here (the score of "18 Christmas Songs" reads songs 2 to 18 and no page
+  of song 1), but it is one sample, and it changes the rule that the score row
+  is never short.
 - Changing the rule that keeps two scans apart by their numbered titles
   (`page-identity.ts`). It has its own, looser shape, and it only ever keeps
   pages apart.
 - The order of pages in the archive file. Found on the way: the upload builds a
-  voice's file in scan order, not in the order the set's page shows. That is a
-  question of its own and is not changed here.
+  voice's file in scan order, not in the order the set's page shows. The owner
+  decided on 2026-12-15 that the upload shall follow the shown order. That is a
+  change of its own, with its own proposal. It must not ship before this one:
+  until "18 Christmas Songs" is analysed again, its shown order is the tempo
+  order, and its archive files are right as they are.
 - Reordering pages by hand. It stays not offered.
 
 ## Decisions
@@ -199,33 +208,22 @@ and are not part of the change.
   leave the others in place. Of three ways to make the sort one consistent
   order, this one did best on the 831 known pairs (794 right; the other two 789
   and 786). 2026-12-15.
+- The owner approved the proposal on 2026-12-15 and answered its seven open
+  questions the same day:
+  1. The order rule needs three pages with three different numbers, not two.
+     On today's library both give the same result, and three is safer against
+     a cue line read as a heading on an ordinary two-page part.
+  2. Roman numerals are left out for now.
+  3. The inconsistent sort is fixed in step 1. A few voices whose order is a
+     matter of chance today change their shown order at deploy.
+  4. The "Partitur" row gets no missing-songs warning in this change.
+  5. Existing sets: Analyse on the two song books by hand. No command that
+     re-reads every set.
+  6. The words on the row are "kan mangle sang 1 til 16", "kan mangle sang 5",
+     "kan mangle sang 1 til 3, 9".
+  7. One PR, not two. The recommendation was two; the owner chose one. The
+     steps stay as the build order inside it.
 
 ## Open questions
 
-1. **Evidence for the order rule: three pages, or two?** Recommended: three
-   pages with three different numbers. On today's library two and three give
-   the same result. Three is safer against a cue line read as a heading on an
-   ordinary two-page part. The price: a song book voice with only two pages is
-   ordered as today (in practice scan order).
-2. **Roman numerals: leave out for now?** Recommended: yes. "Horn I" and "Part
-   III" make roman numerals risky to read as headings, and one book in the
-   library uses them. Today's rules put 49 of 75 of its page pairs right, this
-   change 48.
-3. **Fix the inconsistent sort in step 1?** Recommended: yes. It changes the
-   shown order of a few voices at deploy (the ones whose order is a matter of
-   chance today), and it is what lets a page with no song number keep its
-   place.
-4. **Should the "Partitur" row also say when the score lacks a song?**
-   Recommended: not in this change. It would be a true hit here (the score of
-   "18 Christmas Songs" reads songs 2 to 18 and no page of song 1), but it is
-   one sample, and it changes the rule that the score row is never short.
-5. **Existing sets: press Analyse on the two song books, or re-read the signs
-   on every set?** Recommended: Analyse on the two sets, by hand, after a
-   replay shows what else it would change. Other sets get the tempo fix when
-   they are next analysed. A command that re-reads only the order signs on all
-   done sets is possible, and is more code.
-6. **The words on the row.** Proposed: "kan mangle sang 1 til 16", "kan mangle
-   sang 5", "kan mangle sang 1 til 3, 9". Is "sang" the right word?
-7. **One PR or two?** Proposed: two. Step 1 folds its part of the delta into
-   the documents and the folder stays open; step 2 folds the rest and archives
-   it.
+None.

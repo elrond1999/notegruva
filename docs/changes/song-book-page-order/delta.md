@@ -1,8 +1,8 @@
 # Delta: Song books: page order and missing songs
 
 The text to add, change or remove in the two source-of-truth documents. Each
-entry says which step it belongs to. Step 1 is folded in with the page order
-code, step 2 with the missing-songs warning.
+entry says which step it belongs to. The steps are the build order: one PR
+holds both and folds in every entry.
 
 ## docs/use-cases.md
 
