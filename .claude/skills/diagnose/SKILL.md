@@ -183,13 +183,14 @@ Then save the page's `cleaned_blob_url` with `blob-get.mts` and run `npx tsx .cl
 
 ### Prove a rule change on all of prod: HEAD against the working tree
 
-Three tools compare HEAD's code with yours on stored prod data, read-only, each for one kind of change (they import HEAD's file through `head-copy.mts`, which writes it beside the original under a temporary name and removes it):
+Four tools compare HEAD's code with yours on stored prod data, read-only, each for one kind of change (they import HEAD's file through `head-copy.mts`, which writes it beside the original under a temporary name and removes it):
 
 | change | tool | what it shows |
 |---|---|---|
 | parser / analyze (labels, page types, voices) | `replay-sweep.sh <outDir> [--titles]` | every done set's analyze output, before and after, as a diff (needs `PGSSLROOTCERT=/etc/ssl/cert.pem` until the replays set it themselves; do not edit `packages/` while it runs, it swaps in HEAD's files) |
 | `usableTitle` (NOTATION_WORDS, noise lines) | `npx tsx .claude/skills/diagnose/compare-titles.mts` | every distinct OCR line in prod (about 20,000) whose title-or-not changes; each one should be junk |
 | `detectMusicRegions` (what counts as music) | `npx tsx .claude/skills/diagnose/compare-regions.mts <outDir> [perSet] [maxPages]` | header-lost pages and a random sample per set: regions before and after, and the `ocrText` each gives, rebuilt from stored `rawLines` (`storedMatchesHead` proves the rebuild) |
+| `sortPagesInPart` or a page-order hint reader | `npx tsx .claude/skills/diagnose/compare-page-order.mts` | every voice whose shown order changes: today, at deploy, and after an Analyse (hints re-read); the owner wants this list before merge |
 
 A parser change also moves grouping (titles and page types are its input), and `replay-sweep.sh` does not show that: on 2026-11-24 a title fix left every set's labels right but dropped one page out of its set. Compare all batches with `compare-grouping.mts --old-evidence` (about 10 minutes for 26 batches):
 
