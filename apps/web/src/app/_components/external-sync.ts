@@ -1,6 +1,6 @@
 import type { SyncProgressState } from "./sync-steps"
 import { nudgeSyncQueue } from "./sync-queue-model"
-import type { SyncPages } from "@/lib/external/types"
+import type { PartChangeWhy, SyncPages } from "@/lib/external/types"
 import type { SyncCheck } from "./sync-check-model"
 import type { BulkSyncRun } from "./bulk-sync-model"
 
@@ -97,6 +97,9 @@ export interface SyncChanges {
   trimmed?: Record<string, { sent: number; total: number }>
   /** Part key → the band's own voice name, when the check read the voice list. */
   names?: Record<string, string>
+  /** Changed part key → what is different in it. Absent on a check stored
+   *  before 2026-12-15. */
+  why?: Record<string, PartChangeWhy>
 }
 
 /** An existing archive entry a first upload can go into (lib/external/styreportalen/entry-match.ts). */

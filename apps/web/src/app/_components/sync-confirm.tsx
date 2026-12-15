@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Button, CheckboxGroup, Flex, RadioGroup, Text } from "@radix-ui/themes"
 import { needsEntryChoice } from "./external-sync"
 import type { ArchiveEntry, EntryTargets, ProposedVoice, SetMatch, SyncChanges } from "./external-sync"
+import { addedLine, isResync, joinNames, partName, replacedLines, resyncCountLine, sentLine } from "./sync-changes-text"
 import { SyncFlowCard } from "./sync-flow-card"
 
 /** The radio value for "make a new entry" in the entry choice. */
@@ -169,14 +170,12 @@ function entryDetail(e: ArchiveEntry): string {
   return parts.length > 0 ? `(${parts.join(", ")})` : ""
 }
 
-/** Something is in the entry already: only the difference goes up. */
-function isResync(changes: SyncChanges): boolean {
-  return changes.unchanged > 0 || changes.changed.length > 0
-}
-
 /**
  * What the upload leaves out comes first and is named voice by voice: that is
- * what the director must decide on. What goes up as it should is only counted.
+ * what the director must decide on. A file a re-sync replaces is named too,
+ * with what changed in it, since it swaps what the musicians already have.
+ * What goes up as it should is only counted. The words are in
+ * `sync-changes-text.ts`.
  */
 function ChangesSummary({ changes }: { changes: SyncChanges }) {
   const name = (key: string) => changes.names?.[key] ?? partName(key)
@@ -184,6 +183,8 @@ function ChangesSummary({ changes }: { changes: SyncChanges }) {
   const trimmed = Object.entries(changes.trimmed ?? {})
   const leftOut = changes.held.length + trimmed.length
   const sent = changes.added.length + changes.changed.length
+  const replaced = sent > 0 && isResync(changes) ? replacedLines(changes) : null
+  const added = replaced ? addedLine(changes) : null
   return (
     <Flex direction="column" gap="2">
       {leftOut > 0 && (
@@ -218,32 +219,24 @@ function ChangesSummary({ changes }: { changes: SyncChanges }) {
           </Text>
         </Flex>
       )}
-      <Text size="2">{sentLine(changes, sent, leftOut > 0)}</Text>
+      {replaced && replaced.length > 0 && (
+        <Flex direction="column" gap="1">
+          <Text size="2" weight="bold">
+            Dette erstattes i Styreportalen:
+          </Text>
+          <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+            {replaced.map((line) => (
+              <li key={line.names.join("|")}>
+                <Text size="2">
+                  <strong>{joinNames(line.names)}</strong>: {line.reason}.
+                </Text>
+              </li>
+            ))}
+          </ul>
+        </Flex>
+      )}
+      {added && <Text size="2">{added}</Text>}
+      <Text size="2">{replaced ? resyncCountLine(changes) : sentLine(changes, sent, leftOut > 0)}</Text>
     </Flex>
   )
-}
-
-/** One line for what goes up: a count, not a list. */
-function sentLine(changes: SyncChanges, sent: number, leftOut: boolean): string {
-  const files = sent === 1 ? "1 fil" : `${sent} filer`
-  if (!isResync(changes)) {
-    return leftOut ? `Resten lastes opp (${files}).` : `Alle ${files} lastes opp.`
-  }
-  const unchanged =
-    changes.unchanged === 1
-      ? "1 stemme er uendret og blir liggende."
-      : `${changes.unchanged} stemmer er uendret og blir liggende.`
-  const parts = [
-    changes.added.length > 0 ? `${changes.added.length} ny${changes.added.length === 1 ? "" : "e"}` : null,
-    changes.changed.length > 0 ? `${changes.changed.length} erstattes med ny versjon` : null,
-  ].filter(Boolean)
-  return sent === 0
-    ? unchanged
-    : `Bare endringene lastes opp (${files}: ${parts.join(", ")}). ${unchanged}`
-}
-
-/** A part key as the director reads it: the cover and the score have keys
- *  of their own. */
-function partName(key: string): string {
-  return key === "cover" ? "Forside" : key === "score" ? "Partitur" : key
 }

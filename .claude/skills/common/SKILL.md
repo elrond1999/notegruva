@@ -235,8 +235,9 @@ Before `gh pr create`, read the *Shape of a commit and a PR here* part of
 significant change to what a person sees (app UI, an email, the marketing site)
 gets a `## Screenshots` section, as a hint for the user of what the PR was about
 (a hook, `pr-screenshots-gate.sh`, blocks `gh pr create` without it). Shoot the states with the preview-ui skill, upload with
-`.claude/skills/dev-env/pr-shots.sh <branch> <png>...` (the repo is private; the
-script pushes to the never-merged `pr-screenshots` branch and prints the Markdown),
+`.claude/skills/dev-env/pr-shots.sh <branch> <png>...` (the script pushes to the
+never-merged `pr-screenshots` branch and prints the Markdown; the repo is public, so
+upload story shots only, never a shot with a real page or a member's name in view),
 and paste the lines into the body. Adding them after the PR is open is fine:
 `gh pr edit <n> --body-file <file>`, after checking the PR is still open.
 

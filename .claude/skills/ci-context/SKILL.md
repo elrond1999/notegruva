@@ -20,8 +20,12 @@ CI for tests is two workflows (since 2026-12-01):
   changes the lockfile only saves the caches (apt .deb files, PaddleOCR models, pnpm
   store), because a PR can read main's caches but not another PR's.
 
-The repo is private, so jobs get the 2-CPU standard runner, and every job is billed
-rounded up to a whole minute.
+The repo is public (seen 2026-12-15 with `gh repo view --json visibility`). Until
+December 2026 it was private, and this line said so: a private repo gets the 2-CPU
+standard runner and every job is billed rounded up to a whole minute. A public repo
+is said to get a larger standard runner and free minutes: read the "Set up job" log of
+a run and GitHub's docs before relying on either number, since nothing here has
+measured it after the change.
 
 Vitest places files in shards by a sha1 of the path, not by duration, so adding or
 renaming a pixel test can move a slow file into the busy shard. `vitest list --shard`

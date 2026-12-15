@@ -11,7 +11,9 @@ import {
   planNotefils,
   readExternalParts,
   recordPart,
+  sentPagesOf,
   summarizeChanges,
+  whyChanged,
 } from "./notefil-plan"
 import type { PlanFile } from "./notefil-plan"
 import { voiceNameId } from "@/lib/voice-names"
@@ -173,6 +175,7 @@ describe("diffNotefils", () => {
       held: [],
       heldInArchive: [],
       trimmed: {},
+      why: {},
     })
   })
 
@@ -185,6 +188,7 @@ describe("diffNotefils", () => {
       held: [],
       heldInArchive: [],
       trimmed: {},
+      why: {},
     })
   })
 
@@ -207,6 +211,7 @@ describe("diffNotefils", () => {
       held: [],
       heldInArchive: [],
       trimmed: {},
+      why: { "clarinet Bb 1": { unknown: true } },
     })
     expect(planned.find((p) => p.change === "changed")?.previous?.notefilId).toBe("n0")
   })
@@ -252,6 +257,7 @@ describe("diffNotefils", () => {
       held: [],
       heldInArchive: [],
       trimmed: {},
+      why: {},
     })
   })
 
@@ -265,7 +271,90 @@ describe("diffNotefils", () => {
       held: [],
       heldInArchive: [],
       trimmed: {},
+      why: {},
     })
+  })
+})
+
+describe("whyChanged", () => {
+  const voice = (files: PlanFile[]) => {
+    const plan = planNotefils(files).find((p) => p.key === "clarinet Bb 1")
+    if (!plan) throw new Error("no clarinet 1")
+    return plan
+  }
+  const a = page("a", 1, clarinet1)
+  const b = page("b", 2, clarinet1)
+  const c = page("c", 3, clarinet1)
+  const file = voice([a, b, c])
+  /** What an upload records since 2026-12-15: the fingerprint and each page. */
+  const record: ExternalPart = {
+    key: file.key,
+    label: file.key,
+    filename: file.filename,
+    notefilId: "n1",
+    fingerprint: file.fingerprint,
+    uploadedAt: "2026-12-15",
+    pages: 3,
+    sent: sentPagesOf(file),
+  }
+  /** The same upload as an older sync recorded it: no page list. */
+  const { sent: _sent, ...older } = record
+
+  it("names a page that was edited in place", () => {
+    expect(whyChanged(voice([a, page("b", 2, clarinet1, "rotated"), c]), record)).toEqual({ edited: [2] })
+  })
+
+  it("tells another scan in a page's place from a page that is new", () => {
+    expect(whyChanged(voice([a, page("b-again", 2, clarinet1), c]), record)).toEqual({ rescanned: [2] })
+    expect(whyChanged(voice([a, b, c, page("d", 4, clarinet1)]), record)).toEqual({ added: [4] })
+  })
+
+  it("counts the pages that were taken out", () => {
+    expect(whyChanged(voice([a, c]), record)).toEqual({ removed: 1 })
+  })
+
+  it("says which two pages changed place", () => {
+    const moved = voice([a, page("c", 2, clarinet1), page("b", 3, clarinet1)])
+    expect(whyChanged(moved, record)).toEqual({ reordered: true, swapped: [2, 3] })
+  })
+
+  it("says only that the order is new when more than two pages moved", () => {
+    const moved = voice([page("c", 1, clarinet1), page("a", 2, clarinet1), page("b", 3, clarinet1)])
+    expect(whyChanged(moved, record)).toEqual({ reordered: true })
+  })
+
+  it("names every change of a voice, with places in the order sent now", () => {
+    const now = voice([page("d", 0, clarinet1), page("b", 1, clarinet1, "cropped"), page("a", 2, clarinet1)])
+    expect(whyChanged(now, record)).toEqual({ edited: [2], added: [1], removed: 1, reordered: true, swapped: [2, 3] })
+  })
+
+  it("reads a new file name with the same pages as a renamed voice", () => {
+    expect(whyChanged(file, { ...record, filename: "Klarinett 1 gammel.pdf" })).toEqual({ renamed: true })
+  })
+
+  it("finds the order alone on a record with no page list, since those went up in scan order", () => {
+    const back = hinted(page("back", 1, clarinet1), { page: 2 })
+    const front = hinted(page("front", 2, clarinet1), { first: true })
+    const shown = voice([back, front])
+    const inScanOrder: ExternalPart = { ...older, fingerprint: partFingerprint([back, front]), pages: 2 }
+    expect(shown.files.map((f) => f.fileId)).toEqual(["front", "back"])
+    expect(whyChanged(shown, inScanOrder)).toEqual({ reordered: true, swapped: [1, 2] })
+  })
+
+  it("has only the page count, or nothing, for any other change on a record with no page list", () => {
+    const edited = voice([a, page("b", 2, clarinet1, "rotated"), c])
+    expect(whyChanged(edited, older)).toEqual({ unknown: true })
+    expect(whyChanged(edited, { ...older, pages: 2 })).toEqual({ count: { now: 3, before: 2 } })
+    const { pages: _pages, ...uncounted } = older
+    expect(whyChanged(edited, uncounted)).toEqual({ unknown: true })
+  })
+
+  it("is in the summary for each replaced voice, and for no other", () => {
+    const other = page("x", 9, clarinet2)
+    const before = planNotefils([a, b, c, other])
+    const parts = before.map((p, i) => ({ ...uploaded(before, p.key, `n${i}`), pages: p.files.length, sent: sentPagesOf(p) }))
+    const now = planNotefils([a, page("b", 2, clarinet1, "rotated"), c, other])
+    expect(summarizeChanges(diffNotefils(now, parts)).why).toEqual({ "clarinet Bb 1": { edited: [2] } })
   })
 })
 
@@ -294,6 +383,21 @@ describe("readExternalParts", () => {
       { key: "c", label: "C", notefilId: null, fingerprint: "f", uploadedAt: "t", kept: true },
     ])
     expect(readExternalParts(null)).toEqual([])
+  })
+})
+
+describe("readExternalParts, the page list", () => {
+  const part = { key: "flute 1", fingerprint: "f", uploadedAt: "2026-12-15" }
+
+  it("keeps the pages an upload recorded", () => {
+    const sent = [{ id: "p1", hash: "h1" }, { id: "p2", hash: "h2" }]
+    expect(readExternalParts([{ ...part, sent }])[0].sent).toEqual(sent)
+  })
+
+  it("drops a page list that is not one, and keeps the part", () => {
+    expect(readExternalParts([{ ...part, sent: [{ id: "p1" }] }])).toEqual([
+      { key: "flute 1", label: "flute 1", notefilId: null, fingerprint: "f", uploadedAt: "2026-12-15" },
+    ])
   })
 })
 
