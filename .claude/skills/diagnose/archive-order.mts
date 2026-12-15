@@ -2,7 +2,15 @@
  * Which voice files in the archive (Styreportalen) hold their pages in another
  * order than the set's page shows?
  *
- *   npx tsx --tsconfig apps/web/tsconfig.json .claude/skills/diagnose/archive-order.mts [--titles] [--uploaded-before <ISO date>]
+ *   npx tsx --tsconfig apps/web/tsconfig.json .claude/skills/diagnose/archive-order.mts [--titles] [--voices] [--uploaded-before <ISO date>]
+ *
+ * `--voices` also names, under each set, the voices whose file is replaced at
+ * the next upload: the page count, where the pages of the file in the archive
+ * (scan order) stand in the shown order ("1 3 2": pages 2 and 3 change place),
+ * and what each page reads, in shown order. It answers "which voice does the
+ * question before a re-sync mean?". It works per file, so it also shows a file
+ * that spans two rows of the voice table, which `page-order.mts` (per row) does
+ * not.
  *
  * For every done set it takes the parts the upload would send (the app's own
  * `planNotefils`, so the part keys are the ones in `note_sets.external_parts`)
@@ -44,11 +52,12 @@ import { sortPagesInPart } from "../../../apps/web/src/lib/page-order.ts"
 import { computeVoiceValidationSummary } from "../../../apps/web/src/app/notesett/[id]/_components/voice-validation-summary.ts"
 
 const args = process.argv.slice(2)
-const showTitles = args.includes("--titles")
+const showVoices = args.includes("--voices")
+const showTitles = showVoices || args.includes("--titles")
 const beforeArg = args.indexOf("--uploaded-before")
 const uploadedBefore = beforeArg >= 0 ? Date.parse(args[beforeArg + 1] ?? "") : null
 if (uploadedBefore !== null && Number.isNaN(uploadedBefore)) {
-  console.error("usage: archive-order.mts [--titles] [--uploaded-before <ISO date>]")
+  console.error("usage: archive-order.mts [--titles] [--voices] [--uploaded-before <ISO date>]")
   process.exit(2)
 }
 
@@ -112,7 +121,22 @@ interface Tally {
 }
 const inArchive: Tally = { sets: 0, voices: 0, multi: 0, differ: 0 }
 const notUploaded: Tally = { sets: 0, voices: 0, multi: 0, differ: 0 }
-const perSet: Array<{ title: string; voices: number }> = []
+const perSet: Array<{ title: string; voices: number; lines: string[] }> = []
+/** What the order rules read on a page: printed number, first-page sign, bar number, song number. */
+const readOn = (p: Page): string => {
+  const hints = (p.analysis?.pageOrder ?? {}) as { first?: boolean; bar?: number; songs?: number[] }
+  const number = printed(p)
+  return (
+    [
+      number !== undefined ? `p${number}` : null,
+      hints.first ? "first" : null,
+      hints.bar !== undefined ? `bar ${hints.bar}` : null,
+      hints.songs?.length ? `song ${Math.min(...hints.songs)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || "nothing"
+  )
+}
 const why = { numbers: 0, firstPageLate: 0, weakOnly: 0 }
 const pairs = { known: 0, scanRight: 0, weakRight: 0 }
 const plan = { voices: 0, asShown: 0, asTable: 0 }
@@ -139,6 +163,7 @@ for (const set of sets) {
   for (const row of table.sections.flatMap((s) => s.rows))
     for (const p of row.pages) if (!tablePlace.has(p.id)) tablePlace.set(p.id, tablePlace.size)
   let replaced = 0
+  const lines: string[] = []
   for (const part of planNotefils(files)) {
     if (part.key === "score") continue
     tally.voices++
@@ -182,8 +207,11 @@ for (const set of sets) {
     if (numbersOutOfOrder) why.numbers++
     else if (firstPageLate) why.firstPageLate++
     else why.weakOnly++
+    const fileOrder = scan.map((p) => shown.findIndex((s) => s.id === p.id) + 1).join(" ")
+    const reason = numbersOutOfOrder ? "page numbers" : firstPageLate ? "first page late" : "weaker hints"
+    lines.push(`${part.key} (${scan.length} pages, ${reason}): the file has ${fileOrder}; shown: ${shown.map(readOn).join(" | ")}`)
   }
-  if (replaced > 0) perSet.push({ title: set.title ?? "(no title)", voices: replaced })
+  if (replaced > 0) perSet.push({ title: set.title ?? "(no title)", voices: replaced, lines })
 }
 
 const percent = (n: number, of: number): string => (of === 0 ? "-" : `${Math.round((100 * n) / of)} %`)
@@ -197,7 +225,10 @@ console.log(`  printed page numbers out of order in scan order: ${why.numbers}`)
 console.log(`  a page numbered 2+ before a page with no number: ${why.firstPageLate}`)
 console.log(`  weaker hints only (first-page sign, bar numbers, rehearsal letters): ${why.weakOnly}`)
 perSet.sort((a, b) => b.voices - a.voices)
-perSet.forEach((s, i) => console.log(`  ${String(s.voices).padStart(3)}  ${showTitles ? s.title : `set ${i + 1} (--titles names it)`}`))
+perSet.forEach((s, i) => {
+  console.log(`  ${String(s.voices).padStart(3)}  ${showTitles ? s.title : `set ${i + 1} (--titles names it)`}`)
+  if (showVoices) s.lines.forEach((line) => console.log(`         ${line}`))
+})
 console.log(
   `\nthe upload plan has the shown order on ${plan.asShown} of ${plan.voices} voices with 2+ pages, and the voice table's order on ${plan.asTable}`,
 )
