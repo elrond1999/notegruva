@@ -255,6 +255,18 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
     expect(((await read(second)).cleanAnalysis as { pageOrder: { manual?: boolean } }).pageOrder.manual).toBeUndefined()
   })
 
+  it("stores the song numbers of a song book page, and its tempo mark as no bar number", async () => {
+    // Line 2 and line 12 are in the music, line 4 is the tempo mark.
+    const lines = ["18 Christmas Songs", "Flute", "5. Stille Nacht", "Arr.: Jan Petter Hansen", "= 92"]
+    const page = [...lines, ...Array.from({ length: 7 }, () => "mf"), "6. Det kimer nå til julefest", "Andante = 84"]
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const book = await seedPage(noteSetId, page, FLUTE_HASH, { sortOrder: 1 })
+    await rerun(noteSetId)
+    const pageOrder = ((await read(book)).cleanAnalysis as { pageOrder?: { songs?: number[]; bar?: number } }).pageOrder
+    expect(pageOrder?.songs).toEqual([5, 6])
+    expect(pageOrder?.bar).toBeUndefined()
+  })
+
   it("leaves a page taken off its voice with no voice, no category and no expected voice", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
     await seedPage(noteSetId, FLUTE, FLUTE_HASH, { sortOrder: 1 })

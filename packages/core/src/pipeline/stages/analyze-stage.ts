@@ -14,6 +14,7 @@ import {
   marginPageNumber,
   readCutLabel,
   sharedPartNames,
+  songNumbers,
 } from "@notegruva/parser"
 import { hammingDistance } from "@notegruva/image"
 import type { ImageType } from "../../clean/types.js"
@@ -81,6 +82,9 @@ export interface PageOrderHints {
   /** The page prints the piece's credits ("Arranged by ...") or a copyright
    *  line in its footer: a part's first page. */
   first?: true
+  /** The song numbers of a song book's headings ("5. Stille Nacht"), lowest
+   *  first (`songNumbers` in the parser). */
+  songs?: number[]
   /** `barNumberHint`: rises from page to page of one part. */
   bar?: number
 }
@@ -962,8 +966,10 @@ async function runHeuristicClassification(
       const credits = r.parseResult.credits
       const printedPage = pageIndex ?? marginPageNumber(rawLines, pageHeight)
       const bar = barNumberHint(rawLines, pageHeight)
+      const songs = songNumbers(rawLines, pageHeight)
       const pageOrder: PageOrderHints = {
         ...(printedPage !== undefined ? { page: printedPage } : {}),
+        ...(songs.length > 0 ? { songs } : {}),
         ...(credits.composers.length + credits.arrangers.length + credits.lyricists.length > 0 ||
         hasCopyrightFooter(rawLines, pageHeight)
           ? { first: true as const }

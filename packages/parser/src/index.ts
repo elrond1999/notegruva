@@ -11,7 +11,7 @@ export type {
 export { parse, toPageFiling } from "./parse.js"
 export type { PageFiling, InstrumentSource } from "./parse.js"
 
-export { isMovementTitle, movementNumber } from "./movement.js"
+export { isMovementTitle, movementNumber, songHeadingNumber, songNumbers } from "./movement.js"
 export type { MovementNumber } from "./movement.js"
 export { extractCredits, splitNames } from "./credits.js"
 export type { LineGeometry, CutLabel } from "./instruments.js"

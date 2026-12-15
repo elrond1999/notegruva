@@ -1383,6 +1383,35 @@ describe("page within the part", () => {
     // A lone margin number orders pages; it does not keep two scans apart.
     expect(byId("p2")?.pageIndex).toBeUndefined()
   })
+
+  it("reads the song numbers of a song book page, and no tempo mark as a bar number", async () => {
+    const rawLines = [
+      ["18 Christmas Songs", 60],
+      ["Flute", 120],
+      ["5. Stille Nacht", 400],
+      ["Arr.: Jan Petter Hansen", 440],
+      ["= 92", 480],
+      ["6. Det kimer nå til julefest", 1200],
+      ["Andante = 84", 1260],
+    ].map(([text, centerY]) => ({ text: String(text), centerY: Number(centerY), height: 24 }))
+    const top = rawLines.filter((l) => l.centerY < 300)
+    const result = await executeAnalyzeStage({
+      files: [
+        {
+          fileId: "book",
+          ocrText: top.map((l) => l.text).join("\n"),
+          lines: top,
+          rawLines,
+          pageHeight: 2000,
+          isDuplicate: false,
+          imageType: "sheet",
+        },
+      ],
+    })
+    const page = result.pages.find((p) => p.fileId === "book")
+    expect(page?.pageOrder?.songs).toEqual([5, 6])
+    expect(page?.pageOrder?.bar).toBeUndefined()
+  })
 })
 
 describe("a label the scanner cut at the left edge", () => {

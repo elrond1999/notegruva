@@ -157,6 +157,37 @@ function buildFlexSummary() {
   return computeVoiceValidationSummary(FLEX_VOICES.map((v) => ({ ...v, source: "scan-only" })), pages)
 }
 
+/** A song book ("18 Christmas Songs"): 18 numbered songs on 11 pages for
+ *  every part. The flute was scanned with 1 page. */
+function buildSongBookSummary() {
+  const book = [[1, 2], [3, 4], [5], [6, 7], [8], [9, 10], [11], [12, 13], [14, 15], [16], [17, 18]]
+  const voices: Array<{ inst: AssignedInstrument; pages: number[][] }> = [
+    { inst: { name: "flute", key: "C", voice: 1 }, pages: [[17, 18]] },
+    { inst: { name: "clarinet", key: "Bb", voice: 1 }, pages: book },
+    { inst: { name: "trumpet", key: "Bb", voice: 1 }, pages: book },
+  ]
+  const pages = voices.flatMap(({ inst, pages: songs }) =>
+    songs.map((s, i): PageEntry => ({
+      id: `${inst.name}${i}`,
+      name: `${inst.name}, side ${i + 1}`,
+      jobId: "story",
+      cleanStatus: "done",
+      activeStage: null,
+      sortOrder: i,
+      pageCategory: "instrument",
+      assignedInstrument: inst,
+      analysis: {
+        orientation: 0,
+        skewDeg: 0,
+        isBlank: false,
+        crop: { left: 0, top: 0, width: 1, height: 1 },
+        pageOrder: { songs: s, first: true },
+      },
+    })),
+  )
+  return computeVoiceValidationSummary(voices.map(({ inst }) => ({ ...inst, source: "scan-only" })), pages)
+}
+
 const noop = () => undefined
 
 // What the org's other sets renamed, for the library suggestion.
@@ -173,9 +204,12 @@ function TableWithBar({
   noOverview = false,
   score = "none",
   flex = false,
+  songBook = false,
 }: {
   /** A flex set, grouped by part. */
   flex?: boolean
+  /** A song book with a voice that lacks songs. */
+  songBook?: boolean
   /** A set with no overview page: the voices come from the pages alone. */
   noOverview?: boolean
   /** Score pages: none, next to the parts, or the score alone. */
@@ -190,7 +224,11 @@ function TableWithBar({
   const [names, setNames] = useState(initialNames)
   // Rows merged into another voice; the story just hides them.
   const [merged, setMerged] = useState<ReadonlySet<string>>(new Set())
-  const summary = flex ? buildFlexSummary() : buildSummary(handMade, noOverview, score).summary
+  const summary = flex
+    ? buildFlexSummary()
+    : songBook
+      ? buildSongBookSummary()
+      : buildSummary(handMade, noOverview, score).summary
   const scoreRow = summary.scoreRow && rowMatchesFilter(summary.scoreRow, filter) ? summary.scoreRow : null
   const shown = (key: string) => !merged.has(key)
   const setVoices = summary.orderedRows
@@ -207,7 +245,7 @@ function TableWithBar({
         onChange={setFilter}
         pageReview={countPageReview(voiceRowPages(summary))}
         hasOverview={summary.hasOverview || summary.hasFlexParts}
-        overview={noOverview || flex ? undefined : <Button size="1" variant="surface" color="gray">Oversikt</Button>}
+        overview={noOverview || flex || songBook ? undefined : <Button size="1" variant="surface" color="gray">Oversikt</Button>}
       />
       <VoiceTable>
         {scoreRow && (
@@ -312,3 +350,7 @@ export const ScoreOnly: StoryFn = () => <TableWithBar score="only" />
 /** A flex set: one group for each part, "Part 4" with no sheet, the beginners'
  *  part and the drums last. No warning about a missing overview page. */
 export const FlexSet: StoryFn = () => <TableWithBar flex />
+
+/** A song book: the flute has 1 page where the others have 11, so its row
+ *  says which songs it may be missing, "kan mangle sang 1 til 16". */
+export const SongBook: StoryFn = () => <TableWithBar songBook />
