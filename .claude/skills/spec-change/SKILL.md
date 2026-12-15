@@ -38,8 +38,20 @@ propose it.
    both documents for the feature's UI words (button names, stage names) and
    its code names: the first draft of that delta missed the home page's sort
    order, the filter chips and a bulk button in the selection bar.
+   Three things the two scripts do not say (2026-12-15). `check-delta.py`
+   reads `docs/use-cases.md` and `docs/spec/*.md`, not the index
+   `docs/spec.md`: a new section name for the index goes in as a prose entry
+   under `## docs/spec.md`, with no "Was:" quote. `apply-delta.py` opens every
+   `## ` heading as a file, so a delta in steps marks the step in the `###`
+   title ("### Changed (step 1): ..."), never with a `## Step 1` heading. And
+   an entry of a later step cannot quote text an earlier step adds, since the
+   documents do not hold it yet: write it as "Added".
 4. Write no code. A spike to answer a question is fine: keep it out of the PR
-   and put what it showed under *Decisions*.
+   and put what it showed under *Decisions*. When the spike measures a rule on
+   production data, take "before" and "after" from the same freshly read
+   input. On 2026-12-15 a gain of 27 page pairs was written into a proposal as
+   a rule's effect; it was stored hints that were out of date, and the rule
+   moved none of them. A second run with another tool caught it.
 5. The repo is public (dev-env skill): name a note set by its title and a batch
    by its date, never by a production id, in the proposal, the delta, the spec
    text and code comments. `docs/spec/` still holds set ids from before
