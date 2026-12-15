@@ -5,6 +5,8 @@ import { files, stageRuns } from "../db/schema.js"
 import type { BlobStorage } from "./storage/types.js"
 
 // The worker's reads are not under test, only which one a claimed page gets.
+const recoverScannerPage = vi.fn()
+vi.mock("@/lib/source-cache", () => ({ recoverScannerPage }))
 const processAndStore = vi.fn(async () => {})
 const processExtractOnly = vi.fn(async () => {})
 const preparePageAndStore = vi.fn(async () => {})
@@ -96,6 +98,31 @@ describe.skipIf(!hasTestDb)("re-runs by hand go through the worker queue (DB int
     const [row] = await db.select().from(files).where(eq(files.id, inWork))
     expect(row.status).toBe("processing")
     expect(row.rerunMode).toBeNull()
+  })
+
+  it("recovers whole scanner pages in place, retaining raw fallback and slice boundaries", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "file_processing" })
+    const ids = []
+    for (const n of [1, 2, 3, 4]) {
+      const id = await seedReadPage(noteSetId)
+      ids.push(id)
+      await connectTestDb().update(files).set({
+        originalName: `paper.pdf (side ${n})` + (n === 2 ? " (del 1)" : ""),
+        sourceId: "src", sourcePageNumber: n, imageEditedAt: n === 3 ? new Date() : null,
+      }).where(eq(files.id, id))
+    }
+    recoverScannerPage.mockImplementation(async (_, n) => {
+      if (n === 4) throw new Error("unavailable")
+      return { scannerMasks: true, image: Buffer.from("complete"), foregroundHeader: Buffer.from("header") }
+    })
+    await queuePagesForRerun(noteSetId, ids, "raw")
+    await drainQueue(noteSetId, storage, { batchSize: 1 })
+    expect(recoverScannerPage).toHaveBeenCalledTimes(2)
+    expect(processAndStore).toHaveBeenCalledWith(ids[0], noteSetId, Buffer.from("complete"), storage, Buffer.from("header"))
+    for (const id of ids.slice(1)) {
+      expect(processAndStore).toHaveBeenCalledWith(id, noteSetId, Buffer.from("img"), storage)
+    }
+    expect(preparePageAndStore).not.toHaveBeenCalled()
   })
 
   it("hands the claimed page its mode, and the worker reads it that way", async () => {

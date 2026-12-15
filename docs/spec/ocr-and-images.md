@@ -2,6 +2,14 @@
 
 Part of the technical specification. The index is `docs/spec.md`.
 
+## Layered scans
+
+The web worker renders a whole PDF page when a single raster has additional painted content, including one-bit stencil masks. The composite feeds normal cleanup, display and music recognition. A plain raster keeps the extraction shortcut. A render is bounded to 32 MP and 8192 pixels per side.
+
+For a single background with scanner masks the worker can also render the top 16% without the background. On an upright, unsplit music sheet with no recognized instrument or score heading, local OCR may supply one high-confidence, parser-confirmed instrument label. Discard the crop after extraction. A crop or OCR failure leaves the composite result intact. No additional vision request is made.
+
+A raw rerun checks the stored PDF of an intact page for that scanner layout. It processes the composite in place without creating slices or rewriting the original. Ordinary pages, slices, pending image edits and unavailable sources retain the existing raw path.
+
 ## OCR strategy
 
 The OCR engines live in `@notegruva/ocr` behind the `OcrProvider` registry (`getOcrProvider()`, selected by `OCR_PROVIDER`, default `paddle`). `detectWithPaddle`/`detectWithTesseract` are kept as thin wrappers over the registry so existing call sites are unchanged.

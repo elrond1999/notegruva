@@ -25,9 +25,10 @@ export async function processAndStore(
   noteSetId: string,
   buffer: Buffer,
   storage: BlobStorage,
+  foregroundHeader?: Buffer,
 ): Promise<void> {
   const { cleanedBuffer, previewBuffer, cleanAnalysis, orientAnalysis, extractResult } =
-    await processFileBuffer(buffer, { noteSetId, fileId: id })
+    await processFileBuffer(buffer, { noteSetId, fileId: id }, foregroundHeader)
 
   const [cleanedBlobUrl, previewBlobUrl] = await Promise.all([
     timed({ stage: "upload.cleaned", noteSetId, fileId: id }, () =>
@@ -186,6 +187,7 @@ export async function processCleanedAndStore(
   orientAnalysis: OrientAnalysis,
   cleanAnalysis: CleanAnalysis,
   storage: BlobStorage,
+  foregroundHeader?: Buffer,
 ): Promise<void> {
   const ctx = { noteSetId, fileId: id }
   const [
@@ -201,6 +203,7 @@ export async function processCleanedAndStore(
         cleanedBuffer,
         imageType: orientAnalysis.imageType,
         context: ctx,
+        foregroundHeader: orientAnalysis.correction === 0 ? foregroundHeader : undefined,
       }),
     ),
     // Page-level staffSystemCount covers the whole sheet; for each slice we
@@ -367,7 +370,7 @@ export async function preparePageAndStore(
   noteSetId: string,
   pageBuffer: Buffer,
   storage: BlobStorage,
-  context: { pageNumber?: number; longSideMm?: number } = {},
+  context: { pageNumber?: number; longSideMm?: number; foregroundHeader?: Buffer } = {},
 ): Promise<void> {
   // Must land before `raw` is overwritten below. Runs beside the slow orient and
   // clean, so it adds no time to the page, and it never rejects.
@@ -407,6 +410,7 @@ export async function preparePageAndStore(
     orientAnalysis,
     cleanAnalysis,
     storage,
+    multiVoice ? undefined : context.foregroundHeader,
   )
 
   // Extra voices -> sibling rows, sorted just after the parent page.

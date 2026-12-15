@@ -59,6 +59,8 @@ export async function getPdfPageCount(pdfBuffer: Buffer): Promise<number> {
 
 export interface PageImage {
   image: Buffer
+  scannerMasks?: boolean
+  foregroundHeader?: Buffer
   /** The page's longer side on paper, which the pixels alone do not tell. The
    *  longer side, so it holds whichever way the page is turned. */
   longSideMm: number
@@ -82,7 +84,7 @@ export async function extractPageImage(
   try {
     const { view, userUnit } = await pdf.getPage(pageNumber)
     const longSideMm = Math.max(view[2] - view[0], view[3] - view[1]) * userUnit * MM_PER_POINT
-    const { embedded, nativeSize } = await timed(
+    const { embedded, nativeSize, scannerMasks } = await timed(
       { stage: "pdf-split", noteSetId: context.noteSetId, pageNumber, detail: { method: "embedded" } },
       () => tryExtractEmbeddedImage(pdf, pageNumber, view[2] - view[0], view[3] - view[1]),
     )
@@ -94,7 +96,9 @@ export async function extractPageImage(
       { stage: "pdf-split", noteSetId: context.noteSetId, pageNumber, detail: { method: "render", dpi: Math.round(scale * 72) } },
       () => renderPage(pdf, pageNumber, scale),
     )
-    return { image, longSideMm }
+    if (!scannerMasks) return { image, longSideMm }
+    const foregroundHeader = await renderHeader(pdf, pageNumber, scale).catch(() => undefined)
+    return { image, longSideMm, scannerMasks, foregroundHeader }
   } finally {
     await releasePage(pdf, pageNumber)
   }
@@ -126,7 +130,7 @@ async function tryExtractEmbeddedImage(
   pageNumber: number,
   width: number,
   height: number,
-): Promise<{ embedded?: Buffer; nativeSize?: boolean }> {
+): Promise<{ embedded?: Buffer; nativeSize?: boolean; scannerMasks?: boolean }> {
   let images: Awaited<ReturnType<typeof extractImages>>
   try {
     images = await extractImages(pdf, pageNumber)
@@ -137,13 +141,14 @@ async function tryExtractEmbeddedImage(
   // unpdf counts only paintImageXObject. A scanner can store the whole
   // foreground (including part names and dynamics) as separate 1-bit masks.
   // Inspect the same cached operator list before returning a bare raster.
-  if (images.length !== 1 || await needsComposite(pdf, pageNumber)) {
+  const layers = images.length === 1 ? await inspectLayers(pdf, pageNumber) : undefined
+  if (!layers || layers.composite) {
     // Composite the overlays, but do not magnify a full-page phone scan
     // whose pixel dimensions already match its (oversized) PDF frame.
     const nativeSize = width * height > 2_000_000 && width * height <= 32_000_000
       && Math.max(width, height) <= 8192
       && images.some(img => img.width === width && img.height === height)
-    return { nativeSize }
+    return { nativeSize, scannerMasks: layers?.scannerMasks }
   }
 
   const img = images[0]
@@ -159,7 +164,20 @@ async function tryExtractEmbeddedImage(
   return { embedded }
 }
 
-async function needsComposite(pdf: PDFDocumentProxy, pageNumber: number): Promise<boolean> {
+/** Avoid rasterizing ordinary PDFs on raw reruns. */
+export async function scannerPage(pdf: PDFDocumentProxy, pageNumber: number, context: { noteSetId?: string }) {
+  try {
+    if ((await inspectLayers(pdf, pageNumber)).scannerMasks) {
+      return extractPageImage(pdf, pageNumber, context)
+    }
+  } catch {
+    // The caller can still use the saved raw page.
+  }
+  await releasePage(pdf, pageNumber)
+  return null
+}
+
+async function inspectLayers(pdf: PDFDocumentProxy, pageNumber: number) {
   const { OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs")
   const page = await pdf.getPage(pageNumber)
   const { fnArray, argsArray } = await page.getOperatorList()
@@ -170,8 +188,35 @@ async function needsComposite(pdf: PDFDocumentProxy, pageNumber: number): Promis
     OPS.nextLineSetSpacingShowText, OPS.shadingFill,
   ])
   // A clip-only path is common around a full-page scan and paints nothing.
-  return fnArray.some((op, i) => overlays.has(op) ||
+  const composite = fnArray.some((op, i) => overlays.has(op) ||
     (op === OPS.constructPath && argsArray[i]?.[0] !== OPS.endPath))
+  const masks = new Set([OPS.paintImageMaskXObject, OPS.paintImageMaskXObjectGroup, OPS.paintImageMaskXObjectRepeat])
+  const scannerMasks = fnArray.filter(op => op === OPS.paintImageXObject).length === 1 &&
+    fnArray.some(op => masks.has(op)) &&
+    !fnArray.some((op, i) => (overlays.has(op) && !masks.has(op)) ||
+      (op === OPS.constructPath && argsArray[i]?.[0] !== OPS.endPath))
+  return { composite, scannerMasks }
+}
+
+// Keep the PDF graphics state, clipping and transforms. Skip only the backing
+// photograph, on a separate small canvas that never becomes a displayed scan.
+async function renderHeader(pdf: PDFDocumentProxy, pageNumber: number, scale: number) {
+  const page = await pdf.getPage(pageNumber)
+  if (page.rotate !== 0) return
+  const { OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs")
+  const { fnArray } = await page.getOperatorList()
+  const base = fnArray.indexOf(OPS.paintImageXObject)
+  if (base < 0 || base !== fnArray.lastIndexOf(OPS.paintImageXObject)) return
+  const { createCanvas } = await import("@napi-rs/canvas")
+  const viewport = page.getViewport({ scale: Math.min(scale, 300 / 72) })
+  const canvas = createCanvas(Math.min(3200, Math.ceil(viewport.width)), Math.min(900, Math.ceil(viewport.height * 0.16)))
+  await page.render({
+    canvas: canvas as unknown as HTMLCanvasElement,
+    canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D,
+    viewport,
+    operationsFilter: (index: number) => index !== base,
+  }).promise
+  return canvas.toBuffer("image/png")
 }
 
 /**

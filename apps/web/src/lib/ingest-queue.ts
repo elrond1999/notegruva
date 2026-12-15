@@ -3,8 +3,8 @@ import { files, stageRuns } from "@/db/schema"
 import type { BlobStorage } from "@/lib/storage"
 import { preparePageAndStore, processAndStore, processExtractOnly } from "@/lib/process-and-store"
 import { readStartTime } from "@/lib/image-edits"
-import { extractSourcePage } from "@/lib/source-cache"
-import { firstClaimRow } from "@/lib/claim-row"
+import { extractSourcePage, recoverScannerPage } from "@/lib/source-cache"
+import { firstClaimRow, wholePdfPage } from "@/lib/claim-row"
 import type { ClaimedFile } from "@/lib/claim-row"
 import { pipeline } from "@notegruva/core/pipeline"
 import { recordTiming, timed } from "@notegruva/telemetry"
@@ -126,7 +126,7 @@ export async function claimNextFile(
     FROM next
     WHERE files.id = next.id
     RETURNING files.id, files.original_name, files.sort_order, files.cleaned_blob_url, files.clean_analysis,
-              files.source_id, files.source_page_number, files.rerun_mode, files.stale_claims, next.taken_over
+              files.source_id, files.source_page_number, files.image_edited_at, files.rerun_mode, files.stale_claims, next.taken_over
   `)
   const claimed = firstClaimRow(result)
   if (claimed?.takenOver) {
@@ -239,6 +239,16 @@ async function processClaimedFile(
   }
 
   if (file.rerunMode === "raw") {
+    // Old imports may contain only a scanner's background JPEG. Keep the
+    // page id and never re-split it or replace the archived original.
+    const source = wholePdfPage(file)
+    const recovered = source
+      ? await recoverScannerPage(source.sourceId, source.page, storage, noteSetId).catch(() => null)
+      : null
+    if (recovered?.scannerMasks) {
+      await processAndStore(file.id, noteSetId, recovered.image, storage, recovered.foregroundHeader)
+      return
+    }
     const rawBuffer = await storage.read(file.id, "raw")
     await processAndStore(file.id, noteSetId, rawBuffer, storage)
     return
@@ -271,6 +281,7 @@ async function processClaimedFile(
     await preparePageAndStore(target, noteSetId, page.image, storage, {
       pageNumber: file.sourcePageNumber,
       longSideMm: page.longSideMm,
+      foregroundHeader: page.foregroundHeader,
     })
     return
   }
