@@ -48,6 +48,14 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.resetAllMocks()
 })
+it("requires a director and the active organization for a title edit", async () => {
+  const rename = { action: "rename", title: "New title" }
+  f.director.mockResolvedValueOnce(new Response(null, { status: 403 }))
+  expect((await order(rename)).status).toBe(403)
+  f.voices.mockResolvedValueOnce(null)
+  expect((await order(rename)).status).toBe(404)
+  expect(f.kick).not.toHaveBeenCalled()
+})
 it("requires same origin, confirmation, role, feature and current pages", async () => {
   expect((await order({}, "https://other.example")).status).toBe(403)
   expect((await order({ confirmed: false })).status).toBe(400)

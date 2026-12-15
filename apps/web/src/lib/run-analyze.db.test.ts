@@ -17,6 +17,7 @@ vi.mock("@workos-inc/authkit-nextjs", () => ({ withAuth: vi.fn(async () => ({}))
 const { runDedupe } = await import("@/lib/run-dedupe")
 const { resetNoteSetAnalysis } = await import("@/lib/note-set-ready")
 const {
+  updateNoteSetMetadata,
   createVoice,
   markRescan,
   removeVoice,
@@ -188,6 +189,18 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
     const [row] = await connectTestDb().select().from(noteSets).where(eq(noteSets.id, id))
     return row
   }
+  it("retains the director's corrected title through a new analysis", async () => {
+    const set = await seedNoteSet()
+    await seedPage(set, FLUTE, FLUTE_HASH)
+    await seedPage(set, OBOE, OBOE_HASH)
+    await updateNoteSetMetadata(set, { title: "Director's title" })
+    await updateNoteSetMetadata(set, { composer: ["Test"] })
+    await rerun(set)
+    expect(await readSet(set)).toMatchObject({ title: "Director's title", titleManual: true })
+    await updateNoteSetMetadata(set, { title: "" })
+    expect((await readSet(set)).titleManual).toBe(false)
+  })
+
   /** The names in the set's expected voices, sorted. */
   const expectedNames = async (noteSetId: string) => {
     const expected = ((await readSet(noteSetId)).expectedInstruments ?? []) as Array<{ name: string }>

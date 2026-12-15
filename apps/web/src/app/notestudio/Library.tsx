@@ -22,6 +22,7 @@ export async function send(set: string, action: object) {
     headers: { "Content-Type": "application/json", "X-Notegruva-Reader": "studio" },
     body: JSON.stringify({ set, ...action }),
   })
+  if (response.status === 423) throw Error("Vent til synkroniseringen med Styreportalen er ferdig.")
   if (!response.ok || response.redirected)
     throw Error(
       response.status === 409

@@ -1,3 +1,4 @@
+import { setTitleForDisplay } from "@/lib/set-title"
 import { and, eq, desc, sql, isNotNull, isNull, getTableColumns } from "drizzle-orm"
 import { db } from "@/db"
 import { files, noteSets, studioVersions as versions } from "@/db/schema"
@@ -20,13 +21,13 @@ export async function readerBlock(org: string, source: string) {
 export async function voices(setId: string, org: string) {
   const set = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, setId), eq(noteSets.orgId, org)),
-    columns: { id: true, title: true, voiceNames: true, storageMode: true },
+    columns: { id: true, title: true, titleManual: true, voiceNames: true, storageMode: true },
   })
   if (!set) return null
   const validation = await loadVoiceValidation(setId)
   if (!validation) return null
   const active = await db
-    .select({ id: files.id })
+    .select({ id: files.id, originalName: files.originalName })
     .from(files)
     .where(
       and(
@@ -53,7 +54,7 @@ export async function voices(setId: string, org: string) {
       shift: shiftFor(v.name, v.key, v.clef),
     })
   }
-  return { set, list }
+  return { set, list, title: setTitleForDisplay(set, active) }
 }
 export async function library(setId: string, org: string, admin: boolean): Promise<Library | null> {
   const data = await voices(setId, org)
@@ -66,7 +67,7 @@ export async function library(setId: string, org: string, admin: boolean): Promi
     .orderBy(desc(versions.createdAt))
   return {
     id: setId,
-    title: data.set.title || "Uten tittel",
+    title: data.title || "Uten tittel",
     admin,
     ai: admin ? await readerBlock(org, "openai") : "",
     homr: admin ? await readerBlock(org, "homr") : "",

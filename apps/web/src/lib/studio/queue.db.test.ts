@@ -14,6 +14,7 @@ vi.mock("@notegruva/vlm", async (importOriginal) => ({
   createOpenAiVlmProvider: () => ({ transcribe: send }),
 }))
 vi.mock("@/lib/auth", () => ({
+  getOrgId: async () => "test-org",
   getOrgIdOrNull: () => "test-org",
   directorGuard: async () => null,
   isDirector: async () => true,
@@ -22,6 +23,8 @@ vi.mock("@/lib/org-features", () => ({
   orgHasFeature: async () => true,
   withOrgFeature: (_org: string, _flag: string, fn: () => unknown) => fn(),
 }))
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
+vi.mock("@workos-inc/authkit-nextjs", () => ({ withAuth: async () => ({}) }))
 const images = vi.hoisted(() => new Map<string, string>())
 vi.mock("@/lib/storage", () => ({
   getStorage: () => ({ read: async (id: string) => Buffer.from(images.get(id) ?? "image") }),
@@ -41,6 +44,30 @@ describe.skipIf(!hasTestDb)("studio library", () => {
     await resetDb()
     send.mockReset()
   })
+  it("renames the set without ordering a reading and respects the sync lock", async () => {
+    const db = connectTestDb()
+    const set = await seedNoteSet({ title: "Old" })
+    const rename = (title: string) =>
+      POST(
+        new Request("https://example.org", {
+          method: "POST",
+          headers: {
+            origin: "https://example.org",
+            "X-Notegruva-Reader": "studio",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ set, action: "rename", title }),
+        }),
+      )
+    expect((await rename("  ")).status).toBe(400)
+    expect((await rename(" New ")).status).toBe(200)
+    expect((await library(set, "test-org", true))?.title).toBe("New")
+    await db.update(noteSets).set({ externalIngestStatus: "queued" }).where(eq(noteSets.id, set))
+    expect((await rename("Locked")).status).toBe(423)
+    expect((await library(set, "test-org", true))?.title).toBe("New")
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it("splits one set across workers and leaves private volumes and paid jobs on web", async () => {
     vi.stubEnv("TIGRIS_BLOB_BUCKET", "")
     const db = connectTestDb()

@@ -1,4 +1,5 @@
 import sharp from "sharp"
+import { scannerLabel } from "./scanner-label.js"
 import { hasSoftStaffLines } from "./scan-focus.js"
 import type { Clef, MarginLine } from "@notegruva/parser"
 import type { OcrProvider } from "@notegruva/ocr"
@@ -73,6 +74,8 @@ export interface MusicRegion {
 }
 
 export interface ExtractStageInput {
+  /** Optional scanner mask crop. Local label rescue only, never sent to Vision. */
+  foregroundHeader?: Buffer
   /** Cleaned image as a PNG buffer (from the clean stage result). */
   cleanedBuffer: Buffer
   /** When true, use Vision AI for symbol detection instead of template matching only. */
@@ -836,6 +839,20 @@ export async function executeExtractStage(
   // the merged multi-pass baseline, so the title extractor and LLM see the
   // same secondary-pass text corrections that rawLines already benefits from.
   const truncated = headerLines(rawLines, pageHeight, musicRegions)
+  if (input.foregroundHeader && input.imageType === "sheet" && musicRegions.length) {
+    const label = await scannerLabel(input.foregroundHeader, truncated.map(l => l.text), runOcr)
+      .catch(() => undefined)
+    if (label?.replace) {
+      for (const line of [...truncated, ...rawLines]) {
+        if (line.text === label.replace) line.text = label.text
+      }
+    } else if (label) {
+      // No geometry from the uncropped PDF belongs in cleaned-page coordinates.
+      const hint = { text: label.text, centerY: 0, height: 0 }
+      truncated.unshift(hint)
+      rawLines.unshift(hint)
+    }
+  }
   const ocrText = truncated.map((l) => l.text).join("\n")
   return { ocrText, lines: truncated, rawLines, pageHeight, pageWidth, symbolSource, ...(detectedClef ? { detectedClef } : {}), musicRegions, imageHash, softStaffLines, staffWidth, ocrUpscaled: !!mergedSecondaryRawLines, ...photoMaskMeta, ...marginMeta }
 }

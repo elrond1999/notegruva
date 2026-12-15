@@ -1,5 +1,5 @@
 import type { BlobStorage } from "@/lib/storage"
-import { extractPageImage, openPdfDocument, type PageImage, type PDFDocumentProxy } from "@/lib/pdf-split"
+import { scannerPage, extractPageImage, openPdfDocument, type PageImage, type PDFDocumentProxy } from "@/lib/pdf-split"
 
 /**
  * Per-worker cache of opened source-PDF documents.
@@ -98,6 +98,15 @@ export async function extractSourcePage(
   storage: BlobStorage,
   context: { noteSetId?: string } = {},
 ): Promise<PageImage> {
+  return withSource(sourceId, storage, pdf => extractPageImage(pdf, pageNumber, context))
+}
+
+/** Reuse the upload proxy without rendering a plain PDF on a raw rerun. */
+export function recoverScannerPage(sourceId: string, pageNumber: number, storage: BlobStorage, noteSetId: string) {
+  return withSource(sourceId, storage, pdf => scannerPage(pdf, pageNumber, { noteSetId }))
+}
+
+async function withSource<T>(sourceId: string, storage: BlobStorage, read: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
   let lastErr: unknown
   for (let attempt = 0; attempt < MAX_LOAD_ATTEMPTS; attempt++) {
     const entry = acquire(sourceId, storage)
@@ -117,7 +126,7 @@ export async function extractSourcePage(
     // Load succeeded — render the page. A render failure is page-specific (not a
     // poisoned source), so don't retry the load for it; let it propagate.
     try {
-      return await extractPageImage(pdf, pageNumber, context)
+      return await read(pdf)
     } finally {
       entry.refs--
       if (entry.evicted) destroyWhenIdle(entry)

@@ -1,0 +1,3 @@
+- [x] Navigation and title editing
+- [x] Title protection and fallback
+- [x] Browser and database checks

@@ -896,4 +896,18 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
         ALTER TABLE "note_sets" ADD COLUMN "org_id" text NOT NULL;
       END IF;
     END $$`)
+    // Preserve existing corrections only when the recorded title still matches.
+    await db.execute(sql`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'note_sets' AND column_name = 'title_manual') THEN
+        ALTER TABLE note_sets ADD COLUMN IF NOT EXISTS title_manual boolean NOT NULL DEFAULT false;
+        UPDATE note_sets s SET title_manual = true
+        WHERE btrim(s.title) <> '' AND s.title = (
+          SELECT m."after"->>'title' FROM manual_actions m
+          WHERE m.note_set_id = s.id AND m.org_id = s.org_id
+            AND m.action = 'set.metadata.edit' AND m."after" ? 'title'
+          ORDER BY m.created_at DESC LIMIT 1
+        );
+      END IF;
+    END $$`)
 }

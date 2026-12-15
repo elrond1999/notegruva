@@ -19,6 +19,7 @@ export interface ClaimedFile {
   takenOver: boolean
   /** Take-overs of this page so far, this one included. */
   staleClaims: number
+  imageEdited?: boolean
 }
 
 interface ClaimRow {
@@ -30,6 +31,7 @@ interface ClaimRow {
   source_id: string | null
   source_page_number: number | null
   rerun_mode?: string | null
+  image_edited_at?: unknown
   stale_claims?: number
   taken_over?: boolean
 }
@@ -58,6 +60,16 @@ export function firstClaimRow(result: unknown): ClaimedFile | null {
     sourcePageNumber: row.source_page_number,
     rerunMode: row.rerun_mode === "raw" || row.rerun_mode === "vision" ? row.rerun_mode : null,
     takenOver: row.taken_over === true,
+    ...(row.image_edited_at != null ? { imageEdited: true } : {}),
     staleClaims: row.stale_claims ?? 0,
   }
+}
+
+/** Only the original whole page can be replaced by a fresh PDF render.
+ * Ingest renames the first slice too, even though it retains the source id. */
+export function wholePdfPage(file: ClaimedFile) {
+  const { sourceId, sourcePageNumber: page } = file
+  if (file.rerunMode !== "raw" || file.imageEdited || !sourceId || !page ||
+      !file.originalName.endsWith(` (side ${page})`)) return null
+  return { sourceId, page }
 }

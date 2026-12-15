@@ -29,6 +29,7 @@ export interface ProcessContext {
 export async function processFileBuffer(
   rawBuffer: Buffer,
   context: ProcessContext = {},
+  foregroundHeader?: Buffer,
 ): Promise<ProcessFileResult> {
   // Orient first: coarse rotation + OCR refinement + skew
   const { outputBuffer: orientedBuffer, analysis: orientAnalysis } = await timed(
@@ -66,7 +67,10 @@ export async function processFileBuffer(
   const [previewBuffer, extractResult] = await Promise.all([
     timed({ stage: "preview", ...context }, () => generatePreview(cleanedBuffer, 600)),
     timed({ stage: "extract", ...context }, () =>
-      executeExtractStage({ cleanedBuffer, imageType: orientAnalysis.imageType, context }),
+      executeExtractStage({
+        cleanedBuffer, imageType: orientAnalysis.imageType, context,
+        foregroundHeader: orientAnalysis.correction === 0 ? foregroundHeader : undefined,
+      }),
     ),
   ])
 

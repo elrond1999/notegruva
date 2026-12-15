@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import sharp from "sharp"
-import { degrees, PDFDocument, StandardFonts } from "pdf-lib"
-import { renderScale, extractPageImage, openPdfDocument, type PDFDocumentProxy } from "./pdf-split.js"
+import { concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState, degrees, PDFDocument, StandardFonts } from "pdf-lib"
+import { scannerPage, renderScale, extractPageImage, openPdfDocument, type PDFDocumentProxy } from "./pdf-split.js"
 
 /** Page 1 is a "scan" (one embedded JPEG); page 2 has only text, so it renders. */
 async function buildPdf(): Promise<Buffer> {
@@ -45,6 +45,37 @@ describe("extractPageImage", () => {
     expect((await sharp(image).metadata()).width).toBe(1400)
     const pixel = await sharp(image).extract({ left: 4, top: 1496, width: 1, height: 1 }).raw().toBuffer()
     expect(pixel[0]).toBeLessThan(30)
+  })
+
+  it("keeps a scanner's one-bit foreground mask over a single background JPEG", async () => {
+    const doc = await PDFDocument.load(await buildPdf())
+    const page = doc.getPage(0)
+    // Zero bits paint the left half black. One bits leave the paper visible.
+    const mask = doc.context.stream(new Uint8Array(8).fill(0x0f), {
+      Type: "XObject", Subtype: "Image", Width: 8, Height: 8, ImageMask: true, BitsPerComponent: 1,
+    })
+    const name = page.node.newXObject("foreground", doc.context.register(mask))
+    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(80, 0, 0, 80, 0, 0),
+      drawObject(name), popGraphicsState())
+    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(80, 0, 0, 20, 0, 260),
+      drawObject(name), popGraphicsState())
+    pdf = await openPdfDocument(Buffer.from(await doc.save()))
+    const recovered = await scannerPage(pdf, 1, {})
+    expect(recovered?.scannerMasks).toBe(true)
+    const header = await sharp(recovered!.foregroundHeader!).greyscale().raw().toBuffer()
+    // The auxiliary crop contains foreground ink but no beige background.
+    expect(header[40]).toBeLessThan(25)
+    expect(header[260]).toBe(255)
+    const image = recovered!.image
+    const { data, info } = await sharp(image).resize(200, 280).greyscale().raw().toBuffer({ resolveWithObject: true })
+    expect(data[240 * info.width + 20]).toBeLessThan(25)
+    expect(data[240 * info.width + 60]).toBeGreaterThan(190)
+  })
+
+  it("leaves ordinary scanned and digital pages on the saved raw path", async () => {
+    pdf = await openPdfDocument(await buildPdf())
+    expect(await scannerPage(pdf, 1, {})).toBeNull()
+    expect(await scannerPage(pdf, 2, {})).toBeNull()
   })
 
   it("releases a scanned page once its image is extracted", async () => {

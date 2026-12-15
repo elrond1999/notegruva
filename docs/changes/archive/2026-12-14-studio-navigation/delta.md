@@ -1,0 +1,1 @@
+Add to Notestudio in the use cases and storage spec. Keep both views mounted in the tab, provide explicit back and resume controls, and edit the set title with the existing metadata action. Protect manual titles from subsequent analysis. Use a conservative filename fallback for unreadable automatic titles.
