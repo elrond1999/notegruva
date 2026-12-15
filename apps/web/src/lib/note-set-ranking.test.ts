@@ -53,7 +53,7 @@ describe("sortNoteSetIds", () => {
     ])
   })
 
-  it("closest: a set with an overview page goes above one without, whatever the stage", () => {
+  it("closest: a set with an overview page goes above one without, whatever the stage, reviewed too", () => {
     const ranks = {
       readyNoOverview: set({ status: "in_review", voicesFound: 12, fileCount: 80 }),
       missingNoOverview: set({ voicesFound: 5, fileCount: 90 }),
@@ -63,13 +63,22 @@ describe("sortNoteSetIds", () => {
       failed: set({ status: "failed", voicesFound: 9, voicesTotal: 18, fileCount: 60 }),
     }
     expect(sortNoteSetIds(Object.keys(ranks), ranks, "closest")).toEqual([
-      "approvedNoOverview",
       "ready",
       "missing",
+      "approvedNoOverview",
       "readyNoOverview",
       "missingNoOverview",
       "failed",
     ])
+  })
+
+  it("closest: a reviewed set holding only a cover sits below sets in review with an overview", () => {
+    const ranks = {
+      coverOnly: set({ status: "reviewed", fileCount: 1 }),
+      missing: set({ voicesFound: 2, voicesTotal: 18, fileCount: 4 }),
+      approved: set({ status: "reviewed", voicesFound: 10, voicesTotal: 10, fileCount: 10 }),
+    }
+    expect(sortNoteSetIds(Object.keys(ranks), ranks, "closest")).toEqual(["approved", "missing", "coverOnly"])
   })
 
   it("pages: most pages first", () => {
