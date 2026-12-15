@@ -1,0 +1,3 @@
+- [x] Restrict the check to the staging app and authorized test requests.
+- [x] Verify authenticated pages and the admin-only pipeline status, then revoke the test session.
+- [x] Exercise access checks and role expectations with synthetic sessions.

@@ -18,6 +18,7 @@
  */
 import { createServer } from "node:http"
 import next from "next"
+import { checkPath, checkRoles, stagingOnly } from "./src/lib/staging-check.js"
 import { beginShutdown } from "./src/lib/shutdown.js"
 import { flushErrorReporting, initErrorReporting, logger } from "./src/lib/log.js"
 import { startMachineLifetime } from "./src/lib/machine-lifetime.js"
@@ -59,6 +60,10 @@ const handle = app.getRequestHandler()
 
 app.prepare().then(() => {
   const server = createServer((req, res) => {
+    if (req.url === checkPath && stagingOnly(process.env)) {
+      void checkRoles(req, res).catch(() => res.destroy())
+      return
+    }
     handle(req, res).catch((err: unknown) => {
       log.error("request handler failed", err, { url: req.url })
       if (!res.headersSent) {
