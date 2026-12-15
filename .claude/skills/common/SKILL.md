@@ -189,6 +189,7 @@ fake provider and says `setAiDefault(true)` for its file.
   reports `Cannot find module '@notegruva/*'` on dozens of files and vitest dies
   on `Failed to resolve entry for package "@notegruva/telemetry"` (seen 2026-10-25).
   Neither is about your change.
+- **After a rebase or a pull, build the packages again.** `dist/` is not cleaned, so a file main removed stays there and still loads: on 2026-12-15, after PR 60 dropped the Gemini provider, core's tests died on `Cannot find package '@google/genai' imported from packages/vlm/dist/gemini.js` until `pnpm --filter "./packages/**" -r build` rebuilt `registry.js`.
 
 ### A script that asks for a password
 

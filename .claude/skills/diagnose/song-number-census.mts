@@ -1,76 +1,105 @@
 /**
- * Library-wide census for a "numbered heading" page-order rule: in which done
- * sets do the pages of one voice carry 3+ different numbered headings
- * ("5. Stille Nacht"), and for those, does ordering by the lowest number on
- * each page agree with the app's order today and with scan order? Also lists
- * voices with exactly 2 different numbers (thin evidence; eyeball them, a
- * voice label like "2. Clarinet" must not show up here). Read-only.
+ * Library-wide census of song books (docs/spec/note-set-status.md, *Page
+ * order within a voice*, rule 3, and *Missing songs in a song book*), with
+ * this checkout's rules on the stored OCR text of every done set. Read-only.
  *
  *   npx tsx .claude/skills/diagnose/song-number-census.mts
  *
- * 2026-12-15: 125 done sets, 2,684 part pages; the rule acts on 2 sets.
+ * Prints:
+ *
+ * - every set with a voice the song numbers order (`isSongBookVoice`), and
+ *   per voice its pages in scan order, the order the app shows now (stored
+ *   hints) and after "Kjør på nytt → Analyse" (hints re-read, see
+ *   `library-pages.mts`), plus the songs `missingSongs` says it may lack;
+ * - every voice outside the song books whose order an Analyse would change;
+ * - voices with exactly two pages that start with different song numbers
+ *   (the rule needs three), and the song headings read outside the song
+ *   books, so a false heading shows.
+ *
+ * A cell is `<sort_order>{songs}`. 2026-12-15: 125 done sets, 2,684 part
+ * pages; two song books, 10 voices ordered by song number, 2 flagged, both
+ * true.
  */
-import { execFileSync } from "node:child_process"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
-import { sortPagesInPart } from "../../../apps/web/src/lib/page-order.ts"
+import { isSongBookVoice, sortPagesInPart } from "../../../apps/web/src/lib/page-order.ts"
+import { missingSongs, songRangeText } from "../../../apps/web/src/app/notesett/[id]/_components/voice-completeness.ts"
+import { asEntry, byVoice, loadLibraryPages, rereadHints, voiceName, type LibraryPage } from "./library-pages.mts"
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-let rows: any[]
-{
-  const q = `select json_agg(json_build_object('set', f.note_set_id, 'title', ns.title, 'id', f.id, 'so', f.sort_order,
-    'inst', f.assigned_instrument, 'po', f.clean_analysis->'pageOrder', 'rm', f.clean_analysis->'rehearsalMarks',
-    'heads', (select json_agg(json_build_array((regexp_match(l->>'text', '^([0-9]{1,2})[.] ?[A-Z]'))[1]::int,
-                round(100 * (l->>'centerY')::numeric / nullif((sr.result->>'pageHeight')::numeric, 0)), left(l->>'text', 44))
-                order by (l->>'centerY')::numeric)
-              from jsonb_array_elements(sr.result->'rawLines') l where l->>'text' ~ '^[0-9]{1,2}[.] ?[A-Z]')))
-    from files f join note_sets ns on ns.id = f.note_set_id
-    left join stage_runs sr on sr.file_id = f.id and sr.stage = 'extract'
-    where f.page_category = 'instrument' and f.ignored_at is null and f.duplicate_of_id is null and ns.pipeline_status = 'done'`
-  const csv = execFileSync(path.join(here, "prod-sql.sh"), ["--csv", q], { encoding: "utf8", maxBuffer: 1 << 30 })
-  const body = csv.slice(csv.indexOf("\n") + 1).trim()
-  rows = JSON.parse(body.startsWith('"') ? body.slice(1, -1).replace(/""/g, '"') : body)
-}
-const sets = new Map<string, { title: string; voices: Map<string, any[]> }>()
-for (const r of rows) {
-  const a = r.inst ?? {}
-  const vk = `${a.name}|${a.voice}|${a.part ?? ""}|${a.key ?? ""}`
-  if (!sets.has(r.set)) sets.set(r.set, { title: r.title, voices: new Map() })
-  const v = sets.get(r.set)!.voices
-  v.set(vk, [...(v.get(vk) ?? []), r])
-}
-const num = (r: any): number | null => (r.heads?.length ? Math.min(...r.heads.map((h: any) => h[0])) : null)
-let totalVoices = 0, totalPages = rows.length
-const out: string[] = []
-const twoValue: string[] = []
-for (const [sid, s] of sets) {
-  let bookVoices = 0, fixed = 0, vsApp = { same: 0, opp: 0 }, vsScan = { same: 0, opp: 0 }, pages = 0, example = ""
-  for (const [vk, list] of s.voices) {
-    totalVoices++
-    list.sort((a, b) => a.so - b.so)
-    const withNum = list.filter((r) => num(r) !== null)
-    const distinct = new Set(withNum.map(num)).size
-    if (withNum.length >= 2 && distinct === 2 && list.length >= 2) twoValue.push(`${s.title} / ${vk}: ${withNum.map((r) => `${num(r)}@${r.heads[0][1]}% "${r.heads[0][2]}"`).join(" ; ").slice(0, 200)}`)
-    if (withNum.length < 3 || distinct < 3) continue
-    bookVoices++; pages += list.length
-    const shown = sortPagesInPart(list.map((r) => ({ id: r.id, sortOrder: r.so, assignedInstrument: r.inst, analysis: { pageOrder: r.po, rehearsalMarks: r.rm } })) as never[]) as any[]
-    const rank = new Map(shown.map((p, i) => [p.id, i]))
-    let changed = false
-    for (let i = 0; i < withNum.length; i++) for (let j = i + 1; j < withNum.length; j++) {
-      const a = withNum[i], b = withNum[j]
-      if (num(a) === num(b)) continue
-      const ruleSaysAFirst = num(a)! < num(b)!
-      const appSaysAFirst = rank.get(a.id)! < rank.get(b.id)!
-      if (ruleSaysAFirst === appSaysAFirst) vsApp.same++; else { vsApp.opp++; changed = true }
-      if (ruleSaysAFirst) vsScan.same++; else vsScan.opp++ // a is before b in scan order
+const rows = loadLibraryPages()
+const voices = byVoice(rows)
+const sets = new Map<string, LibraryPage[][]>()
+for (const list of voices.values()) sets.set(list[0].set, [...(sets.get(list[0].set) ?? []), list])
+
+const songsOf = (r: LibraryPage) => rereadHints(r).songs ?? []
+const cell = (r: LibraryPage) => `${r.so}{${songsOf(r).join("+")}}`
+const order = (list: LibraryPage[], hints: "stored" | "reread") =>
+  (sortPagesInPart(list.map((r) => asEntry(r, hints === "stored" ? r.po : rereadHints(r))) as never[]) as {
+    id: string
+  }[]).map((e) => e.id)
+const cells = (list: LibraryPage[], ids: string[]) => ids.map((id) => cell(list.find((r) => r.id === id)!)).join(" ")
+const same = (a: string[], b: string[]) => a.join() === b.join()
+
+console.log(`library: ${sets.size} done sets, ${voices.size} voices, ${rows.length} part pages\n`)
+
+let bookVoices = 0
+let flaggedVoices = 0
+const outside: string[] = []
+for (const setVoices of sets.values()) {
+  const title = setVoices[0][0].title
+  const entries = (list: LibraryPage[]) => list.map((r) => asEntry(r, rereadHints(r)))
+  const songBook = setVoices.some((list) => isSongBookVoice(entries(list)))
+  if (!songBook) {
+    for (const list of setVoices) {
+      if (list.length < 2) continue
+      const before = order(list, "stored")
+      const after = order(list, "reread")
+      if (!same(before, after)) {
+        outside.push(`${title} / ${voiceName(list[0])}\n     now:   ${cells(list, before)}\n     after: ${cells(list, after)}`)
+      }
     }
-    if (changed) fixed++
-    if (!example) example = withNum.slice(0, 3).map((r) => `"${r.heads[0][2]}"`).join(" ")
+    continue
   }
-  if (bookVoices) out.push(`${String(bookVoices).padStart(3)} voices, ${String(pages).padStart(4)} pages | rule vs app: ${vsApp.same} same, ${vsApp.opp} opposite (${fixed} voices re-ordered) | rule vs scan: ${vsScan.same} same, ${vsScan.opp} opposite | ${s.title.slice(0, 34)} [${sid}]\n        e.g. ${example.slice(0, 150)}`)
+  const flagged = missingSongs(
+    setVoices.map((list) => ({ key: list[0].id, pageSongs: list.map(songsOf) })),
+    true,
+  )
+  console.log(`${title}: ${setVoices.length} voices, ${setVoices.flat().length} part pages`)
+  for (const list of setVoices) {
+    const ordered = isSongBookVoice(entries(list))
+    if (ordered) bookVoices++
+    const lacks = flagged.get(list[0].id)
+    if (lacks) flaggedVoices++
+    const scan = list.map((r) => r.id)
+    const now = order(list, "stored")
+    const after = order(list, "reread")
+    console.log(
+      `  ${voiceName(list[0])} (${list.length} pages)${ordered ? "" : ", not ordered by song"}${lacks ? `  -> "kan mangle sang ${songRangeText(lacks)}"` : ""}`,
+    )
+    console.log(`     scan:  ${cells(list, scan)}`)
+    if (!same(now, scan)) console.log(`     now:   ${cells(list, now)}`)
+    if (!same(after, scan)) console.log(`     after: ${cells(list, after)}`)
+  }
+  console.log("")
 }
-console.log(`library: ${sets.size} done sets, ${totalVoices} voices, ${totalPages} part pages`)
-console.log(`sets with a voice whose pages carry 3+ different numbered headings: ${out.length}\n`)
-console.log(out.join("\n"))
-console.log(`\nvoices with exactly 2 different numbers (rule would act on thin evidence): ${twoValue.length}`)
-for (const t of twoValue.slice(0, 14)) console.log("   " + t)
+console.log(`voices ordered by song number: ${bookVoices}; flagged as missing songs: ${flaggedVoices}\n`)
+
+console.log(`voices outside the song books whose order an Analyse changes: ${outside.length}`)
+for (const line of outside) console.log(`  ${line}`)
+
+const thin: string[] = []
+const heads = new Map<string, number>()
+for (const setVoices of sets.values()) {
+  for (const list of setVoices) {
+    const starts = new Set(list.map((r) => songsOf(r)[0]).filter((n) => n !== undefined))
+    if (starts.size === 2) thin.push(`${list[0].title} / ${voiceName(list[0])}: ${list.map(cell).join(" ")}`)
+  }
+  if (setVoices.some((list) => isSongBookVoice(list.map((r) => asEntry(r, rereadHints(r)))))) continue
+  for (const r of setVoices.flat()) {
+    if (songsOf(r).length === 0) continue
+    const key = `${r.title}: {${songsOf(r).join("+")}}`
+    heads.set(key, (heads.get(key) ?? 0) + 1)
+  }
+}
+console.log(`\nvoices with two pages that start with different song numbers (not ordered): ${thin.length}`)
+for (const t of thin.slice(0, 14)) console.log(`   ${t}`)
+console.log(`\nsong numbers read outside the song books (pages, by set):`)
+for (const [k, n] of [...heads].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log(`   ${n}x ${k}`)
