@@ -115,6 +115,46 @@ export interface ExternalPart {
    *  2026-12-02 and on kept parts. `choosePages` holds a trimmed part back
    *  rather than replace a longer file (or one of unknown length). */
   pages?: number
+  /** The file's pages in the order they were sent. Absent on parts from
+   *  before 2026-12-15 and on kept parts. The fingerprint decides whether a
+   *  part is sent again; this only says what changed in it (`whyChanged`). */
+  sent?: SentPage[]
+}
+
+/**
+ * What is different in a part since its file went up: what the question
+ * before a re-sync says about a voice it replaces (`whyChanged`). A page
+ * number is the page's place in the part as it is sent now, which is the
+ * order the set's page shows.
+ */
+export interface PartChangeWhy {
+  /** The file name is new: the voice was renamed. */
+  renamed?: true
+  /** Pages the file already has lie in another order. */
+  reordered?: true
+  /** With `reordered`, when exactly two pages changed place: their places. */
+  swapped?: [number, number]
+  /** The same pages with other bytes: rotated, cropped or cleaned again. */
+  edited?: number[]
+  /** Another scan stands where the file has a page that is gone. */
+  rescanned?: number[]
+  /** Pages the file does not have. */
+  added?: number[]
+  /** How many of the file's pages are gone from the part. */
+  removed?: number
+  /** From a record with no page list, when the count differs. */
+  count?: { now: number; before: number }
+  /** The pages changed and the record cannot say how (it has no page list,
+   *  and it is not the order alone or the count). */
+  unknown?: true
+}
+
+/** One page of an uploaded file: which page it is and what its bytes were. */
+export interface SentPage {
+  /** `files.id`: tells the same page, edited, from another scan in its place. */
+  id: string
+  /** sha256 of the cleaned page as sent (`IngestFile.contentHash`). */
+  hash: string
 }
 
 export interface IngestOptions {

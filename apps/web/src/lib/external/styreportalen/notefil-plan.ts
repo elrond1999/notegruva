@@ -7,7 +7,7 @@
  * See `docs/specs/third-party-ingest-styreportalen.md#re-ingest-policy`.
  */
 import { createHash } from "node:crypto"
-import type { ExternalPart, IngestFile, SyncPages } from "../types"
+import type { ExternalPart, IngestFile, PartChangeWhy, SentPage, SyncPages } from "../types"
 import { mapGruppe } from "./instrument-map"
 import type { StyreportalenGruppe } from "./instrument-map"
 import {
@@ -249,6 +249,78 @@ export interface SyncChanges {
   /** Part key → the band's own voice name it goes into ("clarinet Bb 3" →
    *  "Clarinet 3"), when the check read the band's voice list. */
   names?: Record<string, string>
+  /** Changed part key → what is different in it (`whyChanged`). Absent on a
+   *  check stored before 2026-12-15. */
+  why?: Record<string, PartChangeWhy>
+}
+
+/**
+ * What is different in a changed part since its file went up.
+ *
+ * With the record's page list (`sent`) it compares page by page: the same id
+ * with another hash was edited, an id the file lacks is new (or another scan,
+ * where it stands in the place of a page that is gone), an id only the file
+ * has was taken out, and the pages both have in another order were moved.
+ *
+ * A record from before the list has only the fingerprint. Every part went up
+ * in scan order until the upload followed the set's page (2026-12-15), so
+ * when the plan's pages in scan order give that fingerprint, the pages are
+ * the same and only the order is new. Otherwise the page count, when it
+ * differs, is all there is.
+ */
+export function whyChanged<F extends PlanFile>(plan: NotefilPlan<F>, previous: ExternalPart): PartChangeWhy {
+  const renamed: PartChangeWhy = uploadedFilename(previous) === plan.filename ? {} : { renamed: true }
+  if (previous.fingerprint === plan.fingerprint) return renamed
+  const pages = previous.sent ? comparePages(sentPagesOf(plan), previous.sent) : fromFingerprint(plan, previous)
+  return { ...renamed, ...(Object.keys(pages).length > 0 ? pages : { unknown: true }) }
+}
+
+/** What a record with no page list can tell: the order alone, or the count. */
+function fromFingerprint<F extends PlanFile>(plan: NotefilPlan<F>, previous: ExternalPart): PartChangeWhy {
+  const now = plan.files.map((f) => f.fileId)
+  const scan = [...plan.files].sort(bySortOrder)
+  if (partFingerprint(scan) === previous.fingerprint) return orderChange(scan.map((f) => f.fileId), now, now)
+  const before = previous.pages
+  return before === undefined || before === now.length ? {} : { count: { now: now.length, before } }
+}
+
+function comparePages(now: ReadonlyArray<SentPage>, before: ReadonlyArray<SentPage>): PartChangeWhy {
+  const hashBefore = new Map(before.map((p) => [p.id, p.hash]))
+  const ids = new Set(now.map((p) => p.id))
+  const places = (keep: (page: SentPage, at: number) => boolean): number[] =>
+    now.flatMap((page, at) => (keep(page, at) ? [at + 1] : []))
+  const isNew = (page: SentPage) => !hashBefore.has(page.id)
+  // Another scan of the page: it stands where the file has a page that is gone.
+  const tookPlace = (page: SentPage, at: number) => isNew(page) && at < before.length && !ids.has(before[at].id)
+  const rescanned = places(tookPlace)
+  const added = places((page, at) => isNew(page) && !tookPlace(page, at))
+  const edited = places((page) => !isNew(page) && hashBefore.get(page.id) !== page.hash)
+  const removed = before.filter((p) => !ids.has(p.id)).length - rescanned.length
+  return {
+    ...(edited.length > 0 ? { edited } : {}),
+    ...(rescanned.length > 0 ? { rescanned } : {}),
+    ...(added.length > 0 ? { added } : {}),
+    ...(removed > 0 ? { removed } : {}),
+    ...orderChange(
+      before.map((p) => p.id).filter((id) => ids.has(id)),
+      now.map((p) => p.id).filter((id) => hashBefore.has(id)),
+      now.map((p) => p.id),
+    ),
+  }
+}
+
+/** Whether the pages both lists hold lie in another order, and which two
+ *  changed place when it is exactly two. Places are counted in `all`. */
+function orderChange(before: ReadonlyArray<string>, after: ReadonlyArray<string>, all: ReadonlyArray<string>): PartChangeWhy {
+  const moved = after.filter((id, at) => before[at] !== id)
+  if (moved.length === 0) return {}
+  if (moved.length !== 2) return { reordered: true }
+  return { reordered: true, swapped: [all.indexOf(moved[0]) + 1, all.indexOf(moved[1]) + 1] }
+}
+
+/** A plan's pages as the record keeps them (`ExternalPart.sent`). */
+export function sentPagesOf(plan: NotefilPlan): SentPage[] {
+  return plan.files.map((f) => ({ id: f.fileId, hash: f.contentHash }))
 }
 
 export function summarizeChanges(
@@ -266,6 +338,9 @@ export function summarizeChanges(
     heldInArchive: held.filter((p) => ours.has(p.key)).map((p) => p.key),
     trimmed: Object.fromEntries(
       planned.filter((p) => p.change !== "unchanged" && trimmed[p.plan.key]).map((p) => [p.plan.key, trimmed[p.plan.key]]),
+    ),
+    why: Object.fromEntries(
+      planned.flatMap((p) => (p.change === "changed" && p.previous ? [[p.plan.key, whyChanged(p.plan, p.previous)]] : [])),
     ),
   }
 }
@@ -299,7 +374,7 @@ export function readExternalParts(value: unknown): ExternalPart[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((v: unknown) => {
     if (typeof v !== "object" || v === null) return []
-    const { key, label, filename, notefilId, fingerprint, uploadedAt, kept, pages } = v as Record<string, unknown>
+    const { key, label, filename, notefilId, fingerprint, uploadedAt, kept, pages, sent } = v as Record<string, unknown>
     if (typeof key !== "string" || typeof fingerprint !== "string") return []
     return [
       {
@@ -311,9 +386,16 @@ export function readExternalParts(value: unknown): ExternalPart[] {
         uploadedAt: typeof uploadedAt === "string" ? uploadedAt : "",
         ...(kept === true ? { kept: true } : {}),
         ...(typeof pages === "number" ? { pages } : {}),
+        ...(Array.isArray(sent) && sent.every(isSentPage) ? { sent } : {}),
       },
     ]
   })
+}
+
+function isSentPage(value: unknown): value is SentPage {
+  if (typeof value !== "object" || value === null) return false
+  const { id, hash } = value as Record<string, unknown>
+  return typeof id === "string" && typeof hash === "string"
 }
 
 /** Parts a sync that started at `since` uploaded (not kept, not from an earlier sync). */

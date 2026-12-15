@@ -25,7 +25,7 @@ import type {
   IngestWarning,
 } from "../types"
 import { entryCompleteFlag } from "./complete-flag"
-import { choosePages, diffNotefils, isSiblingFile, planNotefils, recordPart } from "./notefil-plan"
+import { choosePages, diffNotefils, isSiblingFile, planNotefils, recordPart, sentPagesOf } from "./notefil-plan"
 import type { PlannedPart } from "./notefil-plan"
 import { CreatePage } from "./pages/create"
 import { EntryPage } from "./pages/entry"
@@ -303,6 +303,7 @@ export async function runIngestFlow(
       fingerprint: plan.fingerprint,
       uploadedAt: new Date().toISOString(),
       pages: plan.files.length,
+      sent: sentPagesOf(plan),
     })
     // After every part, so a sync that stops halfway resumes where it was.
     await saveSyncState(payload, { externalParts: parts })
