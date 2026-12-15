@@ -89,13 +89,12 @@ export interface MusicRegion {
 export interface ExtractStageInput {
   /** Cleaned image as a PNG buffer (from the clean stage result). */
   cleanedBuffer: Buffer
-  /** When true, use Vision AI for symbol detection instead of template matching only. */
-  forceVision?: boolean
   /** Page classification from the orient stage. When "cover", PaddleOCR is
    *  prone to returning garbage (light grey italic serif text inside a photo
    *  collage gets misread as fragments of the rotated handwriting in the
    *  thumbnails). The extract stage uses this hint to fall back to Vision OCR
-   *  whenever Paddle's output looks too thin to be the real page text. */
+   *  (a vision model on our own machines, when one is installed) whenever
+   *  Paddle's output looks too thin to be the real page text. */
   imageType?: ImageType
   /** Optional OCR provider override. Defaults to the Paddle workhorse
    *  (`detectWithPaddle`). Used by tests and future per-run provider selection;
@@ -824,8 +823,8 @@ export async function executeExtractStage(
       ? templateDetection.clef.clef
       : undefined
 
-  // Vision AI when explicitly requested, or as a cover-page fallback when
-  // PaddleOCR returns suspiciously little text. Light-grey italic serif text
+  // Vision OCR as a cover-page fallback when PaddleOCR returns
+  // suspiciously little text. Light-grey italic serif text
   // on cover pages (esp. inside photo collages) often defeats Paddle, leaving
   // the title and credits unreadable downstream. A real cover carries dozens
   // of letters across title + subtitle + credits; far less than that signals
@@ -843,7 +842,10 @@ export async function executeExtractStage(
     ? { photoRegionsMasked: photoDetection.regions.length }
     : {}
 
-  if (input.forceVision || paddleLooksThinForCover || photoMaskedCover) {
+  // The vision model is one on our own machines (`@notegruva/vlm`): a page
+  // never goes to a model vendor. None is installed, so today this answers
+  // null and Paddle's reading stands.
+  if (paddleLooksThinForCover || photoMaskedCover) {
     const visionText = await timed(tctx("ocr.vision"), () =>
       detectWithVision(ocrBuffer, input.vlm, input.context),
     ).catch(() => null)
@@ -853,7 +855,7 @@ export async function executeExtractStage(
       // avoids attaching wrong heights to real lines. The photo-masked-cover
       // path keeps the Paddle merge: it has reliable boxes after masking and
       // we want to preserve them for downstream layout heuristics.
-      const useVisionOnly = paddleLooksThinForCover && !input.forceVision && !photoMaskedCover
+      const useVisionOnly = paddleLooksThinForCover && !photoMaskedCover
       const mergedLines = useVisionOnly
         ? buildLinesFromVisionOnly(visionText, pageHeight)
         : mergeVisionWithPaddle(visionText, basePaddleOcrLines, pageHeight)

@@ -622,10 +622,11 @@ export const files = pgTable(
   staleClaims: integer("stale_claims").notNull().default(0),
   // How the next worker that claims this page reads it again, set by a re-run
   // a person starts (lib/rerun-pages.ts): `raw` runs orient, clean and OCR
-  // from the raw scan ("Kjør OCR + analyse på nytt"), `vision` runs only OCR
-  // with the vision model ("Kjør AI OCR"). Null: the queue's usual path.
-  // Cleared in the write that marks the page done.
-  rerunMode: text("rerun_mode").$type<"raw" | "vision">(),
+  // from the raw scan ("Kjør OCR + analyse på nytt"). Null: the queue's usual
+  // path. Cleared in the write that marks the page done. `vision` ("Kjør AI
+  // OCR") was a second value until 2026-12-15; a row that still has it is
+  // read on the usual path.
+  rerunMode: text("rerun_mode").$type<"raw">(),
   errorMessage: text("error_message"),
   // Source-PDF fan-out: a PDF upload stores the whole document once (under
   // `sourceId`, blob category "source") and inserts one `pending` page row per

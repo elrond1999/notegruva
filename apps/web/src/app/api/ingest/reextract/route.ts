@@ -90,7 +90,6 @@ export async function POST(request: Request) {
   const queued = await queuePagesForRerun(
     noteSetId,
     validFiles.map((f) => f.id),
-    "raw",
   )
   if (queued.length === 0) {
     return Response.json({ message: "No files to reprocess" })

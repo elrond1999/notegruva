@@ -58,7 +58,6 @@ export const MANUAL_ACTIONS = [
   "page.duplicate.unlink",
   "page.duplicate.swap",
   "page.image.edit",
-  "page.ocr.rerun",
   "page.delete",
   "pages.move",
   "pages.move-to-staging",

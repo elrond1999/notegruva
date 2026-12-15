@@ -74,10 +74,10 @@ describe("executeExtractStage with photo masking on cover", () => {
     // staves but their photo bands fool the projection-profile detector.
     expect(result.musicRegions).toEqual([])
 
-    // The Vision-OCR upgrade only fires when ANTHROPIC_API_KEY is set;
-    // without it, Paddle falls back and special characters (`å`) get
-    // dropped. The strict assertion only runs when Vision was actually
-    // invoked.
+    // The Vision-OCR upgrade only fires when a vision model on our own
+    // machines is installed (none is); without it, Paddle's reading stands
+    // and special characters (`å`) get dropped. The strict assertion only
+    // runs when Vision was actually invoked.
     if (result.symbolSource === "vision") {
       expect(result.ocrText).toMatch(/DET\s+GÅR\s+ET\s+FESTTOG/i)
     }
@@ -173,7 +173,7 @@ describe("executeExtractStage with music region filtering", () => {
     expect(result.ocrText).not.toMatch(/Tempo di marcia/i)
     expect(result.ocrText).not.toMatch(/WASSAIL SONG/i)
 
-    // Vision should NOT be called (no forceVision)
+    // No vision model read this page
     expect(result.symbolSource).not.toBe("vision")
   })
 })

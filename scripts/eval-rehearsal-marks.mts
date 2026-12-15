@@ -10,9 +10,12 @@
  *   initial ("E"). Haiku 4.5 invented letters on 4 of these in prod
  *   (ABC, GHI, E, S): this is the false-positive guard.
  *
- * Only MODE=local runs since 2026-11-20: the other two send real pages to a
- * model vendor, which the licence does not allow. They are described here as
- * the record of how the baselines were measured.
+ * Only MODE=local runs since 2026-11-20: the other two sent real pages to a
+ * model vendor, which the licence does not allow. The vendor providers were
+ * removed on 2026-12-15 (docs/spec/organizations.md, *Model vendors get text,
+ * never a page*), so those two modes have nothing to call. They are described
+ * here as the record of how the baselines were measured, and the code stays
+ * for the day a vision model runs on our own machines.
  *
  * Modes (env MODE):
  *   local (default) — `detectRehearsalMarksLocal`, the free pixel+OCR path.
@@ -20,8 +23,7 @@
  *     (Oct 2026): it misses the tuba page's E and finds nothing on the
  *     workbook page; don't let it drop below that.
  *   vlm — `detectRehearsalMarksWithVision` through the real banding path.
- *     Needs the provider's API key; mind org rate limits (GAP_MS).
- *     Haiku 5.5 baseline: 24/24 (REPS=2).
+ *     Haiku 5.5 baseline, measured before the rule: 24/24 (REPS=2).
  *   single-shot — one full-resolution image straight to the provider,
  *     bypassing banding. The experiment that decides whether a provider
  *     needs banding at all (per docs/spec.md). Haiku 5.5: 34/36 (REPS=3),
@@ -29,8 +31,6 @@
  *
  * Usage:
  *   pnpm --filter @notegruva/core exec tsx ../../scripts/eval-rehearsal-marks.mts
- *   MODE=vlm ANTHROPIC_API_KEY=... pnpm --filter @notegruva/core exec tsx ../../scripts/eval-rehearsal-marks.mts
- *   MODE=single-shot VLM_PROVIDER=gemini GEMINI_API_KEY=... REPS=2 GAP_MS=13000 ...
  *
  * Pages are fetched from their public cleaned-blob URLs on first run and
  * cached in data/eval-pages/. A 403 there means the page was deleted from

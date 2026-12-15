@@ -16,10 +16,6 @@ const FIXTURES = privateFixtures(join(dirname(fileURLToPath(import.meta.url)), "
 
 const originalProvider = process.env.VLM_PROVIDER
 
-// Disable the rehearsal-VLM call spacing — it exists to stay under prod API
-// rate limits and would serialize these fake-provider tests for seconds.
-process.env.REHEARSAL_VLM_MIN_GAP_MS = "0"
-
 function useFake(transcribe: (req: VlmRequest) => Promise<string | null>): VlmRequest[] {
   const seen: VlmRequest[] = []
   const fake: VlmProvider = {
@@ -74,7 +70,7 @@ describe("detectRehearsalMarksWithVision routes through the registered VLM provi
   })
 
   it("takes the last array when the model reasons in prose first", async () => {
-    // Real Haiku 5.5 reply shape (Christmas Suite workbook page).
+    // A reply shape a thinking model really gave.
     useFake(async () => 'The boxed letters are [A] and [B] in each piece.\n\nListing them:\n\n["A", "B", "A", "B"]')
     expect(await detectRehearsalMarksWithVision(Buffer.from("img"))).toEqual(["A", "B"])
   })
@@ -83,7 +79,7 @@ describe("detectRehearsalMarksWithVision routes through the registered VLM provi
     useFake(async () => {
       throw new Error("boom")
     })
-    // Swallowing errors here is what let a 429 storm masquerade as
+    // Swallowing errors here is what let failed calls masquerade as
     // letterless pages and flag complete voices as missing pages.
     await expect(detectRehearsalMarksWithVision(Buffer.from("img"))).rejects.toThrow("boom")
   })
@@ -101,8 +97,9 @@ describe("detectRehearsalMarksWithVision routes through the registered VLM provi
 })
 
 describe("detectRehearsalMarksWithVision bands large pages", () => {
-  // A real prod-sized scan (4676×6613) — far over the API's ~1.15MP
-  // per-image budget, so the detector must split it into two bands.
+  // A real prod-sized scan (4676×6613), far over the ~1.15MP per-image
+  // budget of a model that resamples, so the detector must split it into
+  // two bands.
   const page = hasPrivateFixtures ? readFileSync(join(FIXTURES, "loch-lomond-baritone-2-flipped.png")) : Buffer.alloc(0)
 
   it.skipIf(!hasPrivateFixtures)("queries two overlapping bands and unions their letters in order", async () => {
@@ -110,7 +107,7 @@ describe("detectRehearsalMarksWithVision bands large pages", () => {
     const seen = useFake(async () => (call++ === 0 ? '["K", "L"]' : '["L", "M", "N"]'))
     const result = await detectRehearsalMarksWithVision(page)
     expect(seen).toHaveLength(2)
-    // Each band is pre-resized to the API budget, not the original buffer.
+    // Each band is pre-resized to the budget, not the original buffer.
     for (const req of seen) {
       expect(req.image.length).toBeLessThan(page.length)
       expect(req.image.equals(page)).toBe(false)
@@ -174,6 +171,14 @@ describe("every VLM call is recorded as an llm.call timing event", () => {
     expect(events).toHaveLength(1)
     expect(events[0].success).toBe(false)
     expect(events[0].detail).toMatchObject({ task: "ocr-vision", error: "429 rate limited" })
+  })
+})
+
+describe("with no vision model installed", () => {
+  it("both vision tasks answer null, also for work that may use AI", async () => {
+    delete process.env.VLM_PROVIDER
+    expect(await detectWithVision(Buffer.from("img"))).toBeNull()
+    expect(await detectRehearsalMarksWithVision(Buffer.from("img"))).toBeNull()
   })
 })
 

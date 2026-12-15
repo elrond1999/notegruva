@@ -34,9 +34,8 @@ or a decision changes.
 | PlanetScale | the whole database (shared cluster `shared`, database `notegruva`; billed through Cloudflare, which does not see the data). Neon until 2026-11-16 | `eu-central-1` (Frankfurt), from the host in `DATABASE_URL` |
 | AWS S3 | all scans and page images | `eu-west-1`, see `fly.toml` |
 | Cloudflare | inbound mail (Email Worker), outbound mail (`lib/mail.ts`), marketing site | global |
-| Anthropic | page images and OCR text (`packages/vlm`) | US |
+| Anthropic | OCR text only, for orgs with the `ai` flag: the header lines of cover and overview pages (words outside the music regions), from the analyze stage. Never a page image | US |
 | Sentry | error events from web and the Email Worker. Rule in spec, *Operational alerting*: ids only, never emails, scans or OCR text | not in the repo; the Sentry MCP can tell (`find_organizations` gives the region URL) |
-| Google Gemini | page images, only when `VLM_PROVIDER` selects it. Not in use | n/a |
 
 OCR (Paddle, Tesseract) runs inside our own container: no vendor.
 Styreportalen is not a sub-processor: the band tells us to push its data there.
@@ -61,11 +60,12 @@ Why: sheet music is licensed, and the owner does not want it sent to an AI
 vendor on a general basis (risk of use for model training).
 
 - The flag is `ai` on WorkOS's *Feature Flags* page (org metadata until 2026-12-10; see spec, *AI is opt-in per organization*). An org no rule serves has no AI. The owner sets it in the WorkOS dashboard, one org at a time: *Everyone else* stays False, or every org's pages go to the vendor.
-- Without it, all three model calls are skipped: `ocr-vision` and `rehearsal-marks` (page image) and `analyze-metadata` (OCR text). Nothing from the org reaches Anthropic or Gemini.
+- Without it, the one vendor call is skipped: `analyze-metadata` (OCR text, in the analyze stage). Nothing from the org reaches Anthropic.
 - Enforced by an ambient policy (`@notegruva/core/ai-policy`): the web app's default is "no AI", and `withOrgFeature(orgId, "ai", fn)` / `withNoteSetFeature` (`apps/web/src/lib/org-features.ts`) open a scope per org. Unwrapped work sends nothing.
 - New orgs, demo orgs included, start without the flag.
 - The base agreement does not list any AI vendor and does not cover AI processing. No in-app terms for AI: the owner agrees with each org directly before enabling the flag.
 - A new feature that sends org data to a model must call `aiAllowed()` before the call and run inside a `withOrgFeature(orgId, "ai", fn)` scope.
+- **Text only (owner, 2026-12-15).** A model vendor may get text, never a page image, in production as well as in development: not a full page, a band, a crop or a masked copy. The text is the words OCR read outside the music regions (title, credits, part names, headings), so no lyrics (owner confirmed that line the same day). A task that must see the page needs an open model run on our own machines (none is) or a method that is no AI. So propose new AI features on OCR text only, and never masking as a way to send a page to a vendor. Built on 2026-12-15 (`docs/changes/archive/2026-12-15-text-only-ai/`): the two image calls (`ocr-vision`, `rehearsal-marks`) and the vendor providers are gone, and `packages/vlm/src/vendor-sdk-imports.test.ts` fails when a file other than the analyze stage imports a vendor SDK. Spec: `organizations.md`, *Model vendors get text, never a page*.
 
 ## Development agents count as an AI vendor (owner rule, 2026-11-20)
 

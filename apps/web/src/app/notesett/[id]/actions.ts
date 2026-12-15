@@ -10,7 +10,6 @@ import { getStorage, detectModeFromUrl, type BlobStorage } from "@/lib/storage"
 import { saveTypedMetadata, type MetadataEdit } from "@/lib/typed-metadata"
 import { requireNoteSetOrgId, requireEditableNoteSet, requireEditableFile, assertNotSyncLocked } from "@/lib/note-set-access"
 import { logger } from "@/lib/log"
-import { orgHasFeature } from "@/lib/org-features"
 import { refreshVoiceSummary } from "@/lib/voice-summary"
 import { withAuth } from "@workos-inc/authkit-nextjs"
 import { getOrganizationName } from "@/lib/auth"
@@ -422,33 +421,6 @@ async function storeEditedImages(
       updatedAt: new Date(),
     })
     .where(eq(files.id, fileId))
-}
-
-export async function rerunVisionOcr(fileId: string) {
-  const { orgId } = await requireEditableFile(fileId)
-  // "Vision" is the AI model: nothing to run for an org that has not opted in.
-  if (!(await orgHasFeature(orgId, "ai"))) return
-  const file = await db.query.files.findFirst({
-    where: eq(files.id, fileId),
-    columns: { noteSetId: true, cleanedBlobUrl: true },
-  })
-  if (!file?.cleanedBlobUrl) return
-  const seen = await observe(file.noteSetId, [fileId])
-
-  // A worker reads the page with the vision model (lib/rerun-pages.ts): the
-  // web machine runs no OCR. The page shows as processing; the set's status
-  // is left alone, since the drain's ready-check only analyses the set again
-  // when its last run ended well (after a failed run it waits for a re-run
-  // by hand, and a status set here would never be cleared).
-  const { queuePagesForRerun } = await import("@/lib/rerun-pages")
-  const queued = await queuePagesForRerun(file.noteSetId, [fileId], "vision")
-  if (queued.length > 0) {
-    const { kickProcessing } = await import("@/lib/ingest-kick")
-    await kickProcessing(file.noteSetId, orgId)
-  }
-
-  await recordManualAction({ action: "page.ocr.rerun", orgId, noteSetId: file.noteSetId, fileIds: [fileId], seen })
-  revalidatePath(`/notesett/${file.noteSetId}`)
 }
 
 /**

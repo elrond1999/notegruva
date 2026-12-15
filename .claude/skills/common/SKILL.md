@@ -283,6 +283,14 @@ ${PIPESTATUS[0]}` status check prints nothing and reads as success.
   more always pass). `REQUIRE_TEST_DB` did nothing until it was listed
   (2026-11-10). Check with the variable set and the task run through turbo,
   not with `vitest` directly.
+- **A test that reads other packages' source needs its own CI step.** CI picks
+  tests per package (`turbo --affected`), so a repo-wide rule test only runs
+  when its own package counts as affected: a test in `packages/vlm` does not
+  run for a change in `apps/web` or `packages/core`. Give such a test an
+  unconditional step in `ci.yml`, as `vendor-sdk-imports.test.ts` has
+  (2026-12-15). The web app's `src/test/` rules are safe: every package
+  change affects the web app. A PR that changes only `scripts/`, `apps/omr`,
+  `apps/email-worker` or `apps/marketing` does not start `ci.yml` at all.
 - `actionlint .github/workflows/ci.yml` is installed (Homebrew) and also runs
   shellcheck on the `run:` blocks.
 - The step timings of a past run: `gh run view <id> --json jobs`, and

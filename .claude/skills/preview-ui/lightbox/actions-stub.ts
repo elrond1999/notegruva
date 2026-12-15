@@ -15,7 +15,6 @@ export const setPageVerdict = async (
     new CustomEvent("stub-verdict", { detail: { fileId, verdict, useInstead } }),
   );
 };
-export const rerunVisionOcr = noop;
 export const rerunAnalysis = noop;
 export const updatePageCategory = noop;
 export const updateCoverFile = noop;

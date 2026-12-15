@@ -370,6 +370,15 @@ node ../../.claude/skills/preview-ui/shot.mjs --port 61178 --out ../../tmp/shots
 lsof -ti :61178 | xargs -r kill
 ```
 
+**The lightbox's "Flere handlinger" menu** is checked here too, so never say a change to
+it "needs a real note set". Start the harness (`preview_start` with `lightbox-harness`
+in the desktop app), open `iframe.html?id=lightbox--set-on-page-with-versions&viewMode=story`,
+click "Flere handlinger", then "Kjør på nytt" for its submenu, and read the `menuitem`
+names (2026-12-15: "Analyse" and "OCR + Analyse", after "Kjør AI OCR" was removed). The
+`Set…` stories pass a `noteSetId`, which the "Kjør på nytt" entry needs. A server action
+removed from `app/notesett/[id]/actions.ts` must leave `lightbox/actions-stub.ts` too:
+nothing type-checks the stub, so a stale export stays unseen.
+
 **Check scripts** for the harness, run from `apps/web` while it is up; each prints
 `ok` / `FAIL` lines and exits 1 on a failure: `lightbox/keys-check.mjs` (the keys:
 W A S D like the arrows, N for a new scan, no move after a verdict, the "Alle sider er

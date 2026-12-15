@@ -1446,7 +1446,7 @@ The layers that show the splash are listed under *A blank or stuck page in the w
    .claude/skills/diagnose/prod-sql.sh "select a.created_at logged, round(extract(epoch from (sr.updated_at - a.created_at))) work_s from manual_actions a join stage_runs sr on sr.file_id = a.file_ids->>0 and sr.stage = 'extract' where a.action = '<action>' and a.created_at > now() - interval '2 days' order by 1 desc limit 15"
    ```
    On 2026-11-12 this gave 8 to 19 s for `page.image.edit`: `applyImageEdit` ran `executeExtractStage` (OCR) in the request. Fixed by queueing the read for the workers (docs/spec.md, *Image edits* and *Fast requests on the web machine*).
-3. Grep the action for `executeExtractStage`, a vision call or an awaited Phase 2. `fly.toml` says `web` runs no OCR; any such call in `apps/web/src/app/**/actions.ts` breaks that. `rerunVisionOcr` still does (known).
+3. Grep the action for `executeExtractStage`, a vision call or an awaited Phase 2. `fly.toml` says `web` runs no OCR; any such call in `apps/web/src/app/**/actions.ts` breaks that. (`rerunVisionOcr`, the last one that did, was removed on 2026-12-15 with the "Kjør AI OCR" button.)
 
 4. Was the web vCPU throttled? This is the usual cause when steps 1 to 3 find nothing. `shared-cpu-1x` runs on a CPU balance and is cut to 1/16 of a CPU when it hits 0, and a fresh machine (every deploy) starts at about 4,500 instead of 50,000. Read balance, throttle, busy CPU and responses per minute with the read-only `fly-metrics.sh` (it sends the `FlyV1` token; `Bearer` gives 401):
    ```bash
@@ -1772,9 +1772,9 @@ cd apps/web && source .env.local && psql "$DATABASE_URL" -c "<query>"
 | `extract` | per file | whole OCR stage (sum of the `ocr.*` sub-passes + filtering) |
 | `ocr.paddle-base` | inside extract | primary PaddleOCR pass; `detail.masked` = photo-masked |
 | `ocr.secondary` | inside extract | 1800/2400px upscaled passes (combined) |
-| `ocr.vision` | inside extract | Claude Vision fallback (covers / forced) |
+| `ocr.vision` | inside extract | vision model fallback on covers. No model is installed since 2026-12-15 (a page never goes to a vendor), so new rows are a few ms and found nothing; rows before 2026-11-13 are real vendor calls |
 | `rehearsal.local` | inside clean | local rehearsal-mark detection (pixel candidates + Paddle on crops); `success=false` rows mean the page's letters came back unknown unless the VLM fallback rescued it |
-| `rehearsal.vlm` | inside clean | VLM fallback for rehearsal marks, fired only when local found nothing/errored (`detail.trigger`); rate-limited via `REHEARSAL_VLM_MIN_GAP_MS` |
+| `rehearsal.vlm` | inside clean | VLM fallback for rehearsal marks, fired only when local found nothing/errored (`detail.trigger`). No model is installed since 2026-12-15, so new rows are a few ms and found nothing |
 | `symbol.template` / `music-regions` / `dhash` / `photo-detect` | inside extract | analysis sub-passes |
 | `preview` | per file | 600px preview render |
 | `upload.cleaned` / `upload.preview` | per file | blob writes to S3/local |

@@ -36,7 +36,7 @@ All image processing runs in-memory and returns buffers (no temp files), so it's
 - **Skew**: Cross-correlates horizontal projection profiles from left and right strips to measure rotation, with sub-pixel parabolic interpolation.
 - **Apply**: Runs crop and rotation in a single sharp pipeline, returns a PNG buffer.
 
-**OCR** (`src/ocr/`): PaddleOCR PP-OCRv5 (primary, via `ppu-paddle-ocr`) with PP-OCRv4 fallback (`@gutenye/ocr-node`). Tesseract provides an additional text-quality signal for orientation detection. Claude Vision API handles musical symbol detection when template matching isn't confident.
+**OCR** (`src/ocr/`): PaddleOCR PP-OCRv5 (primary, via `ppu-paddle-ocr`) with PP-OCRv4 fallback (`@gutenye/ocr-node`). Tesseract provides an additional text-quality signal for orientation detection. Musical symbols (clefs, key signatures) come from template matching. No page image goes to an AI model vendor.
 
 **Library** (`src/library/`): Deterministic naming (`<song>--arr-<arranger>/<instrument>-<part>.png`).
 
