@@ -39,6 +39,9 @@ export async function runRole(role: Role) {
       const page = await context.newPage()
       let errors = 0
       page.on("pageerror", () => { errors++ })
+      page.on("requestfailed", request => {
+        if (request.resourceType() === "script" && new URL(request.url()).origin === origin) errors++
+      })
       const checks: Record<string, number> = {}
       for (const path of ["/notesett", "/filer?fane=usorterte", "/notestudio"]) {
         phase = path
@@ -46,6 +49,14 @@ export async function runRole(role: Role) {
         checks[path] = response?.status() ?? 0
         if (!response?.ok() || page.url() !== origin + path || await page.getByText(/Application error|server-side exception/i).count()) {
           return { ok: false, phase, checks }
+        }
+        const heading = path === "/notesett" ? "Notesett" : path === "/notestudio" ? "MusicXML" : "Usorterte sider"
+        await page.getByRole("heading", { name: heading, exact: true }).waitFor({ state: "visible", timeout: 8000 })
+        // The studio heading is client-only. On server-rendered lists also
+        // require the refresh component to have mounted on this document.
+        if (path !== "/notestudio") {
+          await page.waitForFunction(() => performance.getEntriesByName("notegruva:refresh-mounted").length > 0,
+            undefined, { timeout: 8000 })
         }
       }
       for (const path of ["/api/activity", "/api/dev/pipeline"]) {

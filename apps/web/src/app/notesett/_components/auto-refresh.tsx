@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation"
 export function AutoRefresh({ active, intervalMs = 5000 }: { active: boolean; intervalMs?: number }) {
   const router = useRouter()
   useEffect(() => {
+    performance.mark("notegruva:refresh-mounted")
     if (!active) return
     const timer = setInterval(() => router.refresh(), intervalMs)
     return () => clearInterval(timer)

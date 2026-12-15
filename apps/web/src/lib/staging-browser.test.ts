@@ -20,6 +20,7 @@ it.each(["admin", "member"] as const)("checks %s permissions and revokes even on
   mocks.login.mockResolvedValue(auth)
   let current = ""
   const page = {
+    getByRole: () => ({ waitFor: vi.fn() }), waitForFunction: vi.fn(),
     on: vi.fn(), goto: async (url: string) => { current = url; return { ok: () => true, status: () => 200 } },
     url: () => current, getByText: () => ({ count: () => 0 }),
   }
@@ -36,6 +37,7 @@ it.each(["admin", "member"] as const)("checks %s permissions and revokes even on
   try {
     const report = await runRole(role)
     expect(report.ok).toBe(true)
+    expect(page.waitForFunction).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(report)).not.toContain("hidden")
     adminStatus = role === "member" ? 200 : 403
     expect((await runRole(role)).ok).toBe(false)
