@@ -10,6 +10,7 @@ kill_timeout = '1m0s'
     NEXT_PUBLIC_WORKOS_REDIRECT_URI = 'https://notegruva-elrond1999.fly.dev/callback'
 
 [env]
+  STAGING_QA_PUBLIC_KEY = "MCowBQYDK2VwAyEAJqyLCIsn9FDzSU4vdbVB12voGxkEO0BSNO3cwJ6CbOM="
   NOTESTUDIO_ENABLED = "true"
   STUDIO_HOMR_WORKERS = "true"
   APP_URL = 'https://notegruva-elrond1999.fly.dev'

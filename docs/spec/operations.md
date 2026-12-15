@@ -12,6 +12,29 @@ Store an app-scoped Fly deploy token as `FLY_STAGING_API_TOKEN` in the GitHub `s
 
 Staging uses a private Tigris bucket behind `local` storage references, so the web app and on-demand workers share the same blobs. The `library` prefix and existing `local:///` references still address those objects. `NOTEGRUVA_APPROVED_ORGANIZATION_ID` limits app access to active members of the staging organization and disables demo signup.
 
+### Automated staging sign-in
+
+Run `node apps/web/scripts/staging-check.mjs member` or `admin` with
+`STAGING_QA_SIGNER` pointing to the authorized workspace's private Ed25519
+key. The public key is in the staging configuration. The private key never
+leaves the test workspace. Rotate the public key to replace a lost signer.
+
+The staging server accepts only a time-limited signature for a fixed role.
+The replay cache and concurrency limit are per process. No target URL,
+script, login cookie or page data crosses this interface. The runner uses
+the WorkOS SDK with a dedicated account, checks the user, organization and
+role, opens a fresh mobile browser context, and revokes its session on exit.
+It checks the archive, unsorted files, Notestudio and activity, and expects
+the pipeline status API to return 403 for a member and 200 for an admin.
+The browser is restricted to same-origin GET requests without sheet images.
+
+The staging-only Fly secret `STAGING_QA_ACCOUNTS` is a JSON object with
+`client` and `org` identifiers and one object per configured role containing
+`user` (the pinned WorkOS user ID), `email` and `password`. Missing roles
+fail closed. Never put this value in Git, tickets or logs. Disable by
+removing the secret and redeploying. Disable the test accounts in WorkOS
+to revoke their access independently.
+
 ### Environment variables
 
 | Variable | Default | Purpose |
