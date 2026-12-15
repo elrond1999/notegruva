@@ -30,6 +30,7 @@ function page(fileId: string, sortOrder: number, voice: number, approved: boolea
     sortOrder,
     contentHash: `hash-${fileId}`,
     approved,
+    analysis: null,
   }
 }
 

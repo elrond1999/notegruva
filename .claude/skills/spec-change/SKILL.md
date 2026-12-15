@@ -28,6 +28,15 @@ propose it.
 1. Read the sections of `use-cases.md` and `docs/spec/` the change touches, and
    look in `docs/changes/` for an open folder on the same area, and in
    `docs/ideas/` for a parked one (move it back instead of starting over).
+   A proposal another session is writing may be on a branch that is not
+   pushed: `ls .claude/worktrees/*/docs/changes/` from the main checkout
+   (or `ls ../*/docs/changes/` from a worktree) finds it. Read its proposal
+   in full, not only the headings: on 2026-12-15 its *Existing sets* section
+   said one set's archive files were right, and a count here had that set as
+   wrong until the other session pointed it out. Read its delta, and
+   where both touch one section, add a paragraph instead of editing a
+   sentence the other delta changes (2026-12-15, `archive-page-order` beside
+   `song-book-page-order`).
 2. `cp -r docs/changes/_template docs/changes/<name>` and fill in `proposal.md`
    and `delta.md`. Leave `tasks.md` as it is for now.
 3. In the delta, quote the real sentences that go away. Do not write the delta
@@ -46,6 +55,10 @@ propose it.
    title ("### Changed (step 1): ..."), never with a `## Step 1` heading. And
    an entry of a later step cannot quote text an earlier step adds, since the
    documents do not hold it yet: write it as "Added".
+   The check reads only `docs/use-cases.md` and `docs/spec/*.md`. A delta
+   entry for an older document (`docs/specs/`, `docs/plans/`) must not use
+   "Was:": label its quotes "Old text:" and "New text:" and check them with
+   `grep -c -F '<sentence>' <file>` (2026-12-15).
 4. Write no code. A spike to answer a question is fine: keep it out of the PR
    and put what it showed under *Decisions*. When the spike measures a rule on
    production data, take "before" and "after" from the same freshly read
@@ -91,6 +104,14 @@ propose it.
    the fix changes what the owner approved, ask again.
 4. A decision a reviewer would ask about goes under *Decisions* in the proposal
    and is kept as a review note (the `review-notes` skill).
+5. A change that may only ship after something else gets a "Before the merge"
+   section in `tasks.md`, and each item names the action and who does it
+   ("the owner runs Analyse on the set X"), not only "after change Y ships".
+   The PR hook refuses a PR while the folder is open, so an unticked item there
+   holds back the PR itself: tell the owner the exact step that is left. On
+   2026-12-15 the owner merged the other change and said to go on, but the
+   gate also needed an Analyse on one set in production, which nobody had
+   been asked to run.
 
 ## 4. Fold in and archive
 
@@ -105,6 +126,9 @@ In the same PR as the code:
    the prose entries as MANUAL to do by hand. Afterwards grep the documents for
    the old words (status names, column names): the delta misses some (on
    2026-12-14 `storage-and-database.md` still listed the dropped columns).
+   Then `python3 .claude/skills/spec-change/check-delta.py --applied <delta.md>`
+   lists every "Becomes" and "Added" line the documents do not hold, which
+   catches a MANUAL entry that did not land.
 2. Set `Status: done` and
    `git mv docs/changes/<name> docs/changes/archive/<YYYY-MM-DD>-<name>`.
    A folder that was never committed is untracked: `git mv` fails on it, and

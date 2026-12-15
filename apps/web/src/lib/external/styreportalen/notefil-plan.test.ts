@@ -31,6 +31,11 @@ function page(
   }
 }
 
+/** A page with the order hints the analysis stored for it (`clean_analysis.pageOrder`). */
+function hinted(file: PlanFile, pageOrder: { page?: number; first?: boolean; bar?: number }): PlanFile {
+  return { ...file, analysis: { pageOrder } as NonNullable<PlanFile["analysis"]> }
+}
+
 const clarinet1 = { group: "clarinet", name: "clarinet", key: "Bb", voice: 1 }
 const clarinet2 = { group: "clarinet", name: "clarinet", key: "Bb", voice: 2 }
 
@@ -57,6 +62,39 @@ describe("planNotefils", () => {
       ["clarinet Bb 2", ["b"]],
     ])
     expect(plans.some((p) => p.stemme === "Partitur")).toBe(false)
+  })
+
+  it("puts a voice's pages in the order the set's page shows, not in scan order", () => {
+    // A stack fed with the back sides first: page 2 was scanned before page 1.
+    const plans = planNotefils([
+      hinted(page("back", 1, clarinet1), { page: 2 }),
+      hinted(page("front", 2, clarinet1), { first: true }),
+      hinted(page("late", 3, clarinet2), { bar: 60 }),
+      hinted(page("early", 4, clarinet2), { bar: 12 }),
+    ])
+    expect(plans.map((p) => [p.key, p.files.map((f) => f.fileId)])).toEqual([
+      ["clarinet Bb 1", ["front", "back"]],
+      ["clarinet Bb 2", ["early", "late"]],
+    ])
+  })
+
+  it("gives a voice the same order whatever order its pages come in", () => {
+    const pages = [
+      hinted(page("p3", 1, clarinet1), { page: 3 }),
+      hinted(page("p1", 2, clarinet1), { first: true }),
+      hinted(page("p2", 3, clarinet1), { page: 2 }),
+    ]
+    const order = (files: PlanFile[]) => planNotefils(files)[0].files.map((f) => f.fileId)
+    expect(order(pages)).toEqual(["p1", "p2", "p3"])
+    expect(order([...pages].reverse())).toEqual(["p1", "p2", "p3"])
+  })
+
+  it("keeps the score in scan order, as the set's page shows it", () => {
+    const score = (fileId: string, sortOrder: number, pageNumber: number): PlanFile =>
+      hinted({ ...page(fileId, sortOrder, null), pageCategory: "score" }, { page: pageNumber })
+    const plans = planNotefils([score("s2", 2, 1), score("s1", 1, 2)])
+    expect(plans[0].key).toBe(SCORE_KEY)
+    expect(plans[0].files.map((f) => f.fileId)).toEqual(["s1", "s2"])
   })
 
   it("drops overview pages and instrument pages without a voice", () => {
@@ -186,6 +224,22 @@ describe("diffNotefils", () => {
     const swapped = planNotefils([page("x", 2, clarinet1), page("y", 1, clarinet1)])
     expect(summarizeChanges(diffNotefils(added, parts)).changed).toEqual(["clarinet Bb 1"])
     expect(summarizeChanges(diffNotefils(swapped, parts)).changed).toEqual(["clarinet Bb 1"])
+  })
+
+  it("replaces a voice that went up in scan order once the set's page shows another order", () => {
+    const back = hinted(page("back", 1, clarinet1), { page: 2 })
+    const front = hinted(page("front", 2, clarinet1), { first: true })
+    const other = [page("x", 3, clarinet2), page("y", 4, clarinet2)]
+    const plans = planNotefils([back, front, ...other])
+    // What an upload from before recorded: the same pages, in scan order.
+    const parts = plans.map((p, i) => ({
+      ...uploaded(plans, p.key, `n${i}`),
+      fingerprint: partFingerprint([...p.files].sort((a, b) => a.sortOrder - b.sortOrder)),
+    }))
+    const changes = summarizeChanges(diffNotefils(plans, parts))
+    expect(changes.changed).toEqual(["clarinet Bb 1"])
+    // A voice whose shown order is its scan order is left alone.
+    expect(changes.unchanged).toBe(1)
   })
 
   it("never replaces a voice the entry already had (kept), even when our pages change", () => {
