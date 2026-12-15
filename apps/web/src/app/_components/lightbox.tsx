@@ -40,6 +40,7 @@ import { DISPLAY_WIDTH } from "@/lib/image-edit-geometry";
 import type { VoiceHeadingParts } from "@/lib/voice-heading";
 import { LightboxTitle, type VoiceRename } from "@/app/_components/voice-name-editor";
 import { useRouter } from "next/navigation";
+import { useVerdictHandoff } from "@/app/_components/pending-verdicts";
 import { ImageEditor } from "@/app/_components/image-editor";
 import type { ImageEdit } from "@/lib/image-edit-geometry";
 import type { RenderFailure, RenderedEdit } from "@/lib/image-edit-render";
@@ -1892,8 +1893,12 @@ export function Lightbox({
   const [verdictError, setVerdictError] = useState<string | null>(null);
   // Verdict saves since the lightbox opened. `setPageVerdict` does not
   // re-render the set's page (a render per Enter used up the web vCPU), so
-  // closing refreshes it once, after the saves are in.
-  const verdictSavesRef = useRef<Promise<unknown>[]>([]);
+  // closing hands the verdicts to the set's page, which shows them at once
+  // (pending-verdicts.ts), and refreshes it once, after the saves are in.
+  const verdictSavesRef = useRef<
+    Array<{ ids: string[]; save: Promise<unknown> }>
+  >([]);
+  const handOffVerdicts = useVerdictHandoff();
   const verdictOf = useCallback(
     (page: PageEntry): PageVerdict | null =>
       verdictOverrides.has(page.id)
@@ -2165,7 +2170,12 @@ export function Lightbox({
         : verdict === "ignored"
           ? ignoreFile(variant.id)
           : unignoreFile(variant.id);
-      if (noteSetId) verdictSavesRef.current.push(save);
+      if (noteSetId) {
+        verdictSavesRef.current.push({
+          ids: [variant.id, ...dropped.map(([id]) => id)],
+          save,
+        });
+      }
       save.catch((err: unknown) => {
         setVerdictOverrides((prev) => {
           const next = new Map(prev).set(variant.id, before);
@@ -2301,10 +2311,13 @@ export function Lightbox({
     const saves = verdictSavesRef.current;
     verdictSavesRef.current = [];
     if (saves.length > 0) {
-      void Promise.allSettled(saves).then(() => router.refresh());
+      handOffVerdicts?.({ verdicts: verdictOverrides, saves });
+      void Promise.allSettled(saves.map((s) => s.save)).then(() =>
+        router.refresh(),
+      );
     }
     onClose();
-  }, [onClose, pendingPrimaryByGroup, router]);
+  }, [onClose, pendingPrimaryByGroup, router, handOffVerdicts, verdictOverrides]);
 
   // The voice list beside the page, for the handlers below. The host builds
   // the `voicePicker` object anew on every render, so they read the flag and
