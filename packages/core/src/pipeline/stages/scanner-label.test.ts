@@ -6,7 +6,15 @@ const line = (text: string, mean = 0.98) => ({ text, mean, box: [[0,0],[50,0],[5
 
 describe("scanner header rescue", () => {
   it("supplies an explicit label through a stamp", async () => {
-    expect(await scannerLabel(image, ["March"], async () => [line("2. FLUTE")])).toBe("2. FLUTE")
+    expect(await scannerLabel(image, ["March"], async () => [line("2. FLUTE")])).toEqual({ text: "2. FLUTE" })
+  })
+  it("restores a damaged transposition only for the same part and voice", async () => {
+    const damaged = "L. TROMBONE i 0 Ba "
+    const read = async () => [line("1. TROMBONE in Bb")]
+    expect(await scannerLabel(image, [damaged], read)).toEqual({ text: "1. TROMBONE in Bb", replace: damaged })
+    for (const label of ["2. Trombone i Ba", "1. Cornet i Ba", "1. Trombone in Eb"]) {
+      expect(await scannerLabel(image, [label], read)).toBeUndefined()
+    }
   })
   it("does not reread or replace an identified part or score", async () => {
     const read = vi.fn(async () => [line("2. FLUTE")])

@@ -842,9 +842,13 @@ export async function executeExtractStage(
   if (input.foregroundHeader && input.imageType === "sheet" && musicRegions.length) {
     const label = await scannerLabel(input.foregroundHeader, truncated.map(l => l.text), runOcr)
       .catch(() => undefined)
-    if (label) {
+    if (label?.replace) {
+      for (const line of [...truncated, ...rawLines]) {
+        if (line.text === label.replace) line.text = label.text
+      }
+    } else if (label) {
       // No geometry from the uncropped PDF belongs in cleaned-page coordinates.
-      const hint = { text: label, centerY: 0, height: 0 }
+      const hint = { text: label.text, centerY: 0, height: 0 }
       truncated.unshift(hint)
       rawLines.unshift(hint)
     }
