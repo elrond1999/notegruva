@@ -64,6 +64,17 @@ propose it.
 6. Stop and give the owner: a three-line summary, the open questions, and links
    to the two files. Wait for a yes. "Not now": move the folder to `docs/ideas/`,
    set `Status: parked`, and open a PR with only that.
+   Open the summary with the problem in plain words and say that nothing is
+   built yet. Numbers from a replay come after that, each with what it means
+   (2026-12-15: the owner could not follow a status that opened with
+   measurements and asked for it bit by bit).
+   The owner may want to answer the open questions one by one. Then ask each
+   as its own question (`AskUserQuestion`): what it means in plain words, the
+   recommended choice first, and what each choice costs. Afterwards move the
+   answers to *Decisions* (say where the owner went against the
+   recommendation), write "None." under *Open questions*, and remove every
+   "(See open question N.)" from the text. An answer that changes how the work
+   ships (one PR or two) changes `tasks.md` and the delta's intro too.
 
 ## 3. Build
 
