@@ -126,6 +126,9 @@ In the same PR as the code:
    the prose entries as MANUAL to do by hand. Afterwards grep the documents for
    the old words (status names, column names): the delta misses some (on
    2026-12-14 `storage-and-database.md` still listed the dropped columns).
+   Then `python3 .claude/skills/spec-change/check-delta.py --applied <delta.md>`
+   lists every "Becomes" and "Added" line the documents do not hold, which
+   catches a MANUAL entry that did not land.
 2. Set `Status: done` and
    `git mv docs/changes/<name> docs/changes/archive/<YYYY-MM-DD>-<name>`.
    A folder that was never committed is untracked: `git mv` fails on it, and
