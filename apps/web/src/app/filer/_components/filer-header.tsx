@@ -3,7 +3,8 @@ import { Badge, Flex, TabNav, Text } from "@radix-ui/themes"
 
 export type FilerTab = "innleveringer" | "usorterte"
 
-export const FILER_TABS: FilerTab[] = ["innleveringer", "usorterte"]
+/** In tab order; the first is the default, opened by `/filer` alone. */
+export const FILER_TABS: FilerTab[] = ["usorterte", "innleveringer"]
 
 export const FILER_TAB_LABEL: Record<FilerTab, string> = {
   innleveringer: "Innleveringer",
@@ -58,7 +59,7 @@ export function FilerHeader({
       <TabNav.Root>
         {FILER_TABS.map((t) => (
           <TabNav.Link key={t} asChild active={t === active}>
-            <Link href={t === "innleveringer" ? "/filer" : `/filer?fane=${t}`}>
+            <Link href={t === FILER_TABS[0] ? "/filer" : `/filer?fane=${t}`}>
               <Flex as="span" align="center" gap="2">
                 {FILER_TAB_LABEL[t]}
                 {t === "usorterte" && unsorted > 0 && (

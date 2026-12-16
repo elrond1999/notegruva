@@ -25,18 +25,18 @@ const BATCH_LIMIT = 30
  * The files page, one tab at a time (`?fane=`, like Innstillinger), and only
  * the open tab's data is loaded:
  *
+ * - *Usorterte sider* (the default): the staging area, every page that is in
+ *   no note set, waiting for a person to place it (docs/use-cases.md, UC-7).
+ *   Grouping puts pages here when it has no strong enough signal; a person
+ *   puts pages here with "Flytt til usorterte" on a set's page.
  * - *Innleveringer*: what came in, file by file, what is being processed,
  *   what needs a decision, and where every page ended up. The entry point for
  *   "I scanned a stack, where is it?". See docs/use-cases.md, *Workflow* → *1*.
- * - *Usorterte sider*: the staging area, every page that is in no note set,
- *   waiting for a person to place it (docs/use-cases.md, UC-7). Grouping puts
- *   pages here when it has no strong enough signal; a person puts pages here
- *   with "Flytt til usorterte" on a set's page.
  */
 export default async function FilerPage({ searchParams }: { searchParams: Promise<{ fane?: string }> }) {
   const [orgId, { fane }] = await Promise.all([getOrgId(), searchParams])
   const active = FILER_TABS.find((t) => t === fane) ?? FILER_TABS[0]
-  return active === "usorterte" ? <StagingTab orgId={orgId} /> : <FilesTab orgId={orgId} />
+  return active === "innleveringer" ? <FilesTab orgId={orgId} /> : <StagingTab orgId={orgId} />
 }
 
 /** *Innleveringer*: every batch, newest first. Files dropped anywhere on it
