@@ -33,7 +33,7 @@ All image processing runs in-memory and returns buffers (no temp files), so it's
 
 - **Crop**: Scans inward from each edge to find content boundaries, adds uniform padding.
 - **Orientation**: Sobel edge energy classifies staff lines as horizontal or vertical. Disambiguation (0 vs 180, 90 vs 270) uses text gravity — connected-component analysis measures center-of-mass offset of text-sized ink blobs. Upside-down glyphs have measurably different gravity than upright ones. Falls back to crop-relative ink density for near-blank pages.
-- **Skew**: Cross-correlates horizontal projection profiles from left and right strips to measure rotation, with sub-pixel parabolic interpolation.
+- **Skew**: Projects the ink onto rows at each tilt from -15° to 15° and turns the page back by the one with the sharpest profile, which is the tilt of the staff lines.
 - **Apply**: Runs crop and rotation in a single sharp pipeline, returns a PNG buffer.
 
 **OCR** (`src/ocr/`): PaddleOCR PP-OCRv5 (primary, via `ppu-paddle-ocr`) with PP-OCRv4 fallback (`@gutenye/ocr-node`). Tesseract provides an additional text-quality signal for orientation detection. Musical symbols (clefs, key signatures) come from template matching. No page image goes to an AI model vendor.

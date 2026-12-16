@@ -108,16 +108,11 @@ function detectSkewByVariance(
     }
   }
 
-  // Check that 0° variance was computed (should always be true)
-  if (varAt0 < 0) varAt0 = variance(projectionProfile(gray, width, height, 0))
+  const coarseAngle = bestAngle
 
-  // If variance at best angle isn't meaningfully better than at 0°,
-  // the image has no directional content — can't detect skew
-  if (bestVar < varAt0 * MIN_VARIANCE_IMPROVEMENT && bestAngle !== 0) {
-    return null
-  }
-
-  // Fine sweep around coarse best
+  // Fine sweep around coarse best. It runs before the result is judged: at a
+  // tilt of about half a degree the true peak falls between two coarse steps,
+  // where neither neighbour looks better than 0°.
   const fineStart = Math.max(-MAX_SKEW, bestAngle - FINE_HALF_RANGE)
   const fineEnd = Math.min(MAX_SKEW, bestAngle + FINE_HALF_RANGE)
 
@@ -129,6 +124,15 @@ function detectSkewByVariance(
       bestAngle = a
     }
   }
+
+  // Still climbing at the end of the range: there is no peak in it. That is
+  // cover art or a photo, not lines 15° off.
+  if (Math.abs(bestAngle) > MAX_SKEW - FINE_STEP / 2) return null
+
+  // A tilt that isn't meaningfully better than 0° is noise: the image has no
+  // directional content, so there is no skew to detect. A coarse best of 0° is
+  // a reading of its own (the page is level, or within a degree of it).
+  if (coarseAngle !== 0 && bestVar < varAt0 * MIN_VARIANCE_IMPROVEMENT) return null
 
   return bestAngle
 }

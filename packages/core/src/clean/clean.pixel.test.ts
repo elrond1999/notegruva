@@ -528,6 +528,42 @@ describe("detectSkew", () => {
     expect(Math.abs(skew.angle)).toBeLessThan(3)
   })
 
+  it("finds a tilt that falls between two coarse steps", () => {
+    // Half a degree: neither 0° nor 1° looks much better than the other.
+    const w = 1600
+    const h = 1200
+    for (const tilt of [0.4, 0.5, 0.6, -0.5]) {
+      const gray = new Uint8Array(w * h).fill(240)
+      const slope = Math.tan((tilt * Math.PI) / 180)
+      for (let staff = 100; staff < 1100; staff += 120) {
+        for (let line = 0; line < 5; line++) {
+          for (let x = 100; x < 1500; x++) {
+            const y = Math.round(staff + line * 12 + (x - w / 2) * slope)
+            gray[y * w + x] = 20
+            gray[(y + 1) * w + x] = 20
+          }
+        }
+      }
+      const { profiles } = computeCropWithProfiles(gray, w, h)
+      const skew = detectSkew(gray, w, h, profiles)
+      expect(skew.fromVariance).toBe(true)
+      expect(Math.abs(skew.angle - tilt)).toBeLessThanOrEqual(0.1)
+    }
+  })
+
+  it("does not call the end of its range a tilt", () => {
+    // A diagonal band, as in cover art: the sweep keeps climbing towards it.
+    const w = 800
+    const h = 800
+    const gray = new Uint8Array(w * h).fill(240)
+    for (let x = 100; x < 700; x++) {
+      const middle = Math.round(h / 2 + (x - w / 2) * Math.tan((25 * Math.PI) / 180))
+      for (let y = middle - 10; y < middle + 10; y++) gray[y * w + x] = 20
+    }
+    const { profiles } = computeCropWithProfiles(gray, w, h)
+    expect(detectSkew(gray, w, h, profiles).fromVariance).toBe(false)
+  })
+
   it("handles solid rectangle without crashing", () => {
     const w = 400
     const h = 300
