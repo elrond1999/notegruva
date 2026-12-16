@@ -369,7 +369,10 @@ const DOT_ORDINAL = "[1-6]\\.(?=\\s*(?:$|\\p{L}|[-–/&+]\\s*\\d\\.))"
 const COUNT_PREFIX = new RegExp(`^(?!${DOT_ORDINAL})\\d+(?!\\d|${ORDINAL_SUFFIX}\\b)\\s*[-–]?\\s*`, "iu")
 
 /** A lone capital B or E at the end of the text before the instrument name. */
-const DROPPED_FLAT_PREFIX = /(?:^|\s)([BE])$/
+// Also the flat printed apart from its letter: "B b Contrabass Clarinet"
+// (set OaoNLHL0MI5nlZ2jaPsWK, where the Bb part's later pages lost their key
+// and became a third contrabass clarinet part next to the Bb and Eb ones).
+const DROPPED_FLAT_PREFIX = /(?:^|\s)([BE])(?:\s+[b♭])?$/
 
 const ROMAN_MAP: [RegExp, number][] = [
   [/\bIV\b/g, 4],

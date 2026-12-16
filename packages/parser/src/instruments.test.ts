@@ -1668,6 +1668,18 @@ describe("contrabass clarinet written in two words", () => {
     ])
     expect(matchInstruments(["Bb Bass Clarinet"]).entries.map((e) => e.name)).toEqual(["bass clarinet"])
   })
+
+  it("reads a flat printed apart from its letter as the key", () => {
+    // Set OaoNLHL0MI5nlZ2jaPsWK: "B b Contrabass Clarinet / p. 2" had no key and made
+    // a third contrabass clarinet part beside the Bb and Eb ones.
+    expect(matchInstruments(["B b Contrabass Clarinet / p. 2"]).entries).toMatchObject([
+      { name: "contrabass clarinet", key: "Bb" },
+    ])
+    expect(matchInstruments(["E b Contrabass Clarinet"]).entries).toMatchObject([
+      { name: "contrabass clarinet", key: "Eb" },
+    ])
+    expect(matchInstruments(["B b Bass Clarinet"]).entries).toMatchObject([{ name: "bass clarinet", key: "Bb" }])
+  })
 })
 
 describe("readCutLabel: a label the scanner cut at the left edge", () => {
