@@ -158,10 +158,11 @@ export function StatusLine({
   }
 
   // While the set is processed the line is the page's one progress view: the
-  // step, how many steps there are, and a bar under it.
+  // step, how many steps there are, and a bar under it. Capped in width so the
+  // count stays near the step text on a wide screen.
   if (status === "processing" && progress) {
     return (
-      <Flex direction="column" gap="2">
+      <Flex direction="column" gap="2" style={{ maxWidth: 560 }}>
         <Flex align="center" gap="3" wrap="wrap" className="status-line">
           <NoteSetStatusBadge status={status} detail={detail} size="2" />
           {/* The step on the left, the count on the right, on one line also
