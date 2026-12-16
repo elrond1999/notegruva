@@ -66,6 +66,8 @@ A note set's stage is always shown with `NoteSetStatusBadge` (`app/_components/n
 
 A fact about a set that needs a look but is not a stage (pages with no voice, "5 ukategorisert") is a warning beside the status, never a new status: its text comes from `noteSetStatusWarning()` in `lib/note-set-status.ts`, and it shows as an amber soft `Badge` next to the status badge on cards and lists, and as orange medium text in the set's `StatusLine` (like the rescan note). A new surface that shows the status shows the warning too.
 
+A small page preview that must not leave the page (the suggestion banner's thumbnails) is a Radix `Dialog` with `maxWidth`, not the full `lightbox.tsx`: see `notesett/[id]/_components/suggestion-page-preview.tsx` (← → over the list, step logic in a `.ts` model). A Radix `Dialog` focuses its first button on open, which draws a focus ring on it; when the dialog is driven by keys, use `onOpenAutoFocus` to `preventDefault()` and focus the content (`event.target`) instead (2026-12-16).
+
 ## Server and client code
 
 - **A new action or route that changes a note set or its pages** checks access with `requireEditableNoteSet` / `requireEditableFile` (routes: `requireEditableNoteSetOrResponse`), not the plain `requireNoteSetOrgId` / `requireFileOrg`, and checks the other set of a move or merge with `assertNotSyncLocked`. They also refuse a set the Styreportalen sync holds (`lib/sync-lock.ts`). Pipeline code checks `isSyncLocked` itself, since `note-set-access.ts` pulls in the auth layer.
