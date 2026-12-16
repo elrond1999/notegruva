@@ -28,6 +28,13 @@ const BARE_CLEF_PATTERN = /\b([bt])\.\s*c\.?(?!\w)/i
 const BARE_CLEF_WORD_PATTERN = /\b(treble|bass)\s+clef\b/i
 
 /**
+ * A bare capital "TC" / "BC" with no periods ("Euphonium (Baritone) TC").
+ * Case-sensitive and read only on T.C./B.C.-variant instruments
+ * (`hasVariableClef`), where nothing else on the label spells it.
+ */
+const BARE_CAPITAL_CLEF_PATTERN = /(?<![A-Za-z.])([TB])C\.?(?![A-Za-z])/
+
+/**
  * The voice number of a solo part ("Solo Clarinet Bb", "Bb Trumpet Solo with
  * Concert Band", "Vocal Solo"). Solo arrangements ship a solo part next to the
  * ordinary 1st/2nd parts of the same instrument, so it needs its own voice:
@@ -486,6 +493,15 @@ function parseVoiceNumbersStrong(text: string): number[] {
  * Bare-digit fallback, capped at 5 — higher numbers are almost certainly
  * measure/rehearsal numbers picked up by OCR from adjacent staff notation.
  */
+/**
+ * Drop a number that counts things: "Auxiliary Percussion: 3 Toms, Vibes,
+ * Shaker" lists three toms, not voice 3. A number followed by a plural word
+ * counts what the word names; a voice number stands alone or before a key.
+ */
+function dropCounts(text: string): string {
+  return text.replace(/\b\d+\s+[a-z]{2,}s\b/gi, " ")
+}
+
 function parseBareDigits(text: string): number[] {
   return [...text.matchAll(/\d+/g)]
     .map((match) => parseInt(match[0], 10))
@@ -884,6 +900,16 @@ function expandParts(raw: string, canonical: string, alias: string): InstrumentE
   // so the rest of the line parses as "name + page".
   let glyphPageIndex: number | undefined
   if (!clef && hasVariableClef(canonical)) {
+    // "Euphonium (Baritone) TC / p. 3": a bare capital TC / BC with no
+    // periods. Only on these instruments, where the two editions are the
+    // whole point of the label; elsewhere "BC"/"TC" can be anything.
+    const bareCapital = BARE_CAPITAL_CLEF_PATTERN.exec(afterClean)
+    if (bareCapital) {
+      clef = bareCapital[1] === "B" ? "bass" : "treble"
+      afterClean = (afterClean.slice(0, bareCapital.index) + afterClean.slice(bareCapital.index + bareCapital[0].length)).trim()
+    }
+  }
+  if (!clef && hasVariableClef(canonical)) {
     const result = extractClefGlyph(afterClean)
     if (result.clef) {
       clef = result.clef
@@ -1011,7 +1037,7 @@ function expandParts(raw: string, canonical: string, alias: string): InstrumentE
   } else if (strongBefore.length > 0 || strongAfter.length > 0) {
     nums = [...new Set([...strongBefore, ...strongAfter])].sort((a, b) => a - b)
   } else if (allowBareDigits) {
-    const afterBare = parseBareDigits(afterRemaining)
+    const afterBare = parseBareDigits(dropCounts(afterRemaining))
     nums = afterBare.length > 0 ? afterBare : parseBareDigits(beforeForVoice)
   } else {
     nums = []
