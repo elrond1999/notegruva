@@ -272,8 +272,8 @@ shoot empty states in a separate call. Gotcha found this way: a `preventDefault`
 mouse-down (used to stop shift-click selecting text) also stops the click from moving
 focus, so the arrow keys did nothing until the hook focused the item itself.
 
-**Story ids** are kebab-cased `title--export`, e.g. `Processing Panel` + `export const
-Stage` → `processing-panel--stage`. A `/` in a title makes a sidebar folder and folds
+**Story ids** are kebab-cased `title--export`, e.g. `Status Line` + `export const
+ProcessingVoices` → `status-line--processing-voices`. A `/` in a title makes a sidebar folder and folds
 into the id: `Settings / Styreportalen login` → `settings-styreportalen-login--saved`.
 `iframe.html?id=<id>&viewMode=story` (what `shot.mjs` opens) is the story without
 Storybook's sidebar and toolbar, so the screenshot is only the component.
@@ -402,9 +402,9 @@ the pages are the story's own, so this proves navigation and layout, not what ha
 a save or how real data looks. Those still need the real app (below).
 
 The fix is the same every time: **keep presentational state UI in a leaf component with
-no server imports** and have the container render it. `processing-panel.tsx` was split
-out of `note-set-panel.tsx` for exactly this reason, and that's what
-`processing-panel.stories.tsx` renders. Do the same before trying to story a component
+no server imports** and have the container render it. `status-line.tsx` is such a leaf:
+`note-set-detail.tsx` works out the processing progress and passes it in, and
+`status-line.stories.tsx` renders every state. Do the same before trying to story a component
 that touches server actions. The lightbox (`lightbox.tsx`) is the same case: its page-review look (verdict banner,
 buttons with their keys, strip marks) lives in `page-review-controls.tsx`, and
 `page-review-controls--keys` drives Enter / N / I through the real `nextVerdict` rule
