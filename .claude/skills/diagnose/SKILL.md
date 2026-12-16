@@ -1209,6 +1209,17 @@ No ImageMagick on this machine: for a contact sheet use `contact-sheet.mts`. To
 look at one of these pages, mask it first (`mask-page.mts <outDir>/p-090.png`);
 the rendered pages themselves are for the tools, not for Read.
 
+### Staff lines not quite level (pages tilted a little)
+
+Do not open the page: measure it. `npx tsx .claude/skills/diagnose/page-tilt.mts <cleaned image, folder or address> [...]` prints the tilt left on each page in degrees, from two independent readings (the pipeline's sweep, and the slope of each staff), with a summary line. Numbers only, so it is safe on unmasked pages. With `--orient [--turn 180]` the files are original scans (`fetch-source-page.mts`): it turns each one by the angle orient would pick, then measures what is left, so a change to the sweep can be tested on hundreds of pages in a minute (no OCR). The full `orient()` took about 8 minutes for 221 pages on a laptop.
+
+What orient applied is `stage_runs` (`stage = 'orient'`), `result->>'skewDeg'` (and `result->>'correction'` for the turn). It is a rotation, so its sign is the opposite of the tilt. Compare it with what is left: when the two are the same size on page after page, half the tilt was taken out. That was the bug found on 2026-12-16: the sweep's right answer was averaged with the OCR box angle, and PaddleOCR v5 boxes are always upright, so that angle is always 0. A `skewDeg` ending in 5 hundredths was the sign of it in the database, since the sweep itself gives whole tenths.
+
+- Check a home-made measure on pages turned by a known angle before believing it. One based on row sharpness said "0.00 on all 220 pages": it could not see a tilt under about 0.1°.
+- The spread between the staves of one page shows a bent sheet (0.1° is normal, 0.5° is a bent one). One rotation cannot level it.
+- A cover has no staves. Judge its angle by running Paddle on the page at each candidate angle: the boxes of long text lines are lowest when the text is level.
+- Stored pages keep their tilt: "Kjør på nytt" does not redo orient.
+
 ### A line, shadow or leftover at the page edge
 
 Do not open the page: measure it. `npx tsx .claude/skills/diagnose/edge-profile.mts [--edge bottom|top|left|right] [--depth 60] [--all] <image or URL> [...]` prints, per row or column from that edge at the 800 px width clean analyses at, the share of ink pixels and the mean brightness (numbers only, so it is safe on unmasked pages). Three things that cost time on 2026-12-04 (set `-WaYx4XHVBYlWVIHK8up2`, a paper-edge line under every page):
