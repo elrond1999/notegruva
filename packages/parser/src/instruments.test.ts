@@ -101,6 +101,12 @@ describe("matchInstruments", () => {
     expect(entries).toEqual([])
   })
 
+  // Goddess of Fire (2026-12-16): "3 Toms" counts drums, it is no voice 3.
+  it("does not read a count of things after the name as a voice", () => {
+    expect(matchInstruments(["Auxiliary Percussion: 3 Toms, Vibes, Shaker"]).entries[0]).toMatchObject({ name: "percussion", voice: 1 })
+    expect(matchInstruments(["Percussion 2"]).entries[0]).toMatchObject({ name: "percussion", voice: 2 })
+  })
+
   it("matches percussion with Norwegian alias slagverk", () => {
     const { entries } = matchInstruments(["Slagverk"])
     expect(entries).toEqual([{ name: "percussion", key: "", voice: 1, raw: "Slagverk" }])
@@ -173,6 +179,21 @@ describe("matchInstruments", () => {
       expect(entries).toEqual([
         { name: "baritone", key: "", voice: 1, raw: "Baritone (T.C.)", clef: "treble" },
       ])
+    })
+
+    // Goddess of Fire (2026-12-16): page 3 had no clef glyph read, so the
+    // bare "TC" was its only clef and it fell into a row of its own.
+    it("reads a bare capital TC / BC as the clef of a euphonium part", () => {
+      const tc = matchInstruments(["Euphonium (Baritone) TC / p. 3"]).entries
+      expect(tc).toMatchObject([{ name: "euphonium", voice: 1, clef: "treble", pageIndex: 3 }])
+      const bc = matchInstruments(["Euphonium (Baritone) BC"]).entries
+      expect(matchInstruments(["Baritone TC."]).entries).toMatchObject([{ name: "baritone", clef: "treble" }])
+      expect(bc).toMatchObject([{ name: "euphonium", voice: 1, clef: "bass" }])
+    })
+
+    it("does not read a bare TC as a clef on a one-clef instrument", () => {
+      const { entries } = matchInstruments(["Trumpet TC"])
+      expect(entries[0]?.clef).toBeUndefined()
     })
 
     it("ignores trailing bare digit when clef came from parens (conductor-score noise)", () => {
