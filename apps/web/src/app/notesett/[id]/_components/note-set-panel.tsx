@@ -1,12 +1,7 @@
 "use client";
 
-import { Callout, Flex } from "@radix-ui/themes";
+import { Flex } from "@radix-ui/themes";
 import { MetadataHeader } from "./metadata-header";
-import {
-  FileProcessingPanel,
-  PHASE2_STEPS,
-  StageProcessingPanel,
-} from "./processing-panel";
 import { SplitJobsDashboard } from "@/app/_components/split-jobs-dashboard";
 import { Lightbox } from "@/app/_components/lightbox";
 import { useLightboxFocus } from "@/app/_components/use-lightbox-focus";
@@ -62,26 +57,11 @@ export function NoteSetPanel({
     ? (pages.find((p) => p.id === coverFileId) ?? null)
     : null;
 
-  // Phase 1 — per-file processing. The paper-stack animation in
-  // SplitJobsDashboard already represents an active upload session visually, so
-  // the aggregate progress callout is only shown when no jobs are in flight
-  // (e.g. after a reload or when returning to a still-processing set).
-  const showFileProgress =
-    pipelineStatus === "file_processing" && jobs.length === 0;
-  const totalPages = pages.length;
-  const donePages = pages.filter(
-    (p) => p.cleanStatus === "done" || p.cleanStatus === "failed",
-  ).length;
-
-  // Phase 2 — note-set stages. -1 when not in Phase 2.
-  const phase2Index = PHASE2_STEPS.findIndex(
-    (step) => step.status === pipelineStatus,
-  );
-
   // Metadata is empty (or stale) while files are still landing and the pipeline
-  // is filling it in, so it only gets in the way of the progress indication.
+  // is filling it in. How far it has come is said once, in the status line
+  // above (status-line.tsx), not here.
   const busy =
-    jobs.length > 0 || pipelineStatus === "file_processing" || phase2Index >= 0;
+    jobs.length > 0 || (pipelineStatus != null && pipelineStatus !== "done" && pipelineStatus !== "failed");
 
   return (
     <Flex direction="column" gap="4">
@@ -147,26 +127,6 @@ export function NoteSetPanel({
             initialMetadata={initialMetadata}
           />
         </Flex>
-      )}
-
-      {showFileProgress && (
-        <FileProcessingPanel donePages={donePages} totalPages={totalPages} />
-      )}
-
-      {phase2Index >= 0 && <StageProcessingPanel stepIndex={phase2Index} />}
-
-      {pipelineStatus === "failed" && (
-        <Callout.Root color="red" size="1">
-          <Callout.Icon>
-            <svg width="14" height="14" viewBox="0 0 15 15" fill="none">
-              <path
-                d="M7.5 0.875a6.625 6.625 0 1 0 0 13.25 6.625 6.625 0 0 0 0-13.25ZM7 4.5a.5.5 0 0 1 1 0v3.5a.5.5 0 0 1-1 0V4.5Zm.5 6.5a.625.625 0 1 1 0-1.25.625.625 0 0 1 0 1.25Z"
-                fill="currentColor"
-              />
-            </svg>
-          </Callout.Icon>
-          <Callout.Text>Pipeline feilet</Callout.Text>
-        </Callout.Root>
       )}
 
       <SplitJobsDashboard

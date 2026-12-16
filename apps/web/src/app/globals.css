@@ -418,6 +418,27 @@ body {
   animation: indeterminate 1.5s ease-in-out infinite;
 }
 
+/* The step that runs now, in the bar under a set's processing status line. */
+@keyframes processing-bar-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.processing-bar-running {
+  animation: processing-bar-pulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .processing-bar-running {
+    animation: none;
+  }
+}
+
 @keyframes pulse-border {
   0%,
   100% {

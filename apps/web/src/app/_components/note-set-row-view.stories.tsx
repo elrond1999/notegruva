@@ -37,7 +37,7 @@ const rows: NoteSetRowViewProps[] = [
     arranger: null,
     fileCount: 6,
     status: "processing",
-    statusDetail: null,
+    statusDetail: "Finner stemmene",
     newMarker: "set",
     voicesTotal: 0,
     voicesFound: 0,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { NoteSetProgress } from "@/lib/note-set-progress"
+import { useProcessingSteps, type StepView } from "@/app/_components/processing-steps"
 import {
   EMPTY_SET_TICKS,
   PROGRESS_FAST_MS,
@@ -148,8 +149,20 @@ export function useNoteSetState(
     if (pages.length > 0) setEmptyStopped(false)
   }, [pages.length])
 
+  // The phase as the server last said it, for the other places that show the
+  // set's step (processing-steps.ts): not the optimistic status a click sets.
+  const [serverStep, setServerStep] = useState<string | null>(serverPipelineStatus)
+  useEffect(() => setServerStep(serverPipelineStatus), [serverPipelineStatus])
+  // Another place saw this set at another step while this page was not
+  // watching it (a run started in another tab, pages sorted in): ask once.
+  const [checkOnce, setCheckOnce] = useState(false)
+  const checkOnceRef = useRef(checkOnce)
+  checkOnceRef.current = checkOnce
+  // Ask now instead of at the next tick, while the loop runs.
+  const pollNowRef = useRef<(() => void) | null>(null)
+
   const hasUnfinished = pages.some((p) => !isFinished(p.cleanStatus))
-  const shouldPoll = (hasUnfinished || pipelineActive) && !(emptyStopped && pages.length === 0)
+  const shouldPoll = (hasUnfinished || pipelineActive || checkOnce) && !(emptyStopped && pages.length === 0)
 
   useEffect(() => {
     if (!shouldPoll) return
@@ -195,11 +208,17 @@ export function useNoteSetState(
 
       const serverStatus = progress.pipelineStatus as PipelineStatus
       const serverTerminal = isTerminalPipeline(serverStatus)
+      setServerStep(serverStatus)
       // Right after a reprocess click the server may still say "done" for a
       // few seconds; hold the optimistic status until it catches up.
       const inTriggerGuard = serverTerminal && Date.now() < triggerGuardUntil.current
       if (inTriggerGuard) return true
       if (!serverTerminal) triggerGuardUntil.current = 0
+      // Asked because another place saw the set being processed: watch it from
+      // here too. A set that turns out to be done is left as it is.
+      const joining = checkOnceRef.current && !pipelineActiveRef.current && !serverTerminal
+      if (checkOnceRef.current) setCheckOnce(false)
+      if (joining) setPipelineActive(true)
 
       const reason = refreshReason({
         knownPageCount: knownPageCountRef.current,
@@ -216,7 +235,7 @@ export function useNoteSetState(
         onRefreshRef.current?.()
       }
 
-      if (pipelineActiveRef.current) {
+      if (pipelineActiveRef.current || joining) {
         setPipelineStatus(serverStatus)
         setNoteSetMeta({
           title: progress.title,
@@ -256,13 +275,34 @@ export function useNoteSetState(
       void tick()
     }
     document.addEventListener("visibilitychange", onVisible)
-    timer = setTimeout(() => void tick(), PROGRESS_FAST_MS)
+    pollNowRef.current = onVisible
+    timer = setTimeout(() => void tick(), checkOnceRef.current ? 0 : PROGRESS_FAST_MS)
     return () => {
       cancelled = true
       clearTimeout(timer)
+      pollNowRef.current = null
       document.removeEventListener("visibilitychange", onVisible)
     }
   }, [shouldPoll, noteSetId])
+
+  // Keep the other places that show this set's step in step with this page
+  // (the activity pill, the list pages): each asks at once when the other
+  // sees another step. Left out while this tab still uploads into the set,
+  // which the pill does not count as processing.
+  const uploadingNow = jobs.some((j) => j.status === "queued" || j.status === "uploading" || j.status === "splitting")
+  const stepView = useMemo<StepView>(
+    () => (serverStep && !isTerminalPipeline(serverStep) && !uploadingNow ? { [noteSetId]: serverStep } : {}),
+    [serverStep, uploadingNow, noteSetId],
+  )
+  const askNow = useCallback(() => {
+    if (!pipelineActiveRef.current) {
+      checkOnceRef.current = true
+      setCheckOnce(true)
+    }
+    pollNowRef.current?.()
+  }, [])
+  const coversThisSet = useCallback((id: string) => id === noteSetId, [noteSetId])
+  useProcessingSteps(stepView, askNow, coversThisSet)
 
   // When all pages transition to done, activate pipeline polling
   useEffect(() => {

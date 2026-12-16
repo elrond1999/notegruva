@@ -12,6 +12,9 @@ import {
   pendingImageEditsText,
   voicesIncomplete,
   parseVoiceSummary,
+  processingStep,
+  PROCESSING_STEPS,
+  stepCountText,
   type NoteSetStatusInput,
   type VoiceSummary,
 } from "./note-set-status.js"
@@ -124,7 +127,35 @@ describe("noteSetStatus", () => {
   })
 })
 
+describe("processingStep", () => {
+  it("numbers the four steps of a run, in the order a set passes them", () => {
+    expect(PROCESSING_STEPS.map((s) => processingStep(s.pipelineStatus))).toEqual([
+      { number: 1, total: 4, text: "Leser sidene" },
+      { number: 2, total: 4, text: "Ser etter like sider" },
+      { number: 3, total: 4, text: "Finner stemmene" },
+      { number: 4, total: 4, text: "Lagrer" },
+    ])
+    expect(stepCountText({ number: 3, total: 4, text: "Finner stemmene" })).toBe("Steg 3 av 4")
+  })
+
+  it("is null when the set is not being processed", () => {
+    for (const s of ["done", "failed", "", null, undefined]) expect(processingStep(s)).toBeNull()
+  })
+
+  it("covers every state noteSetStatus calls processing", () => {
+    for (const s of PROCESSING_STEPS) {
+      expect(noteSetStatus(set({ pipelineStatus: s.pipelineStatus }))).toBe("processing")
+    }
+  })
+})
+
 describe("noteSetStatusDetail", () => {
+  it("names the step a set being processed is at", () => {
+    const s = set({ pipelineStatus: "analyzing" })
+    expect(noteSetStatusDetail(s, noteSetStatus(s))).toBe("Finner stemmene")
+    expect(noteSetStatusDetail(set({ pipelineStatus: "file_processing" }), "processing")).toBe("Leser sidene")
+  })
+
   it("names the missing voices, or counts the short ones", () => {
     expect(noteSetStatusDetail(set({ voiceSummary: missing }), "missing_voices")).toBe(
       "mangler Tuba, Horn 2",

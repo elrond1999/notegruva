@@ -113,6 +113,9 @@ export function NoteSetRowView({
       ) : (
         <Progress value={sync.percent} size="1" color="bronze" radius="full" aria-label={sync.detail} />
       )
+  } else if (status === "processing" && statusDetail) {
+    // The step it is at, in the words every other place uses (`processingStep`).
+    coverage = <span className="set-row-coverage-text">{statusDetail}</span>
   } else if (analyzed && voicesTotal > 0) {
     coverage = <VoiceBar found={voicesFound} total={voicesTotal} />
   } else if (analyzed) {

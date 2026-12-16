@@ -146,8 +146,10 @@ export function ExternalIngestStatusRow({
   // Render a small disabled-reason hint when the button is disabled but the
   // user hasn't done anything yet, so they know why they can't ingest.
   if (phase === "idle") {
+    // While the set is processed the status line says so; the title is
+    // filled in by the analysis, so it is not asked for yet either.
     const hint = !pipelineDone
-      ? "Notesettet er ikke ferdig prosessert ennå."
+      ? null
       : !hasTitle
         ? "Notesettet trenger en tittel før det kan lastes opp."
         : null

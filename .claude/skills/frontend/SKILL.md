@@ -203,6 +203,21 @@ A fact about a set that needs a look but is not a stage (pages with no voice, "5
 
 For one question or action, the user looks in the same place whatever the state is. A state changes what that place shows, not where it is. Example: the right end of the bar above the voice table (`voice-filter-bar.tsx`) holds the "Oversikt" button, and when the set has no overview page the warning about that stands in the same spot. Keep such a warning short (a triangle and two or three words) and put the why in a `Tooltip`: the person may not know the term. Do not move a fact to a status line, a banner or a footnote because the state changed, and do not say it twice on one page.
 
+The same holds for a status: say it once on a page, and in the same words on
+every surface. On 2026-12-16 the owner found a set being processed reported five
+times on its own page (pill, status line, panel, a hint, a disabled button), with
+one step named "Kategoriserer" in the panel and "Finner stemmene" in the pill's
+list. Before adding or rewording a status text, grep for the others: the status
+line, `processingLine` in `activity-model.ts`, the home page row, the badge's
+tooltip and the upload button's reason. Put the words in
+`lib/note-set-status.ts` (the processing steps are `processingStep()`), not in a
+component. Surfaces that poll on their own timers can also disagree for a while:
+`useProcessingSteps` (`app/_components/processing-steps.ts`) makes the pill, the
+set's page and the two list pages ask at once when another of them sees a new
+step. A new surface that shows the step joins it. To prove it, seed a set in
+`pnpm dev:db`, move its `pipeline_status` with `psql` and watch both texts with
+a `MutationObserver` in the page (2026-12-16: the other followed within 30 ms).
+
 ## A result the user asked for is a success, not a warning
 
 When an action did exactly what the person chose, show a plain success line ("✓ De godkjente sidene ble lastet opp.") and nothing about what the choice left out. Do not list it, do not explain it, do not use amber. Keep warnings for what went differently from what they asked. Owner, 2026-12-03, after a director read "Lastet opp 2 av 3 sider: resten er ikke godkjent" on 14 voices as a failed upload (`ApprovedPagesUploaded` in `external-ingest-panel.tsx`).
