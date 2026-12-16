@@ -260,7 +260,7 @@ Phase 1 (per-page render → orient → clean → split → extract) runs as a *
 
 - One loop per tab. Each tick asks `POST /api/ingest/progress` (`lib/note-set-progress.ts`) for the set's status, its page count and the status of the pages that are not done; a page that has just finished is sent in full once, with its signed image links. It is a route, not a server action: Next runs a tab's server actions one at a time, so a poll as an action holds up every save behind it.
 - The page is rendered again (`router.refresh()`) only when the page count or the phase changes, never on a timer.
-- The loop runs every 3 s for its first minute, then every 10 s.
+- The loop runs every 3 s for its first minute, then every 10 s. It also asks at once when the activity pill reports another step for the set than the page shows (*The activity pill*).
 - A hidden tab polls nothing and polls at once when it is shown again. The same holds for the list pages that refresh while something processes (`AutoRefresh` on `/notesett` and `/filer`). The upload heartbeat (`/api/ingest/uploading`) is the exception: it keeps going in a hidden tab, since it holds Phase 2 back until the upload is done.
 
 ### Deploys and shutdown

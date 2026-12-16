@@ -214,6 +214,8 @@ export function noteSetStatusDetail(
 ): string | null {
   const summary = set.voiceSummary
   switch (status) {
+    case "processing":
+      return processingStep(set.pipelineStatus)?.text ?? null
     case "missing_voices": {
       if (!summary) return null
       if (summary.missing.length > 0) return `mangler ${summary.missing.join(", ")}`
@@ -232,6 +234,39 @@ export function noteSetStatusDetail(
     default:
       return null
   }
+}
+
+/**
+ * The steps of a run, in order: one per `pipeline_status` a set that is
+ * processed passes through. Every place that says how far a set has come
+ * (the set's page, the activity pill's list, the home page row, the badge's
+ * tooltip) takes its words from here, so a step never has two names.
+ * See docs/spec/note-set-status.md, *Processing steps*.
+ */
+export const PROCESSING_STEPS = [
+  { pipelineStatus: "file_processing", text: "Leser sidene" },
+  { pipelineStatus: "deduping", text: "Ser etter like sider" },
+  { pipelineStatus: "analyzing", text: "Finner stemmene" },
+  { pipelineStatus: "storing", text: "Lagrer" },
+] as const
+
+export interface ProcessingStep {
+  /** 1 to `total`. */
+  number: number
+  total: number
+  text: string
+}
+
+/** The step a set is at, or null when it is not being processed. */
+export function processingStep(pipelineStatus: string | null | undefined): ProcessingStep | null {
+  const index = PROCESSING_STEPS.findIndex((step) => step.pipelineStatus === pipelineStatus)
+  if (index < 0) return null
+  return { number: index + 1, total: PROCESSING_STEPS.length, text: PROCESSING_STEPS[index].text }
+}
+
+/** "Steg 3 av 4". */
+export function stepCountText(step: ProcessingStep): string {
+  return `Steg ${step.number} av ${step.total}`
 }
 
 /** The status detail of a set that holds only a score, no parts. */
@@ -291,7 +326,7 @@ export const NOTE_SET_STATUS_TEXT: Record<
   failed: {
     label: "Feilet",
     color: "red",
-    hint: "Behandlingen feilet. Åpne notesettet for å prøve på nytt.",
+    hint: "Behandlingen stoppet. Prøv på nytt fra menyen på notesettets side.",
   },
   missing_voices: {
     label: "Mangler stemmer",

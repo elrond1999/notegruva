@@ -54,10 +54,15 @@ async function FilesTab({ orgId }: { orgId: string }) {
   const active = batches.some(
     (b) => b.state === "receiving" || b.state === "sorting" || b.state === "processing",
   )
+  // The batches' sets, so the cards keep in step with the activity pill (auto-refresh.tsx).
+  const shownSets = batches.flatMap((b) => b.sets)
+  const processingSteps = Object.fromEntries(
+    shownSets.filter((s) => s.status === "processing").map((s) => [s.id, s.pipelineStatus]),
+  )
 
   return (
     <HomeDropzone lockedMessage={demo.demo && demo.exhausted ? DEMO_LIMIT_MESSAGE : null}>
-      <AutoRefresh active={active} />
+      <AutoRefresh active={active} steps={processingSteps} shown={shownSets.map((s) => s.id)} />
       <Flex direction="column" gap="6">
         <FilerHeader
           active="innleveringer"

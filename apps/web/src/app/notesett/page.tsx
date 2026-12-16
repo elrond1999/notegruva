@@ -171,6 +171,12 @@ export default async function NoteSettPage() {
     }
   })
 
+  // The sets shown as being processed, with their step, so the list keeps in
+  // step with the activity pill (auto-refresh.tsx). Staging rows show no status.
+  const processingSteps = Object.fromEntries(
+    sets.filter((s) => s.status === "processing" && !stagingState(s)).map((s) => [s.id, s.pipelineStatus]),
+  )
+
   // "Trenger tilsyn": sets batch sorting was unsure about wait above the list
   // for the director's decision (docs/use-cases.md, UC-7).
   const review = sets.filter((s) => s.reviewReason)
@@ -282,7 +288,7 @@ export default async function NoteSettPage() {
               .map((s) => ({ id: s.id, status: s.status, title: s.title }))}
             sessionCaptured={!!session?.capturedAt}
           >
-            <AutoRefresh active={processing} />
+            <AutoRefresh active={processing} steps={processingSteps} />
             <Flex direction="column" gap="6">
               <Flex justify="between" align="end" gap="4" wrap="wrap">
                 <h1 className="editorial-title" style={{ fontSize: "clamp(44px, 6vw, 72px)", margin: 0 }}>

@@ -1,10 +1,36 @@
 import type { Meta, StoryFn } from "@storybook/nextjs-vite"
 import { Flex } from "@radix-ui/themes"
 import { StatusLine } from "./status-line"
+import { processingStep, type ProcessingStep } from "@/lib/note-set-status"
+
+function step(pipelineStatus: string): ProcessingStep {
+  const found = processingStep(pipelineStatus)
+  if (!found) throw new Error(pipelineStatus)
+  return found
+}
 
 export default { title: "Status Line" } satisfies Meta
 
-export const Processing: StoryFn = () => <StatusLine status="processing" detail={null} />
+/** The pages are read: the first half of the bar fills page by page. */
+export const Processing: StoryFn = () => (
+  <StatusLine
+    status="processing"
+    detail="Leser sidene"
+    progress={{ step: step("file_processing"), pages: { done: 34, total: 36 } }}
+  />
+)
+
+/** A later step: the parts before it are full, its own part pulses. */
+export const ProcessingVoices: StoryFn = () => (
+  <StatusLine
+    status="processing"
+    detail="Finner stemmene"
+    progress={{ step: step("analyzing"), pages: { done: 36, total: 36 } }}
+  />
+)
+
+/** The run stopped: the badge and how to try again, said once. */
+export const Failed: StoryFn = () => <StatusLine status="failed" detail={null} />
 
 export const MissingVoices: StoryFn = () => (
   <StatusLine status="missing_voices" detail="mangler Tuba, Horn 2" />
@@ -84,7 +110,11 @@ export const ChangedSincePublished: StoryFn = () => (
 export const InContext: StoryFn = () => (
   <Flex direction="column" gap="3">
     <StatusLine status="collecting" detail={null} />
-    <StatusLine status="processing" detail={null} />
+    <StatusLine
+      status="processing"
+      detail="Ser etter like sider"
+      progress={{ step: step("deduping"), pages: null }}
+    />
     <StatusLine status="failed" detail={null} />
     <StatusLine status="missing_voices" detail="mangler Tuba" />
     <StatusLine status="in_review" detail="14 av 14 stemmer" />

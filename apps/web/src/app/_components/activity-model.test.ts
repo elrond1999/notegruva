@@ -129,11 +129,15 @@ describe("intakeLine", () => {
 
 describe("processingLine and canStopRun", () => {
   it("names the step and falls back to Uten tittel", () => {
-    expect(processingLine(reading)).toEqual({ title: "Libertango", detail: "Finner stemmene" })
+    expect(processingLine(reading)).toEqual({ title: "Libertango", detail: "Finner stemmene, steg 3 av 4" })
     expect(processingLine({ id: "x", title: " ", pipelineStatus: "file_processing" })).toEqual({
       title: "Uten tittel",
-      detail: "Leser sidene",
+      detail: "Leser sidene, steg 1 av 4",
     })
+  })
+
+  it("says the stage when the step is not known", () => {
+    expect(processingLine({ ...reading, pipelineStatus: "something-new" }).detail).toBe("Behandles")
   })
 
   it("lets a director stop a run, not per-page reading", () => {

@@ -28,11 +28,13 @@ import { PageSelectionBar } from "./page-selection-bar";
 import { SplitSuggestionBanner } from "./split-suggestion-banner";
 import { PendingEditsBanner } from "./pending-edits-banner";
 import { StatusLine } from "./status-line";
+import type { ProcessingProgress } from "./processing-progress";
 import {
   PENDING_IMAGE_EDITS_REASON,
   noteSetStatus,
   noteSetStatusDetail,
   noteSetStatusWarning,
+  processingStep,
   summarizeVoices,
   type NoteSetStatusInput,
 } from "@/lib/note-set-status";
@@ -778,17 +780,29 @@ export function NoteSetDetail({
     validationSummary != null && (validationSummary.orderedRows.length > 0 || overviewPages.length > 0);
   const statusDetail = noteSetStatusDetail(statusInput, status, { voiceListShown: voiceBarShown });
   const statusWarning = noteSetStatusWarning(statusInput, status);
+  // How far a set being processed has come: the status line is the page's one
+  // progress view (docs/use-cases.md, *Workflow* → *2. Upload files*).
+  const step = status === "processing" ? processingStep(effectiveStatus) : null;
+  const processingProgress: ProcessingProgress | null = step
+    ? {
+        step,
+        pages: {
+          done: allPages.filter((p) => p.cleanStatus === "done" || p.cleanStatus === "failed").length,
+          total: allPages.length,
+        },
+      }
+    : null;
 
   // Image edits do not re-analyse the set by themselves (lib/image-edits.ts):
   // the banner offers it, and the upload waits for it.
   const editsPending = pipelineDone && noteSet.pendingImageEdits > 0;
-  const ingestTooltip = !pipelineDone
-    ? "Notesettet er ikke ferdig prosessert ennå"
-    : // Pages still coming in or being processed again while the set's own
-      // status says done: the whole upload waits, the menu included.
-      uploadInFlight || !allFilesDone
-      ? "Vent til notesettet er ferdig behandlet"
-      : editsPending
+  // Pages still coming in, being read or analysed (also again, while the set's
+  // own status says done): the upload button is left out, since the status
+  // line already says the set is not ready.
+  const stillProcessing = !pipelineDone || uploadInFlight || !allFilesDone;
+  const ingestTooltip = stillProcessing
+    ? "Vent til notesettet er ferdig behandlet"
+    : editsPending
       ? PENDING_IMAGE_EDITS_REASON
       : !hasTitle
         ? "Notesettet trenger en tittel før det kan lastes opp"
@@ -1008,6 +1022,7 @@ export function NoteSetDetail({
                     screen and a button that cannot be used yet is left out
                     (globals.css, .set-primary-actions). */}
                 <div className="set-primary-actions">
+                {!stillProcessing && (
                 <UploadButton
                   label={
                     ingest.phase === "done"
@@ -1025,6 +1040,7 @@ export function NoteSetDetail({
                   }
                   onStart={(pages) => void ingest.start(pages)}
                 />
+                )}
                 </div>
                 <FeedbackButton noteSetId={noteSet.id} />
                 <MoreActionsButton
@@ -1091,6 +1107,7 @@ export function NoteSetDetail({
               status={status}
               detail={statusDetail}
               warning={statusWarning}
+              progress={processingProgress}
               rescan={rescanLabels}
               published={
                 ingest.externalUrl && !ingestBusy

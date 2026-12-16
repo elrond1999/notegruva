@@ -2,7 +2,13 @@
 
 import { Button, Flex, Text } from "@radix-ui/themes"
 import { CheckMark, NoteSetStatusBadge } from "@/app/_components/note-set-status-badge"
-import { noteSetStatusHint, type NoteSetStatus } from "@/lib/note-set-status"
+import { noteSetStatusHint, stepCountText, type NoteSetStatus } from "@/lib/note-set-status"
+import {
+  processingBarParts,
+  processingProgressText,
+  type BarPart,
+  type ProcessingProgress,
+} from "./processing-progress"
 
 /** The set's entry in Styreportalen, once it has been uploaded there. */
 export interface PublishedInfo {
@@ -24,6 +30,33 @@ export interface StatusLineProps {
   /** Pages with no voice: "5 ukategorisert" (`noteSetStatusWarning`). A
    *  warning only, like `rescan`. */
   warning?: string | null
+  /** How far a set being processed has come. Shown only with `processing`. */
+  progress?: ProcessingProgress | null
+}
+
+/** The bar under a processing line: one part per step (`processingBarParts`). */
+function ProcessingBar({ parts }: { parts: BarPart[] }) {
+  return (
+    <div aria-hidden style={{ display: "flex", gap: 3 }}>
+      {parts.map((part, i) => (
+        <div
+          key={i}
+          style={{
+            flex: part.weight,
+            height: 4,
+            borderRadius: 2,
+            background: "var(--gray-a4)",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            className={part.running ? "processing-bar-running" : undefined}
+            style={{ width: `${part.fill * 100}%`, height: "100%", background: "var(--amber-9)" }}
+          />
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function formatWhen(iso: string): string {
@@ -70,6 +103,7 @@ export function StatusLine({
   published,
   rescan = [],
   warning = null,
+  progress = null,
 }: StatusLineProps) {
   const hint = noteSetStatusHint(status, warning !== null || rescan.length > 0)
 
@@ -119,6 +153,29 @@ export function StatusLine({
             Åpne i Styreportalen ↗
           </a>
         </Button>
+      </Flex>
+    )
+  }
+
+  // While the set is processed the line is the page's one progress view: the
+  // step, how many steps there are, and a bar under it.
+  if (status === "processing" && progress) {
+    return (
+      <Flex direction="column" gap="2">
+        <Flex align="center" gap="3" wrap="wrap" className="status-line">
+          <NoteSetStatusBadge status={status} detail={detail} size="2" />
+          {/* The step on the left, the count on the right, on one line also
+              where the status line turns into a column (a phone). */}
+          <Flex align="center" justify="between" gap="3" style={{ flex: 1, alignSelf: "stretch", minWidth: 0 }}>
+            <Text size="2" color="gray" style={{ fontVariantNumeric: "tabular-nums" }}>
+              {processingProgressText(progress)}
+            </Text>
+            <Text size="2" color="gray" style={{ whiteSpace: "nowrap" }}>
+              {stepCountText(progress.step)}
+            </Text>
+          </Flex>
+        </Flex>
+        <ProcessingBar parts={processingBarParts(progress)} />
       </Flex>
     )
   }
