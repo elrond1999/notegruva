@@ -52,7 +52,10 @@ export async function readAndStoreMargins(
       const margins = await readPageMargins(image)
       const stored = await db
         .update(stageRuns)
-        .set({ result: sql`${stageRuns.result} || ${JSON.stringify(margins)}::jsonb` })
+        // A new updatedAt, as for every new result: the kept parse of the
+        // page (lib/staged-page-evidence.ts) is keyed by it, and the margin
+        // lines feed its fingerprints.
+        .set({ result: sql`${stageRuns.result} || ${JSON.stringify(margins)}::jsonb`, updatedAt: new Date() })
         .where(
           and(
             eq(stageRuns.fileId, page.id),

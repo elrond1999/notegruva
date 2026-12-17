@@ -10,7 +10,12 @@ import type { StagingSuggestion } from "@/lib/staging-area"
 import { SUGGESTIONS_ANCHOR, suggestionReasonText } from "@/lib/staging-suggestion-text"
 import { UnsortedSuggestionBanner } from "./unsorted-suggestion-banner"
 
-/** The banner with the real actions; the page refreshes after each. */
+/**
+ * The banner with the real actions. "Legg i" refreshes the page, since the
+ * pages join the set. "Ikke her" hides the banner at once and stores the
+ * answer in the background, so the member can go on working on the set; the
+ * banner comes back with the error only if storing it failed.
+ */
 export function UnsortedSuggestionItem({
   noteSetId,
   suggestion,
@@ -20,13 +25,17 @@ export function UnsortedSuggestionItem({
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ids = suggestion.pages.map((p) => p.id)
 
-  const run = async (work: () => Promise<string | null>) => {
+  if (dismissed) return null
+
+  const accept = async () => {
     setBusy(true)
     try {
-      const failed = await work()
+      const result = await acceptSuggestion(ids, noteSetId)
+      const failed = "error" in result ? result.error : null
       setError(failed)
       if (!failed) router.refresh()
     } catch (err) {
@@ -36,6 +45,15 @@ export function UnsortedSuggestionItem({
     }
   }
 
+  const dismiss = () => {
+    setError(null)
+    setDismissed(true)
+    dismissSuggestion(ids, noteSetId).catch((err: unknown) => {
+      setError(errorMessage(err, "Kunne ikke lagre «Ikke her»"))
+      setDismissed(false)
+    })
+  }
+
   return (
     <UnsortedSuggestionBanner
       pages={suggestion.pages}
@@ -43,18 +61,8 @@ export function UnsortedSuggestionItem({
       seeHref={`${STAGING_HREF}#${SUGGESTIONS_ANCHOR}`}
       busy={busy}
       error={error}
-      onAccept={() =>
-        run(async () => {
-          const result = await acceptSuggestion(ids, noteSetId)
-          return "error" in result ? result.error : null
-        })
-      }
-      onDismiss={() =>
-        run(async () => {
-          await dismissSuggestion(ids, noteSetId)
-          return null
-        })
-      }
+      onAccept={() => void accept()}
+      onDismiss={dismiss}
       LinkComponent={Link}
     />
   )
