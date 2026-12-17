@@ -9,6 +9,7 @@ import { keepOriginalIfDue, keepSliceOriginal } from "@/lib/original-scan"
 import { checkScanCut } from "@/lib/scan-cut"
 import { editedSinceReadBegan, imageEditAfterRead } from "@/lib/image-edits"
 import { generateDisplay, generatePreview } from "@notegruva/core/preview"
+import { measurePencil } from "@notegruva/core/clean"
 import { executeExtractStage } from "@notegruva/core/pipeline/stages/extract-stage"
 import type { CleanAnalysis } from "@notegruva/core/clean"
 import type { OrientAnalysis } from "@notegruva/core/orient"
@@ -314,13 +315,19 @@ async function uploadRawAndPreview(
     storage.upload(id, "raw-preview", p),
   )
   previewUpload.catch(() => {})
-  const rawBlobUrl = await rawUpload
+  // Pencil is read on the raw page, before cleaning, which may whiten light grey.
+  // A page that cannot be measured stays null and takes no part in the rank.
+  const pencilMeasured = measurePencil(rawBuffer).catch((error: unknown) => {
+    log.warn("pencil measure failed", { fileId: id, error: String(error) })
+    return null
+  })
+  const [rawBlobUrl, pencilMarks] = await Promise.all([rawUpload, pencilMeasured])
   await Promise.all([
     db
       .update(files)
       // Source-PDF page rows are created with fileSize 0 (unknown until
       // rendered); backfill it now that we have the page image bytes.
-      .set({ rawBlobUrl, fileSize: rawBuffer.length, updatedAt: new Date() })
+      .set({ rawBlobUrl, fileSize: rawBuffer.length, pencilMarks, updatedAt: new Date() })
       .where(eq(files.id, id)),
     previewUpload,
   ])

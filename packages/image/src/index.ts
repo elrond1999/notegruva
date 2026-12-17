@@ -44,6 +44,9 @@ export type { PhotoRegion, PhotoDetectionResult } from "./detect-photos.js"
 export { findEnclosedGlyphCandidates, eraseLineRuns, isEnclosedRegion } from "./enclosed-glyphs.js"
 export type { EnclosedGlyphCandidate } from "./enclosed-glyphs.js"
 
+// Pencil marks on a page (which copy of a page is clean).
+export { PENCIL_ANALYSIS_WIDTH, measurePencil, pencilStrokePixels } from "./pencil.js"
+
 // Staves of a part page and their length (staff width).
 export { STAFF_ANALYSIS_WIDTH, detectStaves, measureStaffWidth, staffLineRow, staffWidth } from "./staves.js"
 export type { Staff as DetectedStaff } from "./staves.js"

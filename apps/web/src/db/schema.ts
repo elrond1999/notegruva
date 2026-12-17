@@ -644,6 +644,11 @@ export const files = pgTable(
   /** Ink runs up to this edge of the scan frame, read before the page was turned
    *  or cropped: `{ edge, gap }` (lib/scan-cut.ts). Null when the page looks whole. */
   scanCut: jsonb("scan_cut"),
+  /** Pixels of pencil strokes on the page as scanned, at the analysis width
+   *  (`measurePencil`, docs/spec.md *Dedupe*: **Copies with pencil marks lose
+   *  canonical**). Null when not measured: a page stored before 2026-12-17
+   *  until `pnpm ops backfill-pencil-marks` reads it. */
+  pencilMarks: integer("pencil_marks"),
   cleanedBlobUrl: text("cleaned_blob_url"),
   previewBlobUrl: text("preview_blob_url"),
   /** The cleaned page at screen size for the lightbox (WebP, at most 1600 px

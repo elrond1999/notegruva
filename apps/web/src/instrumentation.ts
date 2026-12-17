@@ -876,6 +876,10 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     // storeDisplayImage); null until made.
     await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "display_blob_url" text`)
 
+    // Pencil strokes on the page as scanned, so a clean copy of a page wins
+    // over one written on (lib/process-and-store.ts, lib/dedupe-inputs.ts).
+    await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "pencil_marks" integer`)
+
     // A page of the full score, apart from the instrument list (`overview`):
     // docs/spec.md, *Score pages and instrument lists*.
     await db.execute(sql`ALTER TYPE "page_category" ADD VALUE IF NOT EXISTS 'score'`)

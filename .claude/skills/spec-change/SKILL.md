@@ -23,6 +23,11 @@ the sentence that described the old one.
 When a bug report turns out to need a new rule, that is a change. Stop and
 propose it.
 
+"Just update the spec for now" (no code yet) still means a change folder, not
+an edit to `docs/spec/`: the documents describe what is built. Write the
+proposal and delta, and say in one line why the spec itself is untouched
+(2026-12-16, pencil-marked copies).
+
 ## 2. Propose
 
 1. Read the sections of `use-cases.md` and `docs/spec/` the change touches, and

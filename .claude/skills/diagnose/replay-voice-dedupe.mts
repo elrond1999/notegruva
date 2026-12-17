@@ -9,7 +9,7 @@
  *
  *   npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts sql   # prints the query for the dedupe stage's pairs
  *   .claude/skills/diagnose/prod-sql.sh --csv "<query>" > <dir>/stage-pairs.csv
- *   npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts <dir>/dedupe-pages.csv [--stage <dir>/stage-pairs.csv] [--stored] [noteSetId ...]
+ *   npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts <dir>/dedupe-pages.csv [--stage <dir>/stage-pairs.csv] [--stored] [--pencil <id,pencil csv> | --no-pencil] [noteSetId ...]
  *
  * `dedupe-pages.csv` is the export of `apps/web/scripts/replay-dedupe.mts sql`
  * (one export serves both replays). Put <dir> in the scratchpad: it holds the
@@ -23,6 +23,11 @@
  * (not ignored, not hidden by the dedupe stage, with a voice), in the slot
  * `voiceSlot` gives, with `{ maxPagesPerSlot: 2 }` as `runVoiceDedupe` does.
  * A voice a person set by hand is used as stored.
+ *
+ * The pencil measure (`files.pencil_marks`) is taken from the export;
+ * `--pencil <csv>` sets it per page id (pages measured locally with
+ * `measurePencil`, before the column held them), `--no-pencil` leaves the
+ * pencil rank out, so a diff of the two runs shows what it changes.
  *
  * Not replayed: key consensus (a page whose key was filled from a sibling sits
  * in another slot here), the pieces of a split suggestion, and the pick for a
@@ -72,6 +77,7 @@ interface Page {
   ignoredAt: string | null
   isBlank: boolean
   cut: boolean
+  pencil?: number | null
   approvedAt: string | null
   inst: StoredVoice | null
   instSource: "auto" | "manual" | null
@@ -95,6 +101,19 @@ const take = (flag: string): string | undefined => {
   return value
 }
 const stagePath = take("--stage")
+const pencilPath = take("--pencil")
+const noPencil = args.includes("--no-pencil")
+if (noPencil) args.splice(args.indexOf("--no-pencil"), 1)
+const pencilOverride = new Map<string, number>(
+  pencilPath
+    ? readFileSync(pencilPath, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => l.split(","))
+        .filter(([, v]) => v !== undefined && /^\d+$/.test(v))
+        .map(([id, v]) => [id, Number(v)])
+    : [],
+)
 const listStored = args.includes("--stored")
 if (listStored) args.splice(args.indexOf("--stored"), 1)
 const [exportPath, ...onlySets] = args
@@ -208,6 +227,10 @@ for (const [setId, ps] of sets) {
       slot: slotOf(voice),
       ocrText: p.ocrText ?? "",
       scanCut: p.cut,
+      ...(() => {
+        const pencil = pencilOverride.get(p.id) ?? p.pencil ?? undefined
+        return !noPencil && pencil != null ? { pencil } : {}
+      })(),
       ...(p.approvedAt ? { approvedAtMs: new Date(p.approvedAt).getTime() } : {}),
       sortOrder: p.sort,
       createdAtMs: new Date(p.createdAt).getTime(),

@@ -471,6 +471,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       sortOrder: files.sortOrder,
       createdAt: files.createdAt,
       scanCut: files.scanCut,
+      pencilMarks: files.pencilMarks,
       pageApprovedAt: files.pageApprovedAt,
       rescanRequestedAt: files.rescanRequestedAt,
       pageCategory: files.pageCategory,
@@ -491,6 +492,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
     id: string
     slot: string
     scanCut: boolean
+    pencil?: number
     approvedAtMs?: number
     sortOrder: number
     createdAtMs: number
@@ -506,6 +508,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       id: r.id,
       slot: cluster === undefined ? voiceSlot(inst) : `${cluster}|${voiceSlot(inst)}`,
       scanCut: r.scanCut != null,
+      ...(r.pencilMarks != null ? { pencil: r.pencilMarks } : {}),
       ...(r.pageApprovedAt ? { approvedAtMs: r.pageApprovedAt.getTime() } : {}),
       sortOrder: r.sortOrder,
       createdAtMs: r.createdAt.getTime(),
@@ -564,6 +567,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       slot: c.slot,
       ocrText: ocrById.get(c.id) ?? "",
       scanCut: c.scanCut,
+      ...(c.pencil !== undefined ? { pencil: c.pencil } : {}),
       ...(c.approvedAtMs !== undefined ? { approvedAtMs: c.approvedAtMs } : {}),
       sortOrder: c.sortOrder,
       createdAtMs: c.createdAtMs,

@@ -1266,6 +1266,10 @@ helper script that reads `lines` sees no cut at all. Core's `tsc` build writes
 label also breaks the voice name ("ARITONE SAXOPHONE" became plain
 "saxophone").
 
+### The copy shown has pencil on it (added 2026-12-17)
+
+Both dedupe steps prefer a copy with less pencil (`files.pencil_marks`, docs/spec, *Copies with pencil marks lose canonical*). A page stored before 2026-12-17 has null there until `pnpm ops backfill-pencil-marks` reads it, and then takes no part. To measure pages without the column (or try a new threshold), save their raw blobs with `blob-get.mts` into a scratchpad folder and run `measurePencil` from `packages/image/src/pencil.ts` on each (numbers only, never open the files), into a csv of `id,pencil`. Both replays take it: `replay-dedupe.mts <export> --pencil <csv>` prints `clean <written-on> pencil=N -> <clean> pencil=M` lines, and `replay-voice-dedupe.mts <export> --pencil <csv>` against a `--no-pencil` run shows what voice dedupe moves. On *Christmas Joy* the `--no-pencil` voice replay matched production with 0 differences, a good check that the replay itself is sound before trusting the pencil diff.
+
 ## Voice warnings: which signal fired
 
 "X is missing a page" reports are often about a different warning than the user

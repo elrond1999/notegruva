@@ -6,7 +6,7 @@
  * Pure, so the rules are tested without a database, and the diagnose replay
  * (apps/web/scripts/replay-dedupe.mts) runs the same code as the pipeline.
  */
-import { edgeLines, preferWholeCopies, type DedupeFileInput, type DuplicateLink, type OcrLine, type PageBox, type PreferWholeResult } from "@notegruva/core/pipeline"
+import { CLIPPED_MARGIN, edgeLines, lettersGained, preferCleanCopies, preferWholeCopies, type DedupeFileInput, type DuplicateLink, type OcrLine, type PageBox, type PreferWholeResult } from "@notegruva/core/pipeline"
 import { parsePageFile } from "@notegruva/core/pipeline/stages/parse-stage"
 import { parse, type Clef, type TurnedLine } from "@notegruva/parser"
 
@@ -49,6 +49,9 @@ export interface DedupePage {
   approvedAtMs: number | null
   /** The scanner cut the page off (`files.scan_cut`). */
   cut: boolean
+  /** Pencil stroke pixels on the scan (`files.pencil_marks`), or null/absent
+   *  when it was not measured. */
+  pencil?: number | null
   /**
    * A person gave this copy its voice or its category (source `manual`). Not
    * a page taken off its voice: which copy of that page the set uses is
@@ -272,3 +275,40 @@ export function preferWholeStageCopies<P extends DuplicateLink>(
   })
 }
 
+
+/**
+ * Put the cleanest copy of each page in use after the clipped-copy rank
+ * (`preferCleanCopies` in core, docs/spec.md *Dedupe*: **Copies with pencil
+ * marks lose canonical**). Only a copy with the same `rankBeforeClipped`
+ * that is not clipped against the copy in use may take the place, and
+ * `keep` names the pages a person marked. `replaced` maps each copy now in
+ * use to the written-on one it replaced, which hands over its place.
+ */
+export function preferCleanStageCopies<P extends DuplicateLink>(
+  duplicates: readonly P[],
+  pages: ReadonlyArray<DedupePage>,
+  inputs: ReadonlyArray<DedupeFileInput>,
+  extractOf: (fileId: string) => DedupeExtract | undefined,
+  keep: (inUse: string) => boolean,
+): PreferWholeResult<P> {
+  const pageById = new Map(pages.map((p) => [p.id, p]))
+  const inputById = new Map(inputs.map((i) => [i.fileId, i]))
+  const rankOf = (id: string) => {
+    const page = pageById.get(id)
+    return page ? rankBeforeClipped(page, inputById.get(id)) : undefined
+  }
+  const edgesOf = (id: string) => {
+    const extract = extractOf(id)
+    return extract?.rawLines ? edgeLines(extract.rawLines, extract.pageHeight) : undefined
+  }
+  return preferCleanCopies(duplicates, {
+    pencilOf: (id) => pageById.get(id)?.pencil ?? undefined,
+    sameRank: (inUse, candidate) => {
+      if (rankOf(inUse) === undefined || rankOf(inUse) !== rankOf(candidate)) return false
+      const a = edgesOf(inUse)
+      const b = edgesOf(candidate)
+      return !a || !b || lettersGained({ id: inUse, lines: a }, { id: candidate, lines: b }) > -CLIPPED_MARGIN
+    },
+    keep,
+  })
+}
