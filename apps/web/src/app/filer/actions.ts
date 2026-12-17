@@ -110,8 +110,13 @@ export async function dismissSuggestion(fileIds: string[], noteSetId: string): P
       after: { dismissed, ...(music ? { from: "music" } : {}) },
     })
   }
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
+  // No revalidatePath: it would re-render the page the click came from in
+  // the response, and both callers already deal with that themselves. The
+  // set page hides the banner at once and needs nothing more; the staging
+  // area refreshes once. A set page render reads the whole staging area, so
+  // a second render per click held the web machine up for seconds on
+  // 2026-12-16 (docs/spec/processing-pipeline.md, *Fast requests on the web
+  // machine*).
   return { dismissed }
 }
 

@@ -2298,21 +2298,23 @@ export function Lightbox({
   const handleClose = useCallback(() => {
     // Fire off any pending preference swaps. Each call covers one group:
     // serverPrimary is the file to demote and intendedPrimary the one to
-    // promote. Fire-and-forget so closing feels instant; the parent's
-    // revalidatePath picks up the new state.
-    for (const [serverPrimary, intendedPrimary] of pendingPrimaryByGroup) {
-      void swapDuplicatePrimary(intendedPrimary, serverPrimary).catch(
-        (err) => {
-          console.error("Deferred duplicate swap failed:", err);
-        },
-      );
-    }
+    // promote. Fire-and-forget so closing feels instant. The swap does not
+    // revalidate the set page: six swaps on one close re-rendered it six
+    // times and held the web machine for over 10 s on 2026-12-17. The one
+    // refresh below, after every save and swap is in, shows the new state.
+    const swaps = [...pendingPrimaryByGroup].map(([serverPrimary, intendedPrimary]) =>
+      swapDuplicatePrimary(intendedPrimary, serverPrimary).catch((err) => {
+        console.error("Deferred duplicate swap failed:", err);
+      }),
+    );
     setPendingPrimaryByGroup(new Map());
     const saves = verdictSavesRef.current;
     verdictSavesRef.current = [];
     if (saves.length > 0) {
       handOffVerdicts?.({ verdicts: verdictOverrides, saves });
-      void Promise.allSettled(saves.map((s) => s.save)).then(() =>
+    }
+    if (saves.length > 0 || swaps.length > 0) {
+      void Promise.allSettled([...saves.map((s) => s.save), ...swaps]).then(() =>
         router.refresh(),
       );
     }
