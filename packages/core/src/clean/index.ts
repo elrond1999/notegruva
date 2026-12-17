@@ -21,6 +21,8 @@ import { detectRehearsalMarks } from "../orient/rehearsal-marks.js"
 
 export { detectScanCut, findScanCut } from "./scan-cut.js"
 export type { ScanCut, ScanEdge } from "./scan-cut.js"
+// Pencil on a page as scanned: which copy of a page is clean (pipeline/pencil-copy.ts).
+export { measurePencil, PENCIL_ANALYSIS_WIDTH } from "@notegruva/image"
 export type { CropBox, Orientation, CleanAnalysis, CleanOptions, CleanResult, EdgeProfiles, CropResult, ImageType, BleedResult, BleedEdges, BleedZone } from "./types.js"
 
 /** Target width for analysis (balance speed vs accuracy). */

@@ -10,6 +10,8 @@ export const opsCommands: Record<string, () => Promise<OpsCommand>> = {
   "apply-sort-plan": () => import("@/ops/commands/apply-sort-plan").then((m) => m.applySortPlanCommand),
   "backfill-display-images": () =>
     import("@/ops/commands/backfill-display-images").then((m) => m.backfillDisplayImages),
+  "backfill-pencil-marks": () =>
+    import("@/ops/commands/backfill-pencil-marks").then((m) => m.backfillPencilMarks),
   "delete-org": () => import("@/ops/commands/delete-org").then((m) => m.deleteOrg),
   "music-pass": () => import("@/ops/commands/music-pass").then((m) => m.musicPass),
   "music-read-all": () => import("@/ops/commands/music-read-all").then((m) => m.musicReadAll),

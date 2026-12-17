@@ -68,6 +68,9 @@ describe.skipIf(!hasTestDb || !hasPrivateFixtures)("original scans, from intake 
 
     const [page] = await pagesOf(received.noteSetId)
     expect(page.status).toBe("done")
+    // The pencil measure is stored with the raw page (a printed part: little or none).
+    expect(page.pencilMarks).toBeTypeOf("number")
+    expect(page.pencilMarks).toBeLessThan(300)
     const res = await originalOf(page.id)
     expect(res.status).toBe(200)
     const served = Buffer.from(await res.arrayBuffer())

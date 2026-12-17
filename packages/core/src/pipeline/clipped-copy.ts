@@ -143,17 +143,17 @@ export interface PreferWholeResult<P extends DuplicateLink> {
 }
 
 /**
- * Put the least clipped copy of each page in use. `duplicates` are links of
- * a copy to the copy in use (followed to the root, so a chain counts as one
- * page). A copy replaces the one in use when it ranks the same before this
- * key and shows at least `CLIPPED_MARGIN` letters more of the page head to
- * head (`lettersGained`); the largest gain wins, the earliest link on a tie.
+ * Replace the copy in use of each page where `pick` names a better one.
+ * `duplicates` are links of a copy to the copy in use (followed to the root,
+ * so a chain counts as one page); `pick` gets the copy in use and its other
+ * copies, in link order, and returns the copy to use instead, or undefined.
  * The links are rewritten so every copy points at the new one, the replaced
- * copy included.
+ * copy included. Shared by the ranks that run after the dedupe steps have
+ * grouped the copies (clipped text here, pencil in pencil-copy.ts).
  */
-export function preferWholeCopies<P extends DuplicateLink>(
+export function replaceInUse<P extends DuplicateLink>(
   duplicates: readonly P[],
-  options: PreferWholeOptions,
+  pick: (inUse: string, copies: readonly string[]) => string | undefined,
 ): PreferWholeResult<P> {
   const parent = new Map(duplicates.map((d) => [d.fileId, d.duplicateOfId]))
   const rootOf = (id: string): string => {
@@ -173,20 +173,8 @@ export function preferWholeCopies<P extends DuplicateLink>(
 
   const winnerOf = new Map<string, string>()
   for (const [inUse, copies] of groups) {
-    if (options.keep?.(inUse)) continue
-    const texts: CopyText[] = []
-    for (const id of [inUse, ...copies]) {
-      const text = options.textOf(id)
-      if (text && text.lines.length > 0) texts.push({ id, ...text })
-    }
-    if (texts.length < 2 || texts[0].id !== inUse) continue
-    let best: { id: string; gain: number } | undefined
-    for (const candidate of texts.slice(1)) {
-      if (!options.sameRank(inUse, candidate.id)) continue
-      const gain = lettersGained(texts[0], candidate)
-      if (gain >= CLIPPED_MARGIN && (best === undefined || gain > best.gain)) best = { id: candidate.id, gain }
-    }
-    if (best !== undefined) winnerOf.set(inUse, best.id)
+    const winner = pick(inUse, copies)
+    if (winner !== undefined && winner !== inUse) winnerOf.set(inUse, winner)
   }
   if (winnerOf.size === 0) return { duplicates: [...duplicates], replaced: new Map() }
 
@@ -199,4 +187,32 @@ export function preferWholeCopies<P extends DuplicateLink>(
     else out.push({ ...d, duplicateOfId: winner })
   }
   return { duplicates: out, replaced: new Map([...winnerOf].map(([old, now]) => [now, old])) }
+}
+
+/**
+ * Put the least clipped copy of each page in use (`replaceInUse`). A copy
+ * replaces the one in use when it ranks the same before this key and shows
+ * at least `CLIPPED_MARGIN` letters more of the page head to head
+ * (`lettersGained`); the largest gain wins, the earliest link on a tie.
+ */
+export function preferWholeCopies<P extends DuplicateLink>(
+  duplicates: readonly P[],
+  options: PreferWholeOptions,
+): PreferWholeResult<P> {
+  return replaceInUse(duplicates, (inUse, copies) => {
+    if (options.keep?.(inUse)) return undefined
+    const texts: CopyText[] = []
+    for (const id of [inUse, ...copies]) {
+      const text = options.textOf(id)
+      if (text && text.lines.length > 0) texts.push({ id, ...text })
+    }
+    if (texts.length < 2 || texts[0].id !== inUse) return undefined
+    let best: { id: string; gain: number } | undefined
+    for (const candidate of texts.slice(1)) {
+      if (!options.sameRank(inUse, candidate.id)) continue
+      const gain = lettersGained(texts[0], candidate)
+      if (gain >= CLIPPED_MARGIN && (best === undefined || gain > best.gain)) best = { id: candidate.id, gain }
+    }
+    return best?.id
+  })
 }

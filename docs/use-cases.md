@@ -211,6 +211,8 @@ When the same page is scanned again in the right format, the set shows the new s
 
 The same holds for a copy that was cut before it was scanned: a photocopy whose edge cut through the part name or the title. The scanner sees nothing wrong, but when another copy of the page reads the same lines whole ("Highlights from Grease" where the cut copy reads "hlights from Grease"), the set shows the whole copy. A version a member picked always stays the one shown.
 
+The same holds for pencil. Players write on their parts (fingerings, breath marks, circled bars), and a band often has a clean copy of a part beside one that was written on. When two copies of a page are found and only one has pencil marks, the set shows the clean one, and that is the one sent to the archive. The written-on copy stays one of the page's versions. A copy that lacks part of the page (cut by the scanner or before it was scanned) still loses to a whole one with pencil, and a version a member picked always stays the one shown.
+
 ### Page review
 
 Pages are approved one at a time, and the upload sends the approved ones. A member judges each page on its own, once, and never has to look at it again. Clicking a page opens it large, **one page at a time**; the arrows on either side (or ← →) move to the previous and next page, across voices, and the strip at the bottom shows where they are. **W A S D** work like the arrow keys, so the left hand can move while the right one gives the verdict: **A** and **D** turn the page, **W** and **S** step through a page's versions. The strip holds every page of the set wherever the page was opened from: cover, overview, the voices, pages in no voice, and ignored pages (faded, at their place in their voice).

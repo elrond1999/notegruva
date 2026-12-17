@@ -16,8 +16,11 @@
 // It runs what `runDedupe` runs: the reset's kept links (`keptVersionIds`),
 // the stage's input and order (`buildDedupeInputs`), the stage, and the pick
 // for a page a person marked (`settleMarkedPages`), and the least clipped
-// copy in use (`preferWholeStageCopies`; `--no-clip` leaves it out). Not replayed: voice
-// dedupe, which pairs more scans afterwards, inside the analysis.
+// copy in use (`preferWholeStageCopies`; `--no-clip` leaves it out), then the
+// copy with the least pencil (`preferCleanStageCopies`, from `files.pencil_marks`;
+// `--no-pencil` leaves it out, and `--pencil <csv of id,pencil>` sets the
+// measures, for pages measured locally with `measurePencil`). Not replayed:
+// voice dedupe, which pairs more scans afterwards, inside the analysis.
 //
 // `--no-score` runs the stage without the score-page box match (the stage
 // as it was before 2026-11-17), to diff what that match adds.
@@ -38,11 +41,11 @@
 import { readFileSync } from "node:fs"
 import { executeDedupeStage } from "@notegruva/core/pipeline/stages/dedupe-stage"
 import type { Clef } from "@notegruva/parser"
-import { buildDedupeInputs, preferWholeStageCopies } from "../src/lib/dedupe-inputs.js"
+import { buildDedupeInputs, preferCleanStageCopies, preferWholeStageCopies } from "../src/lib/dedupe-inputs.js"
 import { keptVersionIds, markedAtMs, settleMarkedPages, type PageCopy } from "../src/lib/later-scan.js"
 import { placedByHand } from "../src/lib/voice-unassigned.js"
 
-const EXPORT_SQL = `select jsonb_build_object('id', f.id, 'set', f.note_set_id, 'title', n.title, 'sort', f.sort_order, 'createdAt', f.created_at, 'dupOf', f.duplicate_of_id, 'ignoredAt', f.ignored_at, 'ignoredSource', f.ignored_source, 'isBlank', coalesce((f.clean_analysis->>'isBlank')::boolean, false), 'cut', f.scan_cut is not null, 'approvedAt', f.page_approved_at, 'cat', f.page_category, 'catSource', f.page_category_source, 'voiceUnassignedAt', f.voice_unassigned_at, 'rescanAt', f.rescan_requested_at, 'inst', f.assigned_instrument, 'instSource', f.assigned_instrument_source, 'ocrText', sr.result->>'ocrText', 'imageHash', sr.result->>'imageHash', 'pageHeight', sr.result->'pageHeight', 'detectedClef', sr.result->'detectedClef', 'lines', (select jsonb_agg(jsonb_build_object('text', t.l->'text', 'height', t.l->'height', 'centerY', t.l->'centerY', 'centerX', t.l->'centerX') order by t.o) from jsonb_array_elements(sr.result->'lines') with ordinality as t(l, o)), 'rawLines', (select jsonb_agg(jsonb_build_object('text', t.l->'text', 'height', t.l->'height', 'centerY', t.l->'centerY', 'centerX', t.l->'centerX') order by t.o) from jsonb_array_elements(sr.result->'rawLines') with ordinality as t(l, o))) from files f join note_sets n on n.id = f.note_set_id join stage_runs sr on sr.file_id = f.id and sr.stage = 'extract' and sr.status = 'done' where f.status = 'done' order by f.note_set_id, f.sort_order, f.created_at`
+const EXPORT_SQL = `select jsonb_build_object('id', f.id, 'set', f.note_set_id, 'title', n.title, 'sort', f.sort_order, 'createdAt', f.created_at, 'dupOf', f.duplicate_of_id, 'ignoredAt', f.ignored_at, 'ignoredSource', f.ignored_source, 'isBlank', coalesce((f.clean_analysis->>'isBlank')::boolean, false), 'cut', f.scan_cut is not null, 'pencil', f.pencil_marks, 'approvedAt', f.page_approved_at, 'cat', f.page_category, 'catSource', f.page_category_source, 'voiceUnassignedAt', f.voice_unassigned_at, 'rescanAt', f.rescan_requested_at, 'inst', f.assigned_instrument, 'instSource', f.assigned_instrument_source, 'ocrText', sr.result->>'ocrText', 'imageHash', sr.result->>'imageHash', 'pageHeight', sr.result->'pageHeight', 'detectedClef', sr.result->'detectedClef', 'lines', (select jsonb_agg(jsonb_build_object('text', t.l->'text', 'height', t.l->'height', 'centerY', t.l->'centerY', 'centerX', t.l->'centerX') order by t.o) from jsonb_array_elements(sr.result->'lines') with ordinality as t(l, o)), 'rawLines', (select jsonb_agg(jsonb_build_object('text', t.l->'text', 'height', t.l->'height', 'centerY', t.l->'centerY', 'centerX', t.l->'centerX') order by t.o) from jsonb_array_elements(sr.result->'rawLines') with ordinality as t(l, o))) from files f join note_sets n on n.id = f.note_set_id join stage_runs sr on sr.file_id = f.id and sr.stage = 'extract' and sr.status = 'done' where f.status = 'done' order by f.note_set_id, f.sort_order, f.created_at`
 
 interface StoredVoice {
   name?: string
@@ -63,6 +66,8 @@ interface Page {
   ignoredSource: "auto" | "manual" | null
   isBlank: boolean
   cut: boolean
+  /** `files.pencil_marks`; absent in an export from before 2026-12-17. */
+  pencil?: number | null
   approvedAt: string | null
   cat: "overview" | "instrument" | "cover" | "score" | null
   catSource: "auto" | "manual" | null
@@ -135,6 +140,7 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
         ignoredByHand: ignoredByHand(p),
         approvedAtMs: date(p.approvedAt)?.getTime() ?? null,
         cut: p.cut,
+        pencil: pencilOverride.get(p.id) ?? p.pencil ?? null,
         placedByHand: placedByHand({ ...marks(p), assignedInstrumentSource: p.instSource }),
         sortOrder: p.sort,
         ...(p.catSource === "manual" ? { categoryByHand: p.cat } : {}),
@@ -170,9 +176,13 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
   const settled = settleMarkedPages(stage.duplicates, (id) => copies.get(id))
   const { decided } = settled
   // The least clipped copy of a page in use, as run-dedupe.ts does.
-  const { duplicates, replaced } = noClip
+  const { duplicates: whole, replaced } = noClip
     ? { ...settled, replaced: new Map<string, string>() }
     : preferWholeStageCopies(settled.duplicates, pageRows, inputs, extractOf, (id) => decided.has(id))
+  // Then the copy with the least pencil, as run-dedupe.ts does.
+  const { duplicates, replaced: cleaner } = noPencil
+    ? { duplicates: whole, replaced: new Map<string, string>() }
+    : preferCleanStageCopies(whole, pageRows, inputs, extractOf, (id) => decided.has(id))
 
   const reads = new Map(
     inputs.map((i) => [i.fileId, i.scoreBoxes ? "score" : i.instruments?.[0] ? voiceText(i.instruments[0]) : "nothing"]),
@@ -222,6 +232,11 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
   for (const [inUse, clipped] of replaced) {
     lines.push(`${short(setId)} unclipped ${describe(clipped)} -> ${describe(inUse)}`)
   }
+  // Each copy the pencil rule put in use, with both measures.
+  const pencilOf = (id: string) => pageRows.find((r) => r.id === id)?.pencil
+  for (const [inUse, marked] of cleaner) {
+    lines.push(`${short(setId)} clean ${describe(marked)} pencil=${pencilOf(marked)} -> ${describe(inUse)} pencil=${pencilOf(inUse)}`)
+  }
   for (const id of kept) lines.push(`${short(setId)} kept ${describe(id)} stays a version of ${describe(byId.get(id)?.dupOf ?? "")}`)
   return { lines: lines.sort(), inStage: inputs.length, pairs: duplicates.length }
 }
@@ -229,7 +244,22 @@ async function replaySet(setId: string, pages: Page[]): Promise<{ lines: string[
 const args = process.argv.slice(2)
 const noScore = args.includes("--no-score")
 const noClip = args.includes("--no-clip")
-const [first, ...rest] = args.filter((a) => a !== "--no-score" && a !== "--no-clip")
+const noPencil = args.includes("--no-pencil")
+const pencilAt = args.indexOf("--pencil")
+const pencilFile = pencilAt >= 0 ? args[pencilAt + 1] : undefined
+const pencilOverride = new Map<string, number>(
+  pencilFile
+    ? readFileSync(pencilFile, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => l.split(","))
+        .filter(([, v]) => v !== undefined && /^\d+$/.test(v))
+        .map(([id, v]) => [id, Number(v)])
+    : [],
+)
+const [first, ...rest] = args.filter(
+  (a, i) => !["--no-score", "--no-clip", "--no-pencil", "--pencil"].includes(a) && (pencilAt < 0 || i !== pencilAt + 1),
+)
 if (first === "sql") {
   console.log(EXPORT_SQL)
 } else if (first) {
