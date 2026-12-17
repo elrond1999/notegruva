@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ComponentProps } from "react";
+import { useBackgroundSavesContext, type BackgroundSaves } from "./use-background-saves";
+import { assignVoice, markRescanPages, moveToVoice, removeExpectedVoice, unassignVoice } from "./set-view-patches";
 import { sortPagesInPart } from "@/lib/page-order";
 import { useRouter } from "next/navigation";
 import { Button, Flex, Text } from "@radix-ui/themes";
@@ -186,6 +188,7 @@ function voiceRename(
   noteSetId: string,
   voiceNames: VoiceNames,
   setVoices: ReadonlyArray<SetVoice & { rowKey: string }>,
+  saves: BackgroundSaves | null,
 ): VoiceRename {
   const detected = detectedRowHeading(row);
   const customName = customVoiceName(voiceNames, row.instrument);
@@ -199,8 +202,11 @@ function voiceRename(
     value: customName ?? detected,
     renamed: customName !== null,
     pageCount: row.pages.length,
-    onSave: (name, opts) =>
-      renameVoice(noteSetId, {
+    // The rename waits: the server checks the name against the set's other
+    // voices first, and may answer with a question for the member. It is
+    // counted in "Lagrer …", and the page refreshes once it is in.
+    onSave: (name, opts) => {
+      const saving = renameVoice(noteSetId, {
         ...voiceEdit,
         name,
         otherVoices: opts?.keep
@@ -208,14 +214,26 @@ function voiceRename(
           : setVoices
               .filter((v) => v.rowKey !== row.key)
               .map((v) => ({ instrument: v.instrument, heading: v.heading })),
-      }),
-    onMerge: (target) =>
-      mergeVoiceInto(noteSetId, {
+      });
+      saves?.track("Kunne ikke gi stemmen nytt navn.", saving);
+      return saving;
+    },
+    // "Flytt sidene dit": the pages show on the other voice at once.
+    onMerge: (target) => {
+      const merge = {
         ...voiceEdit,
         fileIds: row.pages.map((p) => p.id),
         target: target.instrument,
         targetName: target.heading,
-      }),
+      };
+      if (!saves) return mergeVoiceInto(noteSetId, merge);
+      saves.save({
+        failText: "Kunne ikke flytte sidene til stemmen.",
+        patch: moveToVoice(merge.fileIds, target.instrument),
+        run: () => mergeVoiceInto(noteSetId, merge),
+      });
+      return Promise.resolve();
+    },
   };
 }
 
@@ -266,6 +284,7 @@ export function useVoiceList({
   usualVoices?: readonly UsualVoice[];
 }) {
   const router = useRouter();
+  const saves = useBackgroundSavesContext();
   const [pickerOpen, setPickerOpen] = useState(false);
   // While a pick is being saved the list stays open (Escape, back and ✕ wait),
   // so a save that fails still has somewhere to say so.
@@ -354,6 +373,14 @@ export function useVoiceList({
       suggestions={newVoiceSuggestions}
       voices={setVoices}
       onCreate={async (values) => {
+        // The dialog closes at once; the page shows on its new voice when
+        // the save is in, since only the server knows which voice the
+        // typed name means.
+        if (saves) {
+          const pageId = newVoicePage.id;
+          saves.save({ failText: "Kunne ikke lage stemmen.", run: () => createVoice(pageId, values) });
+          return null;
+        }
         const result = await createVoice(newVoicePage.id, values);
         if (!result.ok) return result.error;
         router.refresh();
@@ -386,24 +413,40 @@ export function useVoiceList({
                 // A voice the set does not have: the page gets it, and with
                 // the page the set gets its row.
                 const other = otherInstrumentOf(otherVoiceGroups, rowKey);
-                if (other) {
-                  await updateAssignedInstrument(page.id, other);
-                  router.refresh();
-                  return;
-                }
-                const target = rowByKey.get(rowKey);
+                const target = other ? null : rowByKey.get(rowKey);
                 // The voice went while the list was open (renamed or merged
                 // in another tab): say so, do not close as if the page had
                 // moved.
-                if (!target) {
+                if (!other && !target) {
                   throw new Error("Stemmen finnes ikke lenger. Last inn siden på nytt og prøv igjen.");
                 }
-                await updateAssignedInstrument(page.id, target.instrument);
+                const instrument = other ?? target!.instrument;
+                // The list closes at once and the page shows on its voice;
+                // the save runs behind (use-background-saves.ts).
+                if (saves) {
+                  const pageId = page.id;
+                  saves.save({
+                    failText: "Kunne ikke flytte siden til stemmen.",
+                    patch: assignVoice(pageId, instrument),
+                    run: () => updateAssignedInstrument(pageId, instrument),
+                  });
+                  return;
+                }
+                await updateAssignedInstrument(page.id, instrument);
                 router.refresh();
               }}
               onUnassign={
                 row
                   ? async () => {
+                      if (saves) {
+                        const pageId = page.id;
+                        saves.save({
+                          failText: "Kunne ikke ta siden av stemmen.",
+                          patch: unassignVoice(pageId),
+                          run: () => unassignVoicePage(pageId),
+                        });
+                        return;
+                      }
                       await unassignVoicePage(page.id);
                       router.refresh();
                     }
@@ -435,7 +478,7 @@ export function useVoiceList({
       getVoiceHeading: (page: PageEntry) => voiceHeadingByPageId.get(page.id) ?? null,
       getVoiceRename: (page: PageEntry) => {
         const row = rowByPageId.get(page.id);
-        return row ? voiceRename(row, noteSetId, voiceNames, setVoices) : null;
+        return row ? voiceRename(row, noteSetId, voiceNames, setVoices, saves) : null;
       },
     },
   };
@@ -585,6 +628,31 @@ export function CategoryView({
 // has page review and the rescan action; it has no name to edit.
 // ---------------------------------------------------------------------------
 
+/**
+ * "Trenger ny skann" on a row: shown at once and saved behind
+ * (use-background-saves.ts). Without the set page's queue (Storybook), the
+ * row waits for the save as before.
+ */
+function saveRescan(
+  saves: BackgroundSaves | null,
+  startRescan: (work: () => Promise<void>) => void,
+  noteSetId: string,
+  pageIds: string[],
+  requested: boolean,
+) {
+  if (!saves) {
+    startRescan(async () => {
+      await markRescan(noteSetId, pageIds, requested);
+    });
+    return;
+  }
+  saves.save({
+    failText: requested ? "Kunne ikke merke sidene for ny skann." : "Kunne ikke fjerne merket for ny skann.",
+    patch: markRescanPages(pageIds, requested),
+    run: () => markRescan(noteSetId, pageIds, requested),
+  });
+}
+
 function ScoreRowWired({
   row,
   noteSetId,
@@ -595,14 +663,9 @@ function ScoreRowWired({
   onPageClick: (page: PageEntry) => void;
 }) {
   const [rescanPending, startRescan] = useTransition();
+  const saves = useBackgroundSavesContext();
   const toggleRescan = (requested: boolean) =>
-    startRescan(async () => {
-      await markRescan(
-        noteSetId,
-        row.pages.map((p) => p.id),
-        requested,
-      );
-    });
+    saveRescan(saves, startRescan, noteSetId, row.pages.map((p) => p.id), requested);
   return (
     <VoiceTableRow
       row={row}
@@ -642,16 +705,19 @@ function VoiceRowWired({
 }) {
   // "Trenger ny skann" (docs/use-cases.md, *Workflow* → *Rescans*).
   const [rescanPending, startRescan] = useTransition();
+  const saves = useBackgroundSavesContext();
   const toggleRescan = (requested: boolean) =>
-    startRescan(async () => {
-      await markRescan(
-        noteSetId,
-        row.pages.map((p) => p.id),
-        requested,
-      );
-    });
-  // "Fjern stemmen" on a hand-made voice with no pages.
+    saveRescan(saves, startRescan, noteSetId, row.pages.map((p) => p.id), requested);
+  // "Fjern stemmen" on a hand-made voice with no pages: gone at once, saved behind.
   const [removePending, startRemove] = useTransition();
+  const remove = () => {
+    if (!saves) return startRemove(() => removeVoice(noteSetId, row.instrument));
+    saves.save({
+      failText: "Kunne ikke fjerne stemmen.",
+      patch: removeExpectedVoice(row.instrument),
+      run: () => removeVoice(noteSetId, row.instrument),
+    });
+  };
   const cleanedRaw = cleanRawForDisplay(
     row.raw,
     row.instrument.name,
@@ -674,13 +740,13 @@ function VoiceRowWired({
       headingDetail={heading.detail}
       rawTooltip={rawTooltip}
       hasOverview={hasOverview}
-      rename={voiceRename(row, noteSetId, voiceNames, setVoices)}
+      rename={voiceRename(row, noteSetId, voiceNames, setVoices, saves)}
       rescanPending={rescanPending}
       onRescanChange={toggleRescan}
       removePending={removePending}
       onRemove={
         row.source === "manual" && row.pages.length === 0
-          ? () => startRemove(() => removeVoice(noteSetId, row.instrument))
+          ? remove
           : undefined
       }
     >

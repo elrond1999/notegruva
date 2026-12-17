@@ -23,6 +23,8 @@ The director works through a stack: page after page, set after set. Anything the
 
 When an action means more work for the system (reading a page again, analysing the set again), the action itself is saved at once and the extra work waits. The director gets a hint that something is left to do ("3 sider er endret", **Analyser på nytt**) and starts it when they are done, or it runs in the background. A hint may block a later step that needs the work (approving, synchronizing), but never the step the director is on.
 
+A small change on a set (a verdict, a page's voice, a page moved or ignored, a rescan mark, the cover, a page's category, a voice removed or its pages moved to another voice) shows on the page the moment the director makes it, and is saved behind it. A new voice, or pages taken from an unsorted suggestion, show as soon as they are saved, without holding up anything else. Renaming a voice still waits for its check, since the check can come back with a question. While anything is still being saved, a quiet **Lagrer …** with a spinner shows in the set's header; nothing waits for it. If a save fails, the page goes back to how it was before that change and says what did not get saved. The director can open another page or another set while saves are on their way; only closing the tab asks first.
+
 New features and changes are held to this. If a design makes the director wait or throws them out of what they were doing, it is the design that is wrong.
 
 ## Core concept: Note sets

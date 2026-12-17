@@ -87,9 +87,9 @@ export async function acceptSuggestion(
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Kunne ikke legge sidene i notesettet" }
   }
-  revalidatePath("/filer")
-  revalidatePath("/notesett")
-  revalidatePath(`/notesett/${noteSetId}`)
+  // No revalidatePath: any revalidatePath re-renders the page the action
+  // was called from. Both callers refresh themselves: the staging area at
+  // once, the set page once its queue of saves is empty.
   return { ok: true }
 }
 

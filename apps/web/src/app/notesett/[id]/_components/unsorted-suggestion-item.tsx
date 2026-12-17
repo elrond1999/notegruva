@@ -9,6 +9,7 @@ import { STAGING_HREF } from "@/lib/staging-href"
 import type { StagingSuggestion } from "@/lib/staging-area"
 import { SUGGESTIONS_ANCHOR, suggestionReasonText } from "@/lib/staging-suggestion-text"
 import { UnsortedSuggestionBanner } from "./unsorted-suggestion-banner"
+import { useBackgroundSavesContext } from "./use-background-saves"
 
 /**
  * The banner with the real actions. "Legg i" refreshes the page, since the
@@ -24,6 +25,7 @@ export function UnsortedSuggestionItem({
   suggestion: StagingSuggestion
 }) {
   const router = useRouter()
+  const saves = useBackgroundSavesContext()
   const [busy, setBusy] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -32,6 +34,18 @@ export function UnsortedSuggestionItem({
   if (dismissed) return null
 
   const accept = async () => {
+    // On the set's page: the banner goes at once and the pages are added
+    // behind; they show in the set with the refresh after the save.
+    if (saves) {
+      setError(null)
+      setDismissed(true)
+      saves.save({
+        failText: "Kunne ikke legge sidene i notesettet.",
+        run: () => acceptSuggestion(ids, noteSetId),
+        onFailed: () => setDismissed(false),
+      })
+      return
+    }
     setBusy(true)
     try {
       const result = await acceptSuggestion(ids, noteSetId)
@@ -48,10 +62,11 @@ export function UnsortedSuggestionItem({
   const dismiss = () => {
     setError(null)
     setDismissed(true)
-    dismissSuggestion(ids, noteSetId).catch((err: unknown) => {
+    const saving = dismissSuggestion(ids, noteSetId).catch((err: unknown) => {
       setError(errorMessage(err, "Kunne ikke lagre «Ikke her»"))
       setDismissed(false)
     })
+    saves?.track("", saving)
   }
 
   return (

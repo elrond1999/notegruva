@@ -64,6 +64,12 @@ proposal and delta, and say in one line why the spec itself is untouched
    entry for an older document (`docs/specs/`, `docs/plans/`) must not use
    "Was:": label its quotes "Old text:" and "New text:" and check them with
    `grep -c -F '<sentence>' <file>` (2026-12-15).
+   Put each "Was:" and "Becomes:" text in `> ` quote lines, not inline after
+   the label. `check-delta.py` finds an inline "Was: ..." too, but
+   `apply-delta.py` only swaps quote blocks and lists everything else as
+   MANUAL. An inline "Was:" that quotes only the first sentence of a bullet
+   also hides what the rest of the bullet still says (2026-12-17,
+   background-saves: folded by hand, two stale sentences fixed after).
 4. Write no code. A spike to answer a question is fine: keep it out of the PR
    and put what it showed under *Decisions*. When the spike measures a rule on
    production data, take "before" and "after" from the same freshly read

@@ -41,6 +41,8 @@ import type { VoiceHeadingParts } from "@/lib/voice-heading";
 import { LightboxTitle, type VoiceRename } from "@/app/_components/voice-name-editor";
 import { useRouter } from "next/navigation";
 import { useVerdictHandoff } from "@/app/_components/pending-verdicts";
+import { useBackgroundSavesContext } from "@/app/notesett/[id]/_components/use-background-saves";
+import { setCover, setPageCategory, unlinkPage } from "@/app/notesett/[id]/_components/set-view-patches";
 import { ImageEditor } from "@/app/_components/image-editor";
 import type { ImageEdit } from "@/lib/image-edit-geometry";
 import type { RenderFailure, RenderedEdit } from "@/lib/image-edit-render";
@@ -739,6 +741,26 @@ function MoreActionsMenu({
   const isCover = coverFileId === variant.id;
   const isOverview = variant.pageCategory === "overview";
   const isScore = variant.pageCategory === "score";
+  const saves = useBackgroundSavesContext();
+  // "Merk som oversikt" / "Merk som partitur": shown at once and saved
+  // behind on the set's page. A change to the overview starts a new
+  // analysis, which the page follows once the save is in.
+  const setCategory = (category: "overview" | "score" | null) => {
+    const pageId = variant.id;
+    const afterSave = (result: { reanalysisTriggered: boolean }) => {
+      if (result.reanalysisTriggered) onPipelineRestart?.();
+    };
+    if (saves) {
+      saves.save({
+        failText: "Kunne ikke endre sidetypen.",
+        patch: setPageCategory(pageId, category),
+        run: () => updatePageCategory(pageId, category),
+        onSaved: afterSave,
+      });
+      return;
+    }
+    void updatePageCategory(pageId, category).then(afterSave);
+  };
   const { touch, short, narrow } = useLightboxLayout();
   // The row's fourth button: a thumb's height, and only "⋯" where words don't fit.
   const iconOnly = narrow && !short;
@@ -836,35 +858,30 @@ function MoreActionsMenu({
         {noteSetId && (
           <>
             <DropdownMenu.Item
-              onSelect={() =>
-                updateCoverFile(noteSetId, isCover ? null : variant.id)
-              }
+              onSelect={() => {
+                const cover = isCover ? null : variant.id;
+                // Shown at once and saved behind on the set's page
+                // (use-background-saves.ts).
+                if (saves) {
+                  saves.save({
+                    failText: "Kunne ikke endre forsiden.",
+                    patch: setCover(cover),
+                    run: () => updateCoverFile(noteSetId, cover),
+                  });
+                } else {
+                  void updateCoverFile(noteSetId, cover);
+                }
+              }}
             >
               {isCover ? "Fjern som forside" : "Merk som forside"}
             </DropdownMenu.Item>
             <DropdownMenu.Item
-              onSelect={async () => {
-                const result = await updatePageCategory(
-                  variant.id,
-                  isOverview ? null : "overview",
-                );
-                if (result.reanalysisTriggered) {
-                  onPipelineRestart?.();
-                }
-              }}
+              onSelect={() => setCategory(isOverview ? null : "overview")}
             >
               {isOverview ? "Fjern oversikt" : "Merk som oversikt"}
             </DropdownMenu.Item>
             <DropdownMenu.Item
-              onSelect={async () => {
-                const result = await updatePageCategory(
-                  variant.id,
-                  isScore ? null : "score",
-                );
-                if (result.reanalysisTriggered) {
-                  onPipelineRestart?.();
-                }
-              }}
+              onSelect={() => setCategory(isScore ? null : "score")}
             >
               {isScore ? "Fjern partitur" : "Merk som partitur"}
             </DropdownMenu.Item>
@@ -2291,9 +2308,16 @@ export function Lightbox({
     ],
   );
 
+  const saves = useBackgroundSavesContext();
+  // "Vis som egen side": on the set's page the version shows as a page of
+  // its own at once and is saved behind.
   const handleUnlink = useCallback(async (dupId: string) => {
+    if (saves) {
+      saves.save({ failText: "Kunne ikke skille ut versjonen.", patch: unlinkPage(dupId), run: () => unlinkDuplicate(dupId) });
+      return;
+    }
     await unlinkDuplicate(dupId);
-  }, []);
+  }, [saves]);
 
   const handleClose = useCallback(() => {
     // Fire off any pending preference swaps. Each call covers one group:
@@ -2308,18 +2332,22 @@ export function Lightbox({
       }),
     );
     setPendingPrimaryByGroup(new Map());
-    const saves = verdictSavesRef.current;
+    const verdictSaves = verdictSavesRef.current;
     verdictSavesRef.current = [];
-    if (saves.length > 0) {
-      handOffVerdicts?.({ verdicts: verdictOverrides, saves });
+    if (verdictSaves.length > 0) {
+      handOffVerdicts?.({ verdicts: verdictOverrides, saves: verdictSaves });
     }
-    if (saves.length > 0 || swaps.length > 0) {
-      void Promise.allSettled([...saves.map((s) => s.save), ...swaps]).then(() =>
+    if (saves) {
+      // The set page's queue counts them in "Lagrer …" and refreshes the
+      // page once when the last one is in.
+      for (const swap of swaps) saves.track("Kunne ikke bytte versjon.", swap);
+    } else if (verdictSaves.length > 0 || swaps.length > 0) {
+      void Promise.allSettled([...verdictSaves.map((s) => s.save), ...swaps]).then(() =>
         router.refresh(),
       );
     }
     onClose();
-  }, [onClose, pendingPrimaryByGroup, router, handOffVerdicts, verdictOverrides]);
+  }, [onClose, pendingPrimaryByGroup, router, handOffVerdicts, verdictOverrides, saves]);
 
   // The voice list beside the page, for the handlers below. The host builds
   // the `voicePicker` object anew on every render, so they read the flag and
