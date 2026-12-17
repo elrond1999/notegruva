@@ -61,6 +61,9 @@ import { confirmedScanCut, isScanCut } from "@/lib/scan-cut-rules";
 import { FeedbackButton } from "./feedback-button";
 import { xhrUpload } from "@/app/_components/sse";
 import { useNoteSetState } from "./use-note-set-state";
+import { applySaves } from "./background-saves";
+import { markRescanPages, withoutPages } from "./set-view-patches";
+import { BackgroundSavesContext, useBackgroundSaves, type SetView } from "./use-background-saves";
 import {
   PendingVerdictsContext,
   addPendingVerdicts,
@@ -210,7 +213,6 @@ export function NoteSetDetail({
   const [splitHidden, setSplitHidden] = useState(false);
   // Which voices the voice table shows (the chips above it, voice-filter.ts).
   const [voiceFilter, setVoiceFilter] = useState<VoiceFilter>("all");
-  const [splitBusy, setSplitBusy] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const [splitError, setSplitError] = useState<string | null>(null);
@@ -306,9 +308,15 @@ export function NoteSetDetail({
   useEffect(() => {
     setPendingVerdicts((prev) => prunePendingVerdicts(prev, initialFiles));
   }, [initialFiles]);
+  // The queue of small changes saved in the background (use-background-saves.ts).
+  const { api: backgroundSaves, saves: pendingSaves } = useBackgroundSaves(initialFiles);
+  const trackSave = backgroundSaves.track;
+
   const takeVerdicts = useCallback((handoff: VerdictHandoff) => {
     setPendingVerdicts((prev) => addPendingVerdicts(prev, handoff.verdicts));
     for (const { ids, save } of handoff.saves) {
+      // Counted in "Lagrer …"; the lightbox itself says when a verdict failed.
+      trackSave("", save.catch(() => undefined));
       // A failed save goes at once (the lightbox showed its error); a saved
       // one stays until the render that follows has it.
       save.then(
@@ -316,7 +324,7 @@ export function NoteSetDetail({
         () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, true)),
       );
     }
-  }, []);
+  }, [trackSave]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<{ jobId: string; file: File }[]>([]);
@@ -529,10 +537,19 @@ export function NoteSetDetail({
   // Merge server + client pages. Group duplicates under their primary for
   // category/lightbox use, but also keep a flat list for the all-files gallery
   // so every scan is visible there.
-  const merged = applyPendingVerdicts(
-    flattenDuplicateChains([...serverPages, ...pages]),
-    pendingVerdicts,
+  // Small changes not yet in a server render show over it
+  // (use-background-saves.ts): a page on its new voice, pages gone after a
+  // move, a new cover. The voice table, the gallery and every lightbox read
+  // from this.
+  const shown = applySaves<SetView>(
+    {
+      pages: applyPendingVerdicts(flattenDuplicateChains([...serverPages, ...pages]), pendingVerdicts),
+      coverFileId: noteSet.coverFileId,
+      expectedInstruments: noteSet.expectedInstruments,
+    },
+    pendingSaves,
   );
+  const merged = shown.pages;
   const duplicateMap = new Map<string, PageEntry[]>();
   const topLevel: PageEntry[] = [];
 
@@ -673,7 +690,7 @@ export function NoteSetDetail({
 
   const validationSummary =
     effectiveStatus === "done" && activePages.length > 0
-      ? computeVoiceValidationSummary(noteSet.expectedInstruments, activePages)
+      ? computeVoiceValidationSummary(shown.expectedInstruments, activePages)
       : null;
   // Page review over the pages that become files (the score and the voices):
   // the bar above the voice table, and the note under "Last opp alle stemmer".
@@ -729,18 +746,16 @@ export function NoteSetDetail({
   );
   const scanCutToMark = scanCutPages.filter((p) => !p.rescanRequestedAt);
   const showScanCut = scanCut !== null && scanCutToMark.length > 0;
-  const [scanCutMarking, startScanCutMark] = useTransition();
   const [scanCutError, setScanCutError] = useState<string | null>(null);
-  const markScanCutPages = () =>
-    startScanCutMark(async () => {
-      try {
-        await markRescan(noteSet.id, scanCutToMark.map((p) => p.id), true);
-        setScanCutError(null);
-        refreshPage();
-      } catch (err) {
-        setScanCutError(errorMessage(err, "Noe gikk galt"));
-      }
+  const markScanCutPages = () => {
+    const ids = scanCutToMark.map((p) => p.id);
+    setScanCutError(null);
+    backgroundSaves.save({
+      failText: "Kunne ikke merke sidene for ny skann.",
+      patch: markRescanPages(ids, true),
+      run: () => markRescan(noteSet.id, ids, true),
     });
+  };
 
   const pipelineActive =
     effectiveStatus != null &&
@@ -824,8 +839,34 @@ export function NoteSetDetail({
     ? (pageId: string) => setPickerFor([pageId])
     : undefined;
 
+  // A move that takes every page out of the set waits for the server: the
+  // set is gone afterwards, so there is nothing left to keep working on.
+  // Any other move shows at once and is saved behind (use-background-saves.ts).
+  const topLevelIds = topLevel.map((p) => p.id);
+  const leavesEveryPage = (fileIds: string[]) => {
+    const leaving = new Set(fileIds);
+    return topLevelIds.every((id) => leaving.has(id));
+  };
+  const saveInBackground = backgroundSaves.save;
+
   const movePages = useCallback(
     async (fileIds: string[], target: MovePagesTarget) => {
+      if (!leavesEveryPage(fileIds)) {
+        setMoveError(null);
+        setSelectedIds(new Set());
+        setPickerFor(null);
+        saveInBackground({
+          failText: fileIds.length === 1 ? "Kunne ikke flytte siden." : "Kunne ikke flytte sidene.",
+          patch: withoutPages(fileIds),
+          run: () => movePagesToNoteSet(noteSet.id, fileIds, target),
+          onSaved: (result) => {
+            setLastMove({ targetId: result.targetId, count: result.moved, isNew: target.kind === "new" });
+            // This set is analyzed again without the pages; poll until it settles.
+            startPipelinePolling("deduping");
+          },
+        });
+        return;
+      }
       setMoveBusy(true);
       try {
         const result = await movePagesToNoteSet(noteSet.id, fileIds, target);
@@ -844,7 +885,8 @@ export function NoteSetDetail({
         setMoveBusy(false);
       }
     },
-    [noteSet.id, router, startPipelinePolling],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leavesEveryPage reads this render's pages
+    [noteSet.id, router, startPipelinePolling, saveInBackground, topLevelIds.join(",")],
   );
 
   const moveSelectedToNew = useCallback(async () => {
@@ -865,6 +907,20 @@ export function NoteSetDetail({
   // the ticked pages, and from the lightbox menu for one page.
   const moveToStaging = useCallback(
     async (fileIds: string[]) => {
+      if (!leavesEveryPage(fileIds)) {
+        setMoveError(null);
+        setSelectedIds(new Set());
+        saveInBackground({
+          failText: fileIds.length === 1 ? "Kunne ikke flytte siden til usorterte." : "Kunne ikke flytte sidene til usorterte.",
+          patch: withoutPages(fileIds),
+          run: () => movePagesToStaging(noteSet.id, fileIds),
+          onSaved: (result) => {
+            setLastMove({ targetId: null, count: result.moved, isNew: false });
+            startPipelinePolling("deduping");
+          },
+        });
+        return;
+      }
       setMoveBusy(true);
       try {
         // When every page went, the set is gone and the action redirects to
@@ -882,7 +938,8 @@ export function NoteSetDetail({
         setMoveBusy(false);
       }
     },
-    [noteSet.id, router, startPipelinePolling],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leavesEveryPage reads this render's pages
+    [noteSet.id, router, startPipelinePolling, saveInBackground, topLevelIds.join(",")],
   );
   const moveSelectedToStaging = useCallback(
     () => moveToStaging([...selectedIds]),
@@ -908,23 +965,28 @@ export function NoteSetDetail({
   const showSplitSuggestion =
     !splitHidden && suggestedPieces.length >= 2 && effectiveStatus === "done";
 
+  // "Del opp": the other pieces leave at once and the split is saved behind.
   const splitSet = useCallback(async () => {
-    setSplitBusy(true);
-    try {
-      const results = await applySplitSuggestion(noteSet.id);
-      setLastSplit(results);
-      setSplitHidden(true);
-      setSplitError(null);
-      setSelectedIds(new Set());
-      // This set is analyzed again with the largest piece; poll until it settles.
-      startPipelinePolling("deduping");
-      router.refresh();
-    } catch (err) {
-      setSplitError(errorMessage(err, "Noe gikk galt"));
-    } finally {
-      setSplitBusy(false);
-    }
-  }, [noteSet.id, router, startPipelinePolling]);
+    const largest = suggestedPieces.reduce((best, piece) =>
+      piece.fileIds.length > best.fileIds.length ? piece : best,
+    );
+    const leaving = suggestedPieces.filter((p) => p !== largest).flatMap((p) => p.fileIds);
+    setSplitHidden(true);
+    setSplitError(null);
+    setSelectedIds(new Set());
+    saveInBackground({
+      failText: "Kunne ikke dele opp notesettet.",
+      patch: withoutPages(leaving),
+      run: () => applySplitSuggestion(noteSet.id),
+      onFailed: () => setSplitHidden(false),
+      onSaved: (results) => {
+        setLastSplit(results);
+        // This set is analyzed again with the largest piece; poll until it settles.
+        startPipelinePolling("deduping");
+      },
+    });
+  }, [noteSet.id, startPipelinePolling, saveInBackground, suggestedPieces]);
+
 
   // "Analyser på nytt" in the pending-edits banner: one re-run over every
   // page edited so far.
@@ -956,8 +1018,8 @@ export function NoteSetDetail({
 
   const dismissSplit = useCallback(() => {
     setSplitHidden(true);
-    void dismissSplitSuggestion(noteSet.id).catch(() => undefined);
-  }, [noteSet.id]);
+    trackSave("", dismissSplitSuggestion(noteSet.id).catch(() => undefined));
+  }, [noteSet.id, trackSave]);
 
   // While the upload runs, the page is only the upload: nothing to edit,
   // drop or move that could change the set under it.
@@ -974,6 +1036,7 @@ export function NoteSetDetail({
   }
 
   return (
+    <BackgroundSavesContext.Provider value={backgroundSaves}>
     <PendingVerdictsContext.Provider value={takeVerdicts}>
     <TextGatherProvider
       enabled={canGather && canMovePages}
@@ -1070,7 +1133,7 @@ export function NoteSetDetail({
                   title: p.title,
                   pageCount: p.fileIds.length,
                 }))}
-                busy={splitBusy}
+                busy={false}
                 disabledReason={moveDisabledReason}
                 error={splitError}
                 onSplit={splitSet}
@@ -1088,7 +1151,7 @@ export function NoteSetDetail({
                       size="1"
                       variant="soft"
                       color="orange"
-                      loading={scanCutMarking}
+                      loading={false}
                       onClick={markScanCutPages}
                     >
                       Merk {scanCutToMark.length} {scanCutToMark.length === 1 ? "side" : "sider"} for ny skann
@@ -1132,7 +1195,7 @@ export function NoteSetDetail({
               jobs={jobs}
               splitPagesAccumulated={splitPagesAccumulated}
               uploadStats={uploadStats}
-              coverFileId={noteSet.coverFileId}
+              coverFileId={shown.coverFileId}
               onPipelineReprocessStart={startPipelinePolling}
               onMovePage={movePageFromLightbox}
               onMovePageToStaging={movePageToStagingFromLightbox}
@@ -1248,7 +1311,7 @@ export function NoteSetDetail({
             overviewPages={overviewPages}
             stripPages={stripPages}
             noteSetId={noteSet.id}
-            coverFileId={noteSet.coverFileId}
+            coverFileId={shown.coverFileId}
             filter={voiceFilter}
             onFilterChange={setVoiceFilter}
             pageReview={pageReview}
@@ -1263,8 +1326,8 @@ export function NoteSetDetail({
             pages={activePages}
             stripPages={stripPages}
             noteSetId={noteSet.id}
-            coverFileId={noteSet.coverFileId}
-            expectedInstruments={noteSet.expectedInstruments}
+            coverFileId={shown.coverFileId}
+            expectedInstruments={shown.expectedInstruments}
             voiceNames={noteSet.voiceNames}
             usualVoices={usualVoices}
             summary={validationSummary ?? undefined}
@@ -1304,7 +1367,7 @@ export function NoteSetDetail({
               pages={galleryPages}
               stripPages={stripPages}
               noteSetId={noteSet.id}
-              coverFileId={noteSet.coverFileId}
+              coverFileId={shown.coverFileId}
               onPipelineRestart={startPipelinePolling}
               selection={
                 allPages.length > 1
@@ -1434,5 +1497,6 @@ export function NoteSetDetail({
     </FileDropzone>
     </TextGatherProvider>
     </PendingVerdictsContext.Provider>
+    </BackgroundSavesContext.Provider>
   );
 }

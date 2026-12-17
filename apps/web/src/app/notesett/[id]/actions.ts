@@ -79,8 +79,6 @@ export async function updateNoteSetMetadata(
       recordingArtist: data.recordingArtist,
     },
   })
-  revalidatePath("/notesett")
-  revalidatePath(`/notesett/${id}`)
 }
 
 export async function ignoreFile(fileId: string) {
@@ -147,8 +145,6 @@ export async function markRescan(
     seen,
     after: { requested, changed },
   })
-  revalidatePath(`/notesett/${noteSetId}`)
-  revalidatePath("/ny-skann")
   return { changed }
 }
 
@@ -191,13 +187,10 @@ export async function setPageVerdict(
   // the whole set page, and Enter in the lightbox fires this many times a
   // minute. That used up the web vCPU's balance on 2026-12-14
   // (docs/spec/processing-pipeline.md, *Fast requests on the web machine*).
-  // The lightbox shows the verdict itself and refreshes the page once when it
-  // closes; /ny-skann is dynamic and reads the marks fresh on every visit.
-  // Ignoring a page changes the voice list, so it still re-renders.
-  if (ignoredChanged) {
-    await refreshVoiceSummary(noteSetId)
-    revalidatePath(`/notesett/${noteSetId}`)
-  }
+  // The lightbox shows the verdict itself, and the set page's queue of saves
+  // (use-background-saves.ts) refreshes the page once when the last one is
+  // in; /ny-skann is dynamic and reads the marks fresh on every visit.
+  if (ignoredChanged) await refreshVoiceSummary(noteSetId)
 }
 
 async function isPageIgnored(fileId: string): Promise<boolean> {
@@ -215,7 +208,6 @@ export async function unlinkDuplicate(fileId: string) {
 
   await recordManualAction({ action: "page.duplicate.unlink", orgId, noteSetId, fileIds: [fileId], seen })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 export async function swapDuplicatePrimary(keepFileId: string, demoteFileId: string) {
@@ -548,7 +540,6 @@ export async function updatePageCategory(
       .set({ pipelineStatus: "file_processing", updatedAt: new Date() })
       .where(eq(noteSets.id, file.noteSetId))
 
-    revalidatePath(`/notesett/${file.noteSetId}`)
 
     // Fire-and-forget: re-run the note-set pipeline
     const { rerunNoteSetPipeline } = await import("@/lib/reprocess")
@@ -560,7 +551,6 @@ export async function updatePageCategory(
   }
 
   await refreshVoiceSummary(file.noteSetId)
-  revalidatePath(`/notesett/${file.noteSetId}`)
   return { reanalysisTriggered: false }
 }
 
@@ -616,7 +606,6 @@ export async function updateAssignedInstrument(
     after: { instrument: enriched, ...(enriched && file.duplicateOfId ? { unlinkedFrom: file.duplicateOfId } : {}) },
   })
   await refreshVoiceSummary(file.noteSetId)
-  revalidatePath(`/notesett/${file.noteSetId}`)
 }
 
 /**
@@ -648,7 +637,6 @@ export async function unassignVoicePage(fileId: string) {
 
   await recordManualAction({ action: "page.voice.unassign", orgId, noteSetId: file.noteSetId, fileIds: [fileId], seen })
   await refreshVoiceSummary(file.noteSetId)
-  revalidatePath(`/notesett/${file.noteSetId}`)
 }
 
 /**
@@ -794,7 +782,6 @@ export async function createVoice(
     after: { name: voice.name, kind: result.kind, instrument: result.instrument },
   })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
   return { ok: true }
 }
 
@@ -809,7 +796,6 @@ export async function removeVoice(noteSetId: string, voice: VoiceFields): Promis
   await removeManualVoice(orgId, noteSetId, voice)
   await recordManualAction({ action: "voice.remove", orgId, noteSetId, seen, after: { voice } })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 type VoiceFields = { name: string; key?: string; voice?: number; clef?: string; part?: string }
@@ -894,7 +880,6 @@ export async function renameVoice(
       overviewRaw: voice.overviewRaw,
     },
   })
-  revalidatePath(`/notesett/${noteSetId}`)
   return { saved: true }
 }
 
@@ -941,7 +926,6 @@ export async function mergeVoiceInto(
     },
   })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 export async function updateCoverFile(noteSetId: string, fileId: string | null) {
@@ -977,7 +961,6 @@ export async function updateCoverFile(noteSetId: string, fileId: string | null) 
 
   // A page made the cover leaves whatever voice it was counted under.
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 /**
@@ -1091,10 +1074,6 @@ export async function applySplitSuggestion(
   const suggestion = await storedSplitSuggestion(orgId, noteSetId)
   const results = await apply(orgId, noteSetId)
   await recordManualAction({ action: "set.split.apply", orgId, noteSetId, seen, after: { suggestion, results } })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-  for (const r of results) revalidatePath(`/notesett/${r.targetId}`)
   return results
 }
 
@@ -1115,7 +1094,6 @@ export async function dismissSplitSuggestion(noteSetId: string): Promise<void> {
   const suggestion = await storedSplitSuggestion(orgId, noteSetId)
   await dismiss(orgId, noteSetId)
   await recordManualAction({ action: "set.split.dismiss", orgId, noteSetId, seen, after: { suggestion } })
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 export type MovePagesTarget = { kind: "new" } | { kind: "existing"; noteSetId: string }
@@ -1143,10 +1121,6 @@ export async function movePagesToNoteSet(
     seen,
     after: { target: target.kind, targetId: result.targetId, moved: result.moved },
   })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-  revalidatePath(`/notesett/${result.targetId}`)
   return result
 }
 
@@ -1175,10 +1149,11 @@ export async function movePagesToStaging(
     seen,
     after: { moved, sourceDeleted },
   })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
+  // No revalidatePath: any revalidatePath, whatever its path, re-renders the
+  // page the action was called from, and the set page refreshes itself once
+  // its queue of saves is empty (use-background-saves.ts). The list pages
+  // are dynamic and read fresh on every visit.
   if (sourceDeleted) redirect(STAGING_HREF)
-  revalidatePath(`/notesett/${noteSetId}`)
   return { moved }
 }
 
