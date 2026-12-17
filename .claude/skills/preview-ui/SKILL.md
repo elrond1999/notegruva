@@ -71,6 +71,15 @@ so read `img` `src` to tell which one a page asked for. Storybook is a dev build
 `process.env.NODE_ENV !== "production"` branches show the dev side. (2026-11-05,
 "Vis original".)
 
+The fake sheets are SVGs, which have no fixed pixel size, so they hide any bug about
+the size an image is drawn at (srcset, `sizes`, the preview before the full image).
+For those, start the harness with `FAKE_SCAN=1 FAKE_SCAN_DELAY_MS=600`: real-size
+raster scans, answered late like a new page on a slow network. Sample the `img`'s
+box every animation frame across a page turn or a version switch; a sideways page
+(`lightbox--set-with-landscape-page`) is the shape that showed the page shrinking when
+its full image arrived (2026-12-17). `lightbox/image-size-check.mjs [story] [key] [width] [height]`
+(from `apps/web`, harness up with `FAKE_SCAN=1`) prints ok/FAIL for that.
+
 ## Run it
 
 In the Claude desktop app, `.claude/launch.json` starts both by name for the user to click through: `preview_start` with `storybook` (61123) or `lightbox-harness` (61178). Use that when the user wants to try a story themselves; for your own shots the commands below are fine.
