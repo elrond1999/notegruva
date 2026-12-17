@@ -25,6 +25,23 @@ export function pageEdgeInset(box: Box, imageWidth: number): number {
 }
 
 /**
+ * The size an image of `natural` size is drawn at to fill `box` whole: as large
+ * as fits, smaller or larger than its own pixels. The full image is drawn at
+ * this size, the same size the preview before it fills, so the page does not
+ * change size when the full image arrives.
+ */
+export function containSize(box: Box, natural: Box): Box | null {
+  if (box.width <= 0 || box.height <= 0 || natural.width <= 0 || natural.height <= 0) {
+    return null
+  }
+  const scale = Math.min(box.width / natural.width, box.height / natural.height)
+  return {
+    width: Math.round(natural.width * scale),
+    height: Math.round(natural.height * scale),
+  }
+}
+
+/**
  * The inset to show after a new reading. A reading taken before the image has
  * loaded is a guess, so it only counts while there is nothing better: the last
  * page's inset stays until the new page's image is in, and the name does not

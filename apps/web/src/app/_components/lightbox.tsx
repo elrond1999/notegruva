@@ -84,9 +84,11 @@ import {
 } from "@/app/_components/use-proximity-preload";
 import { useLightboxLayout } from "@/app/_components/use-lightbox-layout";
 import {
+  containSize,
   nameMarkPlace,
   nextPageEdgeInset,
   pageEdgeInset,
+  type Box,
   type Rect,
 } from "@/app/_components/page-edge-model";
 import { nameSide, printedNameMark, type PrintedNameMark } from "@/lib/printed-name";
@@ -992,8 +994,9 @@ function pageImageSources(
     // tablet, about 64 MB once decoded (docs/spec/architecture.md, *Page images*).
     src: display,
     srcSet: `${preview} 600w, ${display} ${DISPLAY_WIDTH}w`,
-    // On a phone or small tablet the page fills the width.
-    sizes: "(max-width: 900px) 100vw, 45vw",
+    // On a phone or small tablet the page fills the width; on a larger
+    // screen its frame is at most 900 px wide.
+    sizes: "(max-width: 900px) 100vw, 900px",
     placeholder: preview,
     zoomSrc: pageImageSrc(page, "cleaned"),
   };
@@ -1032,8 +1035,9 @@ function PageImage({
   const placeholder = zooming ? sources.src : sources.placeholder;
   // Drop the placeholder once the full image is in, so it can never peek out
   // around an image that renders smaller than its box.
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const showPlaceholder = placeholder && loadedSrc !== src;
+  const [loaded, setLoaded] = useState<{ src: string; natural: Box } | null>(null);
+  const isLoaded = loaded?.src === src;
+  const showPlaceholder = placeholder && !isLoaded;
 
   // The page as drawn inside this box, for placing the mark. Layout sizes,
   // which a zoom (a transform further out) does not change.
@@ -1062,14 +1066,30 @@ function PageImage({
     });
   }, []);
   const marked = nameMark != null || overlay != null;
+  // The box the page is drawn in. Layout size, which a zoom does not change.
+  const [box, setBox] = useState<Box | null>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!marked || !root) return;
-    readDrawn();
-    const observer = new ResizeObserver(readDrawn);
+    if (!root) return;
+    const read = () => setBox({ width: root.clientWidth, height: root.clientHeight });
+    read();
+    const observer = new ResizeObserver(read);
     observer.observe(root);
     return () => observer.disconnect();
-  }, [marked, readDrawn]);
+  }, []);
+  // The full image fills the box, as the preview before it does (a background
+  // that is `contain`): drawn at its own pixels, it is often smaller than the
+  // box, and the page shrank the moment it arrived. The img is sized to the
+  // page itself, not the box: its box is the page that a tap, the name's
+  // arrowhead and the title's inset measure.
+  const fit = isLoaded && loaded && box ? containSize(box, loaded.natural) : null;
+  // Measure the drawn page once it has its size: after the render that sizes
+  // it, not in onLoad, where the img still has its own pixels' size.
+  useLayoutEffect(() => {
+    if (!isLoaded) return;
+    if (marked) readDrawn();
+    onLoaded?.();
+  }, [isLoaded, fit?.width, fit?.height, marked, readDrawn, onLoaded]);
   // Not before this image is in: until then the box shows the last one, or nothing.
   // The side comes from the drawn image's shape: the stored OCR does not
   // know the page's width.
@@ -1078,7 +1098,7 @@ function PageImage({
       ? nameSide(nameMark, drawn.sheet.width / drawn.sheet.height)
       : "left";
   const markPlace =
-    nameMark && drawn && loadedSrc === src
+    nameMark && drawn && isLoaded
       ? nameMarkPlace(drawn.sheet, drawn.boxWidth, { yFrac: nameMark.yFrac, side: markSide })
       : null;
 
@@ -1105,10 +1125,12 @@ function PageImage({
         // placeholder instead of the previous page's pixels.
         key={src}
         ref={setImg}
-        onLoad={() => {
-          setLoadedSrc(src);
-          if (marked) readDrawn();
-          onLoaded?.();
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          setLoaded({
+            src,
+            natural: { width: img.naturalWidth, height: img.naturalHeight },
+          });
         }}
         onError={(event) => {
           // A signed link that failed (expired in a tab open for a day): load
@@ -1126,10 +1148,14 @@ function PageImage({
         alt={alt}
         draggable={false}
         style={{
-          maxWidth: "100%",
-          maxHeight: "100%",
+          ...(fit
+            ? { width: fit.width, height: fit.height }
+            : { maxWidth: "100%", maxHeight: "100%" }),
           objectFit: "contain",
           display: "block",
+          // Not shown until it has its size: for a frame between the load and
+          // the render that sizes it, it would be drawn at its own pixels.
+          visibility: isLoaded ? "visible" : "hidden",
         }}
       />
       {nameMark && markPlace && (
@@ -1146,7 +1172,7 @@ function PageImage({
           <PrintedNameMarker side={markSide} />
         </div>
       )}
-      {overlay && drawn && loadedSrc === src && (
+      {overlay && drawn && isLoaded && (
         <div style={{ position: "absolute", ...drawn.sheet }}>{overlay}</div>
       )}
     </div>
