@@ -1,0 +1,44 @@
+# Check the change folders a pull request touches (docs/changes/README.md).
+#
+# A change to what Notegruva does starts as a folder under docs/changes/ and
+# the owner approves it before any code. The approval lives in the folder, not
+# in a GitHub review or a merge: "Status: approved" and every open question
+# answered under *Decisions*. This check makes that visible on the PR:
+#   - a proposal PR stays red until the owner has approved it that way,
+#   - a build PR is red when it archives a folder that main still holds as
+#     "proposed", leaves open questions, keeps the template tasks.md, or does
+#     not fold the delta into docs/use-cases.md and docs/spec/.
+#
+# The rules are in .github/scripts/check-change-folders.py. It reads only the
+# folders the PR touches and never judges code (whether a code change needs a
+# folder is a judgement; .claude/hooks/spec-change-gate.sh asks it locally).
+#
+# Not a required check (the repo has no branch protection): red is a signal
+# to the owner before they merge, not a lock.
+name: Change folders
+
+on:
+  pull_request:
+    paths:
+      - "docs/changes/**"
+      - ".github/scripts/check-change-folders.py"
+      - ".github/workflows/change-folders.yml"
+
+concurrency:
+  group: change-folders-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Change folders
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history to find the merge base with the PR's base branch.
+          fetch-depth: 0
+      # HEAD is the PR's merge commit; the script diffs it against the merge base.
+      - run: python3 .github/scripts/check-change-folders.py "origin/${{ github.base_ref }}"

@@ -175,6 +175,10 @@ hey-baby--arr-smith/
   snare-1.png
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). A change in behavior starts as a proposal under `docs/changes/` and is approved before any code.
+
 ## License
 
 Notegruva is free software under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). You may run, change and share it. If you run a changed version as a service for others, you must offer them its source code under the same license.

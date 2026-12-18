@@ -104,6 +104,11 @@ proposal and delta, and say in one line why the spec itself is untouched
 
 1. After the yes: set `Status: approved`, write `tasks.md`, then set
    `Status: building`.
+   When the proposal has a PR of its own, push the approval to it (status,
+   answers under *Decisions*, `None.` under *Open questions*) before the owner
+   merges it: the **Change folders** CI check is red until then, and a build
+   PR that archives a folder `main` still holds as `proposed` is red too. On
+   2026-12-14 PR 55 was merged as `proposed`; the check would have flagged it.
    The owner often merges the proposal PR on its own once approved. Before
    building on its branch, run `gh pr view <n> --json state`: when it is
    `MERGED`, the build goes on a new branch from `origin/main` and a new PR
@@ -151,6 +156,40 @@ In the same PR as the code:
    the file open. On 2026-12-10 a PR table written from memory had sheet and
    voice counts that no replay had given, and "three pieces" where the pages
    were of four; both were caught only by reading the proposal again.
+
+## A proposal from an outside contributor
+
+The hook and this skill only reach Claude sessions. Outside contributors get
+`CONTRIBUTING.md` and the **Change folders** CI check
+(`.github/scripts/check-change-folders.py`; run it locally with
+`python3 .github/scripts/check-change-folders.py origin/main [<head ref>]`; it
+reads commits, not the working tree, so commit first or it checks 0 folders).
+Before asking the owner an old proposal's open questions, check them against
+changes archived since its date: on 2026-12-18 a downloads question still asked
+about "before set approval", which no longer existed, and had to be reframed.
+Before those existed, a GitHub "Approve" plus a merge read as step 2.
+On 2026-12-12 two proposal PRs from a fork were merged with `Status: proposed`,
+open questions unanswered and `tasks.md` still the template. The contributor's
+build PRs then answered the open questions themselves ("following owner
+feedback", which was a GIF) and went straight to `Status: done`.
+
+- Before the owner merges an outside proposal PR, check the folder in it: status
+  `approved`, every open question moved to *Decisions* with the owner's answer.
+  Point out what is missing; don't treat the GitHub review as the yes.
+- Reviewing an outside build PR: compare its *Decisions* with the open questions
+  in the proposal on `main` (`git show origin/main:docs/changes/<name>/proposal.md`),
+  and name each answer the owner never gave. Also check it against changes
+  archived since the proposal date, and the drizzle migration number against
+  `origin/main` (two branches both took `0041`).
+- An outside PR that touches `packages/core` or `packages/image`: run its
+  pixel tests here with the private fixtures before the owner merges. CI has
+  no fixtures, so every test on a real page is skipped there. On 2026-12-18
+  PR 35 was green in CI and broke the bleed test on a real page: its faint
+  path took 6 of 62 crisp scanner pages (fixed in PR 76). To see which pages a
+  new path in `clean()` takes, loop over `~/notegruva-fixtures` with a short
+  tsx script in `packages/core` that calls the path's gate (pixels stay local).
+- Find them: `gh pr list --state all --json number,author,files` and filter out
+  the owner's login.
 
 ## The check at PR time
 

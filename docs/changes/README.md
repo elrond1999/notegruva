@@ -38,8 +38,12 @@ Copy `_template/`.
 
 1. **Propose.** Write `proposal.md` and `delta.md`. No code yet. Open questions
    go to the owner now, not during the build.
-2. **Approve.** The owner reads the proposal and the delta and says yes. Set
-   `Status: approved`. Then write `tasks.md`.
+2. **Approve.** The owner reads the proposal and the delta and says yes. The
+   yes is written in the folder: every open question moves to *Decisions*
+   with the owner's answer, *Open questions* says `None.`, and
+   `Status: approved`. A GitHub review or a merge alone is not the approval.
+   A proposal merged on its own goes to `main` approved, so a later build PR
+   never answers the owner's questions for them. Then write `tasks.md`.
 3. **Build.** Work through `tasks.md` and tick each task as it is done. If the
    build shows the delta is wrong, fix the delta first, then the code. A change
    in behavior that the owner has not seen goes back to step 2.
@@ -51,6 +55,12 @@ Copy `_template/`.
 One PR holds the folder, the code, the folded-in documents and the move to the
 archive. For a large change the proposal and delta may go in a PR of their own
 first, so they can be reviewed before any code exists.
+
+The **Change folders** check (`.github/workflows/change-folders.yml`) reads the
+folders a PR touches. It is red while a folder is `proposed` or has open
+questions, and when a PR archives a folder that `main` still holds as
+`proposed`, leaves the template `tasks.md` or does not touch the documents.
+Outside contributors: [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
 
 ## Rules
 
