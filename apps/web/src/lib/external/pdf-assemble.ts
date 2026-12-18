@@ -14,7 +14,12 @@ export interface PdfPageInput {
   png: Buffer | (() => Promise<Buffer>)
 }
 
-export async function assemblePdf(pages: ReadonlyArray<PdfPageInput>): Promise<Buffer> {
+export interface PdfProcessingLimits {
+  limitInputPixels: number
+  timeoutSeconds: number
+}
+
+export async function assemblePdf(pages: ReadonlyArray<PdfPageInput>, limits?: PdfProcessingLimits): Promise<Buffer> {
   if (pages.length === 0) {
     throw new Error("assemblePdf: at least one page is required")
   }
@@ -28,7 +33,10 @@ export async function assemblePdf(pages: ReadonlyArray<PdfPageInput>): Promise<B
     // Flatten any alpha onto white so transparent regions don't render
     // black, and disable chroma subsampling so musical notation stays
     // crisp.
-    const jpeg = await sharp(typeof page.png === "function" ? await page.png() : page.png)
+    const image = sharp(typeof page.png === "function" ? await page.png() : page.png,
+      { limitInputPixels: limits?.limitInputPixels })
+    if (limits) image.timeout({ seconds: limits.timeoutSeconds })
+    const jpeg = await image
       .flatten({ background: { r: 255, g: 255, b: 255 } })
       .jpeg({ quality: 88, chromaSubsampling: "4:4:4" })
       .toBuffer()

@@ -246,7 +246,7 @@ A long request on this machine does not only slow that one member: the health ch
 
 #### Download preparation
 
-The web machine checks access and records the selection. A worker assembles multi-page exports from cleaned images. The member can keep working while the file is prepared. Temporary files expire and are deleted. If the selected pages change before assembly completes, ask the member to refresh the selection.
+The web machine checks access and records the selection. PDFs of one or two pages can be assembled from cleaned images on the web machine after it responds, with one export at a time per process and limits on image size and processing time. A worker handles longer PDFs, ZIPs and jobs that exceed the web machine's limits. The member can keep working while the file is prepared. Temporary files expire and are deleted. If the selected pages change before assembly completes, ask the member to refresh the selection.
 
 ### Ingestion: pull queue & autoscale
 
@@ -345,6 +345,8 @@ The pipeline can be re-run on an already-processed note set via three paths:
 | `rerunAnalysis` server action | dedupe → analyze → store | preserved | UI: "Kjør på nytt → Analyse" |
 | `abortPipeline` server action | stops all of the above | preserved | UI: "Avbryt behandling" |
 | `POST /api/dev/pipeline?id=…` | dedupe → analyze → store | reset | dev diagnostics |
+
+**Foreslå stemmer fra OCR** is a preview of the deterministic classifier on stored extract results. It reads no image blobs and calls no OCR engine or external model. The server checks the selected suggestions again before writing. It only places completed pages that lack a voice, omitting duplicates, ignored and reviewed pages, pages marked for rescan and pages categorized by hand. It refreshes the voice summary after the selected pages are placed.
 
 A page a member ignored stays ignored through all of these (`files.ignored_source`, see *Page review*). A page a person took off its voice stays off it, until a scan of it made later takes its place (`files.voice_unassigned_at`, see *Dedupe*). A page marked *Trenger ny skann* stays in use and marked, until a scan of it made later takes its place (see *Dedupe*). The links between a page's versions are worked out again, so a "use this version" pick is not kept; only the versions that an off-voice or a flagged page already had keep their links. A page that a new scan replaced does not hand its place and hand-set voice over a second time (`files.handed_over_to_id`, see *Dedupe*), so what a person set on the new scan since is kept.
 

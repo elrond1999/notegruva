@@ -235,6 +235,7 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
                 voiceIds: read.voiceIds,
                 fingerprints: read.fingerprints,
                 runningTitles: read.runningTitles,
+                headerLines: read.headerLines,
                 movedFrom: h.movedFromId,
               },
             ]

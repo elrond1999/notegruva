@@ -56,10 +56,15 @@ export function pickerRows(
  */
 export function initialHighlight(rows: readonly PickerRow[], query: string): number | null {
   const candidate = rows.findIndex((r) => r.kind === "set" && r.group === "candidate")
-  if (candidate >= 0) return candidate
-  if (!query.trim()) return null
-  const first = rows.findIndex((r) => r.kind === "set")
-  return first >= 0 ? first : null
+  if (candidate < 0 && !query.trim()) return null
+  if (rows.filter(r => r.kind === "set" && r.group === "candidate").length > 1) return null
+  const first = candidate >= 0 ? candidate : rows.findIndex((r) => r.kind === "set")
+  const row = rows[first]
+  if (row?.kind !== "set") return null
+  // Require an explicit selection when the same work has several editions.
+  const title = row.set.title?.trim().toLowerCase()
+  if (rows.some(r => r.kind === "set" && r !== row && r.set.title?.trim().toLowerCase() === title)) return null
+  return first
 }
 
 /** ↓ (`step` 1) or ↑ (-1) from `current`, stopping at the ends. From no

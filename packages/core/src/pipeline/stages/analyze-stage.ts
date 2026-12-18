@@ -1356,6 +1356,13 @@ export function llmTitle(
   return title ? { title, titleSource: "llm" } : { title: heuristic.title, titleSource: heuristic.titleSource }
 }
 
+/** Classify pages using only the stored extraction evidence. */
+export async function classifyStoredPages(input: AnalyzeStageInput): Promise<AnalyzePageResult[]> {
+  const cleaned = sanitizeInput(input)
+  const outlierIds = new Set(detectVisualOutliers(cleaned.files).filter((x) => x.isOutlier).map((x) => x.fileId))
+  return (await runHeuristicClassification(cleaned, outlierIds)).pages
+}
+
 export async function executeAnalyzeStage(
   input: AnalyzeStageInput,
 ): Promise<AnalyzeStageOutput> {

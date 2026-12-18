@@ -123,6 +123,32 @@ describe.skipIf(!hasTestDb)("suggestions for unsorted pages", () => {
     })
   })
 
+  it("offers both editions when a stored header matches the title and an assigned part", async () => {
+    const header = [line("March from the winter festival 1985", 60, 100), line("Harbour Festival", 30, 135), line("2. Klarinett i B", 20, 60)]
+    const [page] = await stagePages([header])
+    const first = await seedSet("Harbour Festival", [header])
+    const second = await seedSet("Harbour Festival v2", [header])
+    const other = await seedSet("Harbour Festival", [header], { orgId: "org-b" })
+    for (const set of [first, second, other]) {
+      await connectTestDb().update(files).set({
+        pageCategory: "instrument",
+        assignedInstrument: { name: "clarinet", key: "Bb", voice: 2 },
+      }).where(eq(files.id, set.fileIds[0]))
+    }
+
+    const area = await loadStagingArea(ORG)
+    const suggestion = area.suggestions.find((item) => item.pages.some((file) => file.id === page))
+    expect(suggestion?.setIds.sort()).toEqual([first.setId, second.setId].sort())
+    expect(suggestion?.reasons).toEqual([{ kind: "title-and-voice", title: "Harbour Festival" }])
+    const { noteSetId } = (await connectTestDb().query.files.findFirst({ where: eq(files.id, page) }))!
+    expect(noteSetId).not.toBe(first.setId)
+    expect(noteSetId).not.toBe(second.setId)
+    expect(await loadSuggestionForSet(ORG, first.setId)).toBeNull()
+    await dismissSuggestions(ORG, [page], first.setId)
+    expect(await loadSuggestionForSet(ORG, first.setId)).toBeNull()
+    expect(await loadSuggestionForSet(ORG, second.setId)).toMatchObject({ pages: [{ id: page }] })
+  })
+
   it("reads a dashed catalog number printed under the title of the set's pages", async () => {
     // C. L. Barnhouse prints it 14 to 16% down the page, never in the footer.
     const BARNHOUSE = line("012-3564-00", 12, 150)

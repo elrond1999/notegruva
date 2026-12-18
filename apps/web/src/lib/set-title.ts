@@ -1,3 +1,4 @@
+import { cleanOcrCreditNames } from "@notegruva/core/credit-names"
 import { isCatalogCreditTitle } from "@notegruva/core/pipeline"
 
 // Be conservative. Short titles, numbers, punctuation and unfamiliar languages
@@ -27,6 +28,7 @@ export function filenameTitle(files: Source[]) {
       .replace(/_/g, " ")
       .trim()
     if (
+      /^SKM[ -]+[A-Z]?\d{8,}$/i.test(name) ||
       brokenTitle(name) ||
       !/\p{L}/u.test(name) ||
       /^(?:scan|skann|image|img|dsc|page|side|document|dokument|untitled|uten tittel)[\d .()-]*$/i.test(name)
@@ -38,7 +40,19 @@ export function filenameTitle(files: Source[]) {
   return [...names][0] ?? null
 }
 
-export function setTitleForDisplay(set: { title: string | null; titleManual: boolean }, files: Source[]) {
-  if (set.titleManual || !set.title?.trim() || !brokenTitle(set.title)) return set.title
-  return filenameTitle(files)
+export function setTitleForDisplay(set: { title: string | null; titleManual: boolean }, files: Source[], commonTitle?: string | null) {
+  if (set.titleManual || !brokenTitle(set.title)) return set.title
+  return commonTitle || (set.title?.trim() ? filenameTitle(files) : null)
+}
+
+export function displayCredits(set: {
+  typedFields: readonly string[] | null
+  arranger: string[] | null
+  composer: string[] | null
+}) {
+  const clean = (field: "composer" | "arranger") => {
+    const names = set[field]
+    return !names || set.typedFields?.includes(field) ? names : cleanOcrCreditNames(names)
+  }
+  return { arranger: clean("arranger"), composer: clean("composer") }
 }

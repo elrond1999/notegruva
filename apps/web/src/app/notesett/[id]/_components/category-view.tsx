@@ -24,6 +24,7 @@ import {
 } from "../actions";
 import { topOcrLines } from "@/lib/custom-voice";
 import { NewVoiceDialog } from "./new-voice-dialog";
+import { VoiceSuggestionDialog } from "./voice-suggestion-dialog";
 import { UncategorisedSection } from "./uncategorised-section";
 import { VoicePickerPanel } from "./voice-picker-panel";
 import { otherInstrumentOf, otherPickerGroups, pickerGroups } from "./voice-picker-model";
@@ -580,6 +581,7 @@ export function CategoryView({
       {hasUncategorized && (
         <UncategorisedSection
           pages={uncategorized}
+          extraAction={isIdle ? <VoiceSuggestionDialog noteSetId={noteSetId} /> : undefined}
           onPageClick={(idx) => lightbox.open(uncategorized[idx].id)}
           // Opens the page full size with the voice list beside it: a
           // thumbnail is too small to tell which voice a page is.

@@ -1,7 +1,8 @@
 import { db } from "@/db/index";
 import { noteSets } from "@/db/schema";
 import { and, asc, eq, notInArray, type SQL } from "drizzle-orm";
-import { pickableSetLabel, type PickableSet } from "@/app/notesett/_components/note-set-picker-model";
+import { labelColumns, resolveSetLabels } from "./set-labels";
+import { type PickableSet } from "@/app/notesett/_components/note-set-picker-model";
 import { stagingSetsNotYetNoteSets } from "@/lib/staging-sets";
 import { SYNC_LOCKED_STATUSES } from "@/lib/sync-lock";
 
@@ -22,32 +23,27 @@ export function setsThatTakePages(orgId: string): SQL | undefined {
 /** The sets "Hører til…" offers (`setsThatTakePages`). */
 export async function listPickableSets(orgId: string): Promise<PickableSet[]> {
   const rows = await db
-    .select({
-      id: noteSets.id,
-      title: noteSets.title,
-      arranger: noteSets.arranger,
-      createdAt: noteSets.createdAt,
-    })
+    .select(labelColumns)
     .from(noteSets)
     .where(setsThatTakePages(orgId))
-    .orderBy(asc(noteSets.title), asc(noteSets.createdAt), asc(noteSets.id));
+    .orderBy(asc(noteSets.createdAt), asc(noteSets.id));
 
+  const labels = await resolveSetLabels(orgId, rows);
   const groups = new Map<string, string[]>();
-  for (const row of rows) {
-    const key = pickableSetLabel(row);
-    const ids = groups.get(key) ?? [];
-    ids.push(row.id);
-    groups.set(key, ids);
+  const key = (title: string | null) => title?.trim().toLowerCase() || "";
+  for (const [id, label] of labels) {
+    const group = groups.get(key(label.title)) ?? [];
+    group.push(id);
+    groups.set(key(label.title), group);
   }
-  const date = new Intl.DateTimeFormat("nb-NO", { dateStyle: "short", timeZone: "Europe/Oslo" });
-  return rows.map(({ id, title, arranger, createdAt }) => {
-    const siblings = groups.get(pickableSetLabel({ id, title, arranger })) ?? [];
-    const index = siblings.indexOf(id);
+  return rows.map(({ id }) => {
+    const { title, arranger, detail } = labels.get(id)!;
+    const siblings = groups.get(key(title))!;
     return {
       id,
       title,
       arranger,
-      ...(siblings.length > 1 ? { versionLabel: `versjon ${index + 1}, lagt til ${date.format(createdAt)}` } : {}),
+      ...(siblings.length > 1 ? { versionLabel: `Versjon ${siblings.indexOf(id) + 1} · ${detail}` } : {}),
     };
-  });
+  }).sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "", "nb"));
 }

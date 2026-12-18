@@ -1,11 +1,10 @@
-import { cleanOcrCreditNames } from "@notegruva/core/credit-names"
+import { resolveSetLabels } from "@/lib/set-labels"
 export const dynamic = "force-dynamic"
 
 import { latestApprovalSql, unreviewedPagesSql } from "@/lib/note-set-review-sql"
 import { db } from "@/db/index"
 import { noteSets, files, ingestBatches, externalSessions } from "@/db/schema"
-import { brokenTitle, filenameTitle } from "@/lib/set-title"
-import { and, inArray, desc, eq, gt, isNull, ne, or, sql, count } from "drizzle-orm"
+import { and, desc, eq, gt, isNull, ne, or, sql, count } from "drizzle-orm"
 import { Badge, Button, Flex, Text } from "@radix-ui/themes"
 import Link from "next/link"
 import { NoteSetRow } from "../_components/note-set-row"
@@ -125,25 +124,12 @@ export default async function NoteSettPage() {
     )
   const holders = new Set(inFlight.filter((b) => b.status === "grouped").map((b) => b.stagingNoteSetId))
   const rows = allRows.filter((r) => !holders.has(r.id))
+  const labels = await resolveSetLabels(orgId, rows)
   for (const row of rows) {
-    if (row.arranger && !row.typedFields?.includes("arranger")) row.arranger = cleanOcrCreditNames(row.arranger)
-    if (row.composer && !row.typedFields?.includes("composer")) row.composer = cleanOcrCreditNames(row.composer)
-  }
-  // Load names only for suspect legacy titles. Reading the list never changes a set.
-  const suspect = rows.filter(r => !r.titleManual && r.title?.trim() && brokenTitle(r.title))
-  if (suspect.length) {
-    const names = await db.select({ set: files.noteSetId, originalName: files.originalName })
-      .from(files)
-      .innerJoin(noteSets, eq(files.noteSetId, noteSets.id))
-      .where(and(eq(noteSets.orgId, orgId), inArray(files.noteSetId, suspect.map(s => s.id)),
-        isNull(files.ignoredAt), isNull(files.duplicateOfId), eq(files.status, "done")))
-    const bySet = new Map<string, typeof names>()
-    for (const name of names) {
-      const group = bySet.get(name.set)
-      if (group) group.push(name)
-      else bySet.set(name.set, [name])
-    }
-    for (const row of suspect) row.title = filenameTitle(bySet.get(row.id) ?? [])
+    const label = labels.get(row.id)!
+    row.title = label.title
+    row.arranger = label.arranger
+    row.composer = label.composer
   }
   // Signed links to each set's cover preview (lib/page-image-links.ts): the
   // browser loads them straight from the private bucket.
@@ -233,6 +219,7 @@ export default async function NoteSettPage() {
     // (lib/external/bulk-sync.ts): shown again after the page was left.
     readOrgBulkRun(orgId),
   ])
+  const editions = new Map(pickable.map(set => [set.id, set.versionLabel]))
   const locked = demo.demo && demo.exhausted
   // Sets the server is uploading now (lib/external/sync-queue.ts), so the
   // bulk upload's progress shows again after a reload or in another tab.
@@ -275,6 +262,7 @@ export default async function NoteSettPage() {
           {...overviewVoiceCounts(s.input.voiceSummary)}
           id={s.id}
           title={s.title}
+          edition={editions.get(s.id)}
           composer={s.composer}
           lyricist={s.lyricist}
           arranger={s.arranger}

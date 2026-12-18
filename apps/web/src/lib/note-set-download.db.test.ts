@@ -9,11 +9,14 @@ import { GET, POST } from "@/app/api/notesett/[id]/download/route"
 import { readZip } from "./external/zip"
 
 const poke = vi.hoisted(() => vi.fn(async () => {}))
+const afterWork = vi.hoisted(() => [] as Array<() => Promise<void>>)
+vi.mock("next/server", () => ({ after: (work: () => Promise<void>) => afterWork.push(work) }))
 vi.mock("@/lib/ephemeral-workers", () => ({
   ephemeralWorkerMode: () => true,
   getEphemeralFleet: () => ({ poke }),
 }))
 const read = vi.hoisted(() => vi.fn())
+const readHead = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/auth", () => ({ getOrgId: async () => "test-org" }))
 const output = new Map<string, Buffer>()
 const remove = vi.fn()
@@ -22,7 +25,7 @@ vi.mock("@/lib/fleet-scale", () => ({ getFleetScaler: () => null }))
 vi.mock("@/lib/storage", () => ({
   getDefaultStorageMode: () => "local",
   getStorage: () => ({
-    read, deleteOlderThan: remove, getUrl: (key: string) => key,
+    read, readHead, deleteOlderThan: remove, getUrl: (key: string) => key,
     upload: async (key: string, category: string, data: Buffer) => {
       expect(category).toBe("download")
       output.set(key, data)
@@ -61,17 +64,22 @@ describe.skipIf(!hasTestDb)("notesett download", () => {
   beforeEach(async () => {
     await resetDb()
     output.clear()
+    afterWork.length = 0
+    poke.mockClear()
     remove.mockClear()
-    read.mockReset().mockResolvedValue(await sharp({
+    const png = await sharp({
       create: { width: 20, height: 30, channels: 3, background: "white" },
-    }).png().toBuffer())
+    }).png().toBuffer()
+    read.mockReset().mockResolvedValue(png)
+    readHead.mockReset().mockResolvedValue(png)
   })
   afterAll(disconnectTestDb)
 
   it("wakes a temporary worker on order and retries unclaimed orders on sweep", async () => {
     const id = await seedNoteSet()
     await page(id, 0, { pageCategory: "cover" })
-    poke.mockClear()
+    await page(id, 1, { pageCategory: "overview" })
+    await page(id, 2, { pageCategory: "instrument" })
     expect((await queue(id, "pdf")).status).toBe(202)
     expect(poke).toHaveBeenCalledExactlyOnceWith({ warm: true })
     await sweepExports()
@@ -79,6 +87,69 @@ describe.skipIf(!hasTestDb)("notesett download", () => {
     await runExport()
     await sweepExports()
     expect(poke).toHaveBeenCalledTimes(2)
+  })
+
+  it("prepares a small part after responding without waking a temporary worker", async () => {
+    const id = await seedNoteSet()
+    const part = await page(id, 0, { pageCategory: "cover" })
+    await page(id, 1, { pageCategory: "cover" })
+    const order = await queue(id, "part&part=" + part)
+    expect(order.status).toBe(202)
+    const { job } = await order.json()
+    expect(await (await queue(id, "part&part=" + part)).json()).toEqual({ job })
+    expect(afterWork).toHaveLength(1)
+    expect(readHead).not.toHaveBeenCalled()
+    await afterWork[0]()
+    const pdf = await get(id, "status&job=" + job + "&file=1")
+    expect(pdf.status).toBe(200)
+    expect((await PDFDocument.load(await pdf.arrayBuffer())).getPageCount()).toBe(2)
+    expect(readHead).toHaveBeenCalledTimes(2)
+    expect(read).not.toHaveBeenCalled()
+    expect(poke).not.toHaveBeenCalled()
+  })
+
+  it("returns a small export to the worker queue when its web attempt exceeds the size limit", async () => {
+    const id = await seedNoteSet()
+    const part = await page(id, 0, { pageCategory: "cover" })
+    readHead.mockImplementationOnce(async (_id, _category, bytes) => Buffer.alloc(bytes))
+    const { job } = await (await queue(id, "part&part=" + part)).json()
+    await afterWork[0]()
+    const status = await get(id, "status&job=" + job)
+    expect(status.status).toBe(202)
+    expect(await status.json()).toEqual({ status: "pending" })
+    expect(output.size).toBe(0)
+    expect(poke).toHaveBeenCalledExactlyOnceWith({ warm: true })
+    expect(await runExport()).toBe(true)
+    expect((await get(id, "status&job=" + job)).status).toBe(200)
+  })
+
+  it("sends another download to a worker while the web process prepares a small PDF", async () => {
+    const first = await seedNoteSet()
+    await page(first, 0, { pageCategory: "cover" })
+    const second = await seedNoteSet()
+    await page(second, 0, { pageCategory: "cover" })
+    let markReading!: () => void
+    let finish!: () => void
+    const reading = new Promise<void>(resolve => { markReading = resolve })
+    const finished = new Promise<void>(resolve => { finish = resolve })
+    readHead.mockImplementationOnce(async (...args) => {
+      markReading()
+      await finished
+      return read(...args)
+    })
+    await queue(first, "pdf")
+    const { job: otherJob } = await (await queue(second, "pdf")).json()
+    const firstExport = afterWork[0]()
+    await reading
+    try {
+      await afterWork[1]()
+      expect(readHead).toHaveBeenCalledTimes(1)
+      expect(poke).toHaveBeenCalledExactlyOnceWith({ warm: true })
+      expect(await (await get(second, "status&job=" + otherJob)).json()).toEqual({ status: "pending" })
+    } finally {
+      finish()
+      await firstExport
+    }
   })
 
   it("lists only active parts and exports cleaned pages in part order before approval", async () => {

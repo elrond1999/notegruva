@@ -1,7 +1,6 @@
-import { cleanOcrCreditNames } from "@notegruva/core/credit-names"
 import { sharedSourceTitle } from "@/lib/split-suggestion"
 import { db } from "@/db/index"
-import { setTitleForDisplay } from "@/lib/set-title"
+import { displayCredits, setTitleForDisplay } from "@/lib/set-title"
 import { pageImageLinks } from "@/lib/page-image-links"
 import { noteSets, files, stageRuns, externalSessions } from "@/db/schema"
 import { and, eq, asc, inArray } from "drizzle-orm"
@@ -118,7 +117,7 @@ export default async function NoteSetPage({
   )
 
   const split = noteSet.splitSuggestionDismissedAt ? null : parseSplitSuggestion(noteSet.splitSuggestion)
-  const commonTitle = sharedSourceTitle(split, fileRows, extractMap)
+  const commonTitle = sharedSourceTitle(parseSplitSuggestion(noteSet.splitSuggestion), fileRows, extractMap)
 
   // Pages that arrived after a member last looked at the set get a "Ny" chip.
   // The client stamps the new "last opened" once mounted (markNoteSetOpened),
@@ -190,10 +189,10 @@ export default async function NoteSetPage({
       noteSet={{
         id: noteSet.id,
         studio: process.env.NOTESTUDIO_ENABLED === "true",
-        title: setTitleForDisplay(noteSet, fileRows.filter(f => f.status === "done")) || (!noteSet.titleManual ? commonTitle : null),
-        composer: noteSet.typedFields?.includes("composer") || !noteSet.composer ? noteSet.composer : cleanOcrCreditNames(noteSet.composer),
+        title: noteSet.typedFields?.includes("title") ? noteSet.title :
+          setTitleForDisplay(noteSet, fileRows.filter(f => f.status === "done"), commonTitle),
+        ...displayCredits(noteSet),
         lyricist: noteSet.lyricist,
-        arranger: noteSet.typedFields?.includes("arranger") || !noteSet.arranger ? noteSet.arranger : cleanOcrCreditNames(noteSet.arranger),
         recordingArtist: noteSet.recordingArtist,
         metadata: (noteSet.metadata as Record<string, string>) ?? null,
         coverFileId: noteSet.coverFileId,
