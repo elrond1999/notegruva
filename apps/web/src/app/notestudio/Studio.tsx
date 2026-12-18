@@ -557,6 +557,7 @@ function Workspace({
   const track = {
     score,
     sound,
+    manualSound: sound !== part.sound,
     transpose: part.transpose === undefined ? undefined : part.transpose + offset,
   }
 
@@ -574,6 +575,7 @@ function Workspace({
             name: p.name,
             score: adjust(otherScores[i] ?? score, tuning.get(p) ?? 0),
             sound: soundFor(p),
+            manualSound: soundFor(p) !== p.sound,
             transpose: p.transpose === undefined ? undefined : p.transpose + (tuning.get(p) ?? 0),
           }))
         : [],
@@ -1553,7 +1555,10 @@ function Workspace({
           }}
         >
           {sounds.map((s) => (
-            <option key={s}>{s}</option>
+            <option key={s} value={s}>
+              {s}
+              {s === part.sound ? " (auto)" : ""}
+            </option>
           ))}
         </select>
         <label>

@@ -3,7 +3,14 @@ import type { Visit } from "./navigation"
 import { createMix, drum as strike } from "./mix"
 import { sampleNote, loadSamples } from "./samples"
 import { midi, type Hit, type Score } from "./score"
-export type Track = { level?: number; pan?: number; score: Score; sound: string; transpose?: number }
+export type Track = {
+  manualSound?: boolean
+  level?: number
+  pan?: number
+  score: Score
+  sound: string
+  transpose?: number
+}
 export function soloVoice(score: Score, voice: string) {
   if (!voice) return score
   return { ...score, bars: score.bars.map((b) => ({ ...b, hits: b.hits.filter((h) => h.voice === voice) })) }
@@ -100,7 +107,7 @@ function sound(
   written: boolean,
 ) {
   const gain = ctx.createGain()
-  const name = timbre(track.sound, h)
+  const name = timbre(track.sound, h, track.manualSound)
   const drum = drums.includes(name)
   const snare = name !== "Stortromme" && name !== "Tomtom"
   // Small, repeatable differences in ensemble attacks avoid phase-locked unisons.

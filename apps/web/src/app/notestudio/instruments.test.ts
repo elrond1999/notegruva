@@ -65,3 +65,10 @@ it("handles auxiliary percussion scanned with bass clef", () => {
   expect(timbre("Effektslagverk", { ...hit, instrument: "Fløytesignal" })).toBe("Fløytesignal")
   expect(timbre("Pauker", hit)).toBe("Pauker")
 })
+
+it("respects manual sounds and restores MusicXML cues in auto mode", () => {
+  const hit = { ...note, drum: false, instrument: "Xylofon" }
+  expect(timbre("Marimba", hit, true)).toBe("Marimba")
+  expect(timbre("Marimba", hit)).toBe("Xylofon")
+  expect(timbre("Klokkespill", { ...note, instrument: "Cymbal" }, true)).toBe("Klokkespill")
+})

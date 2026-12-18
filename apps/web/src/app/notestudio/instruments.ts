@@ -108,9 +108,10 @@ type Strike = {
   instrument?: string
   drum: boolean
 }
-export function timbre(sound: string, h: Strike) {
-  if (drums.includes(sound)) return sound
-  if (h.instrument && (kit(sound) || pitchedPercussion.includes(sound) || h.drum)) return h.instrument
+export function timbre(sound: string, h: Strike, manual = false) {
+  if (drums.includes(sound) || (manual && !kit(sound))) return sound
+  if (!manual && h.instrument && (kit(sound) || pitchedPercussion.includes(sound) || h.drum))
+    return h.instrument
   if (sound === "Effektslagverk") {
     // Approximate vertical positions for auxiliary parts misread with a pitched clef.
     const center = h.clef === "F" ? 22 : h.clef === "C" ? 28 : 34
