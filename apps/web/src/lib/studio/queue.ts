@@ -1,3 +1,4 @@
+import { pageSubset } from "./types"
 import { execFile } from "node:child_process"
 import { resolve } from "node:path"
 import { and, eq, sql, not, inArray, type SQL } from "drizzle-orm"
@@ -45,18 +46,21 @@ async function run(row: Row, org: string, progress?: () => void) {
     details: Record<string, unknown>[] = []
   let cost: number | null = 0
   try {
-    const plan: PagePlan[] = Array.isArray(row.details) ? row.details : []
+    const subset = row.details as { assigned?: string[]; plan?: PagePlan[] }
+    const plan: PagePlan[] = Array.isArray(row.details) ? row.details : (subset?.plan ?? [])
     if (plan.length && plan.length !== row.pages.length) throw Error("changed")
     for (const [index, page] of row.pages.entries()) {
       const data = await voices(row.setId, org)
-      const voice = data?.list.find((v) => v.id === row.voice)
+      const assigned = data?.list.find((v) => v.id === row.voice)
       if (
         !data ||
-        !voice ||
-        JSON.stringify(row.pages) !== JSON.stringify(voice.pages) ||
+        !assigned ||
+        !pageSubset(assigned.pages, row.pages) ||
+        JSON.stringify(subset?.assigned ?? row.pages) !== JSON.stringify(assigned.pages) ||
         (await readerBlock(org, row.source))
       )
         throw Error("changed")
+      const voice = { ...assigned, pages: row.pages }
       const image = await getStorage(data.set.storageMode).read(page, "cleaned")
       const entry = plan[index]
       const hash = fingerprint(image, voice, index, entry?.target)

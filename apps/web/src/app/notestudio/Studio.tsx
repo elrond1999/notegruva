@@ -4,6 +4,8 @@ import { Button, Link, TextField } from "@radix-ui/themes"
 import { readScore, changeNote, lengths, steps, type Hit } from "./score"
 import { savePdf } from "./pdf"
 import { unpitched, previewKeys, adjust, clashes, metadata, shifts, withShift } from "./pitch"
+import { correctedXML, percussionRepair } from "./corrections"
+import { pageSubset } from "@/lib/studio/types"
 import { seat } from "./mix"
 import { dynamics, editMark, editSpan, marksAt, spans, type Mark, type Span } from "./expression"
 import { sequence } from "./navigation"
@@ -46,6 +48,8 @@ export type Source = {
   }
 }
 export type Part = {
+  approval?: string | null
+  auto?: string[]
   parent?: string
   voice?: string
   scans?: string[]
@@ -211,6 +215,7 @@ export default function Studio({ initial }: { initial: Library | null }) {
   const [reviews, setReviews] = useState<Record<string, string>>({})
   const [imports] = useState(() => new Map<Part, string>())
   const [room, setRoom] = useState(0.52)
+  const [omitted, omit] = useState(new Set<string>())
   const [preview, setPreview] = useState(false)
   const [tuning, setTuning] = useState<Map<Part, number>>(new Map())
   const [levels, setLevels] = useState<Record<string, { level: number; pan: number }>>({})
@@ -227,6 +232,10 @@ export default function Studio({ initial }: { initial: Library | null }) {
           xmls.length === 1 ? item.voice : data?.voices.find((v) => v.name === name && !v.score)?.id
         return {
           group: parts.length,
+          approval: data?.versions.find((v) => v.voice === voice && v.approved)?.id ?? null,
+          auto: item.shortened
+            ? ["homr · forkortet innledende pause med " + item.shortened + " takter"]
+            : ([] as string[]),
           parent: xmls.length === 1 ? item.parent : undefined,
           voice: voice || "extra:" + crypto.randomUUID(),
           scans: item.pages,
@@ -247,7 +256,20 @@ export default function Studio({ initial }: { initial: Library | null }) {
     })
     const inferred = shifts(expanded.map((p) => p.pitchInfo))
     expanded.forEach((p, i) => {
-      if (p.pitchInfo.explicit === undefined) p.sources[0].xml = withShift(p.sources[0].xml, inferred[i])
+      if (p.pitchInfo.explicit === undefined && inferred[i]) {
+        p.sources[0].xml = withShift(p.sources[0].xml, inferred[i])
+        p.auto.push("stemming " + (inferred[i] > 0 ? "+" : "") + inferred[i] + " halvtoner")
+      }
+      if (
+        data?.versions.some((v) => v.id === p.parent && v.source === "homr") &&
+        /^(percussion|slagverk)( |$)/i.test(p.name)
+      ) {
+        const repair = percussionRepair(p.sources[0].xml)
+        if (repair.fixed.length) {
+          p.sources[0].xml = repair.xml
+          p.auto.push("homr · helnote til firedel i takt " + repair.fixed.join(", "))
+        }
+      }
     })
     if (expanded.some((p) => p.count !== expanded[0].count))
       throw Error("Stemmer med ulikt antall takter må kontrolleres før de kan spilles sammen.")
@@ -382,6 +404,16 @@ export default function Studio({ initial }: { initial: Library | null }) {
                 source={source}
                 choose={setSource}
                 session={{
+                  omitted,
+                  omit,
+                  replace: (updates) => {
+                    setParts((old) => old.map((p) => updates.get(p) ?? p))
+                    setTuning((old) => {
+                      const next = new Map(old)
+                      for (const p of updates.keys()) next.delete(p)
+                      return next
+                    })
+                  },
                   transport,
                   plan,
                   room,
@@ -433,6 +465,9 @@ function Workspace({
   refresh: () => Promise<void>
   switchPart: (i: number) => void
   session: {
+    omitted: Set<string>
+    omit: (v: Set<string>) => void
+    replace: (updates: Map<Part, Part>) => void
     transport: Transport
     plan: ReturnType<typeof tempoPlan>
     room: number
@@ -575,7 +610,86 @@ function Workspace({
   const confirmed = (i: number) => pilot && reviews[reviewId(i)] === reviewKey(score.bars[i - 1])
   const results = useMemo(() => score.bars.map((b, i) => agreement(b, homr, i, n)), [score, homr, n])
   const suggestions = useMemo(() => previewKeys(ensemble), [ensemble])
-  const audibleLines = session.preview ? suggestions.corrected : ensemble
+  const { omitted, omit } = session
+  const [result, report] = useState("")
+  const proposals = useMemo(
+    () =>
+      suggestions.corrected.flatMap((l, i) =>
+        l.score.bars.flatMap((b, j) =>
+          b.hits.flatMap((h, k) =>
+            h === ensemble[i].score.bars[j].hits[k] ? [] : [{ i, h, key: part.group + "-" + i + "-" + h.id }],
+          ),
+        ),
+      ),
+    [suggestions, ensemble],
+  )
+  const picked = proposals.filter((p) => !omitted.has(p.key))
+  const audibleLines = useMemo(
+    () =>
+      session.preview
+        ? suggestions.corrected.map((l, i) => ({
+            ...l,
+            score: {
+              ...l.score,
+              bars: l.score.bars.map((b, j) => ({
+                ...b,
+                hits: b.hits.map((h, k) =>
+                  omitted.has(part.group + "-" + i + "-" + h.id) ? ensemble[i].score.bars[j].hits[k] : h,
+                ),
+              })),
+            },
+          }))
+        : ensemble,
+    [suggestions, session.preview, ensemble, omitted],
+  )
+  const activeParts = pilot ? samples : [part]
+  const canStore = (p: Part) =>
+    !!library?.admin &&
+    !!p.parent &&
+    !!library.voices.some((v) => v.id === p.voice && !v.score && pageSubset(v.pages, p.scans))
+  async function approve(indices: number[], includeNotes: boolean) {
+    if (!library || saving) return
+    setSaving(true)
+    report("")
+    try {
+      const items = indices.map((i) => {
+        const p = activeParts[i]
+        const base = pilot ? ensemble[i].score : score
+        const changes = includeNotes ? picked.filter((c) => c.i === i).map((c) => c.h) : []
+        const next = correctedXML(base.xml, tuning.get(p) ?? 0, changes)
+        return { voice: p.voice, parent: p.parent, approved: p.approval, xml: next }
+      })
+      const response = await send(library.id, { action: "correct", items })
+      const { ids } = await response.json()
+      const replacements = new Map<Part, Part>()
+      indices.forEach((i, j) => {
+        const p = activeParts[i]
+        const next = items[j].xml
+        replacements.set(p, {
+          ...p,
+          parent: ids[j],
+          approval: ids[j],
+          auto: [],
+          sources: [{ label: "MusicXML", xml: next }],
+        })
+        if (p === part) {
+          setXml(next)
+          setUndo([])
+          setRedo([])
+        }
+      })
+      session.replace(replacements)
+      session.setPreview(false)
+      report("Ny godkjent versjon lagret · " + indices.map((i) => activeParts[i].name).join(", "))
+      await refresh()
+    } catch (e) {
+      report((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const pendingAuto = activeParts.flatMap((p, i) => (p.auto?.length && canStore(p) ? [i] : []))
+
   const conflicts = useMemo(
     () => clashes(audibleLines, session.preview ? undefined : suggestions),
     [audibleLines, session.preview, suggestions],
@@ -1017,6 +1131,39 @@ function Workspace({
           </button>
         </div>
       )}
+      {result && (
+        <div role="status" className="ns-row ns-review">
+          {result}
+        </div>
+      )}
+      {activeParts.some((p) => p.auto?.length) && (
+        <div className="ns-row ns-review">
+          <details>
+            <summary>
+              Automatiske justeringer · {activeParts.filter((p) => p.auto?.length).length}{" "}
+              {activeParts.filter((p) => p.auto?.length).length === 1 ? "stemme" : "stemmer"}
+            </summary>
+            {activeParts.map((p) =>
+              p.auto?.length ? (
+                <p key={p.name}>
+                  {p.name} · {p.auto.join(", ")}
+                </p>
+              ) : null,
+            )}
+          </details>
+          {pendingAuto.length > 0 && (
+            <span>
+              Lagrer nye godkjente versjoner med stemming og åpne endringer. Foreslåtte fortegn godkjennes
+              separat.
+            </span>
+          )}
+          {pendingAuto.length > 0 && (
+            <button disabled={saving} onClick={() => approve(pendingAuto, false)}>
+              Lagre justeringer på {pendingAuto.length} {pendingAuto.length === 1 ? "stemme" : "stemmer"}
+            </button>
+          )}
+        </div>
+      )}
       {pilot && suggestions.count > 0 && (panel || full) && (
         <div className="ns-row ns-review">
           <button
@@ -1028,9 +1175,55 @@ function Workspace({
           >
             {session.preview ? "Hør originalen" : "Prøv foreslåtte fortegn"} ({suggestions.count})
           </button>
-          <span>
-            Bare i samspill. Forslagene følger tonearten og minst én annen stemme. Notene endres ikke.
-          </span>
+          <span>Lytt i samspill. Forslagene følger tonearten og minst én annen stemme.</span>
+          <details style={{ width: "100%" }}>
+            <summary>Gjennomgå enkeltvis · {picked.length} valgt</summary>
+            {proposals.map(({ i, h, key }) => (
+              <div className="ns-row" key={key}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!omitted.has(key)}
+                    disabled={saving}
+                    onChange={() => {
+                      const next = new Set(omitted)
+                      if (!next.delete(key)) next.add(key)
+                      omit(next)
+                    }}
+                  />
+                  {samples[i].name} · takt {h.bar}, slag {Number((h.beat + 1).toFixed(2))} · {h.step}
+                  {h.octave} → {h.step}
+                  {h.alter === -1 ? "♭" : "♯"}
+                  {h.octave}
+                </label>
+                <button onClick={() => go(h.bar)}>Gå til takt {h.bar}</button>
+              </div>
+            ))}
+          </details>
+          {library?.admin && picked.length > 0 && (
+            <>
+              <span>
+                Godkjenning lagrer nye standardversjoner med valgte fortegn, stemming og åpne endringer på de
+                berørte stemmene.
+              </span>
+              {picked.every((c) => canStore(samples[c.i])) ? (
+                <button
+                  className="ns-play"
+                  disabled={saving}
+                  onClick={() => approve([...new Set(picked.map((c) => c.i))], true)}
+                >
+                  {saving
+                    ? "Lagrer …"
+                    : picked.length === proposals.length
+                      ? "Godkjenn alle og lagre"
+                      : "Godkjenn valgte og lagre"}{" "}
+                  ({picked.length})
+                </button>
+              ) : (
+                <span>Åpne lagrede stemmer med gjeldende arkvalg for å godkjenne.</span>
+              )}
+            </>
+          )}
         </div>
       )}
       {pilot && conflict && (panel || full) && (
@@ -1134,8 +1327,8 @@ function Workspace({
             </button>
           </div>
           <p>
-            Tonehøyde i halvtoner fra skrevet til klingende tone. Justeringer gjelder bare avspilling i denne
-            fanen.
+            Tonehøyde i halvtoner fra skrevet til klingende tone. Justeringer gjelder i denne fanen til du
+            lagrer en ny godkjent versjon.
           </p>
           <div className="ns-grid">
             {audibleLines.map((t, i) => {
@@ -1208,6 +1401,17 @@ function Workspace({
                       </select>
                     </label>
                   )}
+                  {canStore(samples[i]) &&
+                    (delta !== 0 || samples[i].auto?.some((v) => v.startsWith("stemming"))) && (
+                      <button
+                        className="ns-store-tuning"
+                        aria-label={"Lagre stemming på " + t.name}
+                        disabled={saving}
+                        onClick={() => approve([i], false)}
+                      >
+                        Lagre stemming
+                      </button>
+                    )}
                   <span>{b ? sounding(b, t.transpose) : "Mangler"}</span>
                   <small>
                     {!b || b.beats !== current.beats || b.issue

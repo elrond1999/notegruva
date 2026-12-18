@@ -2,11 +2,19 @@
 import { useState, useEffect } from "react"
 import { Badge, Button, Card, Checkbox, Dialog, Flex, Heading, Text } from "@radix-ui/themes"
 import { estimate, type Library, type Revision, type Voice } from "@/lib/studio/types"
+import { alignRest, consensus } from "@/lib/studio/align"
 import { matchParts } from "./match-parts"
 import { readScore } from "./score"
 
 const endpoint = "/api/notestudio/read"
-export type Item = { parent?: string; voice: string; name: string; xml: string; pages?: string[] }
+export type Item = {
+  shortened?: number
+  parent?: string
+  voice: string
+  name: string
+  xml: string
+  pages?: string[]
+}
 type Review = {
   token: string
   source: string
@@ -75,6 +83,11 @@ export function Shelf({
   const [message, notify] = useState("")
   const [history, pick] = useState<Record<string, string>>({})
   const [preview, show] = useState("")
+  const approvals = data.versions
+    .filter((r) => r.approved)
+    .map((r) => r.id)
+    .join(",")
+  useEffect(() => pick({}), [approvals])
   const active = data.versions.some(pending)
   useEffect(() => {
     if (!active) return
@@ -128,6 +141,11 @@ export function Shelf({
     }
   }
   const excluded = parts.filter((v) => selectable.includes(v) && !ready(v).some((r) => r.bars === bars))
+  const assigned = (v: Voice) => data.voices.find((x) => x.id === v.id)?.pages ?? v.pages
+  const minimum = Math.min(...data.voices.filter((v) => !v.score).map((v) => v.pages.length))
+  const extra = review?.voices.filter((v) => !v.score && v.pages.length > minimum) ?? []
+  const selection = (voices: Voice[]) =>
+    voices.map((v) => ({ id: v.id, pages: assigned(v), include: v.pages }))
   const local = review?.source === "homr"
   const reused = review?.summary.reduce((n, r) => n + r.reused, 0) ?? 0
   const fresh = review?.voices.map((v, i) => v.pages.length - review.summary[i].reused) ?? []
@@ -146,7 +164,7 @@ export function Shelf({
       source: provider,
       force,
       target,
-      selection: voices.map(({ id, pages }) => ({ id, pages })),
+      selection: selection(voices),
     })
     const { quote, summary } = await response.json()
     confirm({ token, source: provider, voices, force, target, quote, summary })
@@ -162,7 +180,7 @@ export function Shelf({
       force,
       target,
       quote,
-      selection: voices.map(({ id, pages }) => ({ id, pages })),
+      selection: selection(voices),
     })
     confirm(null)
     if (!target) choose([])
@@ -175,9 +193,29 @@ export function Shelf({
   }
   async function compose() {
     if (ensemble.length > 40) throw Error("Velg inntil 40 stemmer.")
-    const items = await Promise.all(ensemble.map((version) => load(data.id, version)))
+    const items: Item[] = await Promise.all(ensemble.map((version) => load(data.id, version)))
     if (items.some((item) => readScore(item.xml).bars.length !== bars))
       throw Error("Taktantallet i MusicXML stemmer ikke med arkivet.")
+    const ref = bars && items.length >= 3 ? consensus(items.map((v) => v.xml)) : undefined
+    if (ref && bars) {
+      for (const v of parts) {
+        const r = current(v)
+        if (
+          r.source !== "homr" ||
+          r.approved ||
+          !r.bars ||
+          r.bars <= bars ||
+          r.bars > bars + 8 ||
+          JSON.stringify(v.pages) !== JSON.stringify(r.pages)
+        )
+          continue
+        const i = items.findIndex((item) => item.voice === r.voice)
+        if ((i < 0 && items.length >= 40) || ensemble.find((x) => x.voice === r.voice)?.approved) continue
+        const raw = await load(data.id, r)
+        const fixed = alignRest(raw.xml, bars, ref)
+        if (fixed) items[i < 0 ? items.length : i] = { ...raw, xml: fixed, shortened: r.bars - bars }
+      }
+    }
     open(items, true)
   }
   return (
@@ -244,8 +282,8 @@ export function Shelf({
             </Text>
           ) : ensemble.length >= 2 && (skipped.length > 0 || switched.length > 0) ? (
             <Text size="2" role="status">
-              Partituret får {bars} takter.{" "}
-              {switched.map((r) => `Bruker ${method(r.source)}-versjonen av ${r.name}. `)}
+              Partituret får {bars} takter. Flertaktspauser fra homr sjekkes først.{" "}
+              {switched.map((r) => `${method(r.source)} er reserve for ${r.name}. `)}
               {skipped.length > 0 && `${skipped.join(", ")} er utelatt fordi taktantallet er ulikt.`}
             </Text>
           ) : (
@@ -253,6 +291,16 @@ export function Shelf({
             ensemble.length < chosen.length && (
               <Text size="1">Partituret bruker bare valgte stemmer med MusicXML.</Text>
             )
+          )}
+          {data.admin && toRead.some((v) => !v.score && v.pages.length > minimum) && (
+            <Text size="2" color="amber" role="status">
+              Flere ark enn andre stemmer ·{" "}
+              {toRead
+                .filter((v) => !v.score && v.pages.length > minimum)
+                .map((v) => v.name + " (" + v.pages.length + ")")
+                .join(", ")}
+              . Sjekk arkene før bestilling.
+            </Text>
           )}
           {data.admin && !data.ai && bars && excluded.length > 0 && (
             <Button
@@ -369,6 +417,11 @@ export function Shelf({
                     </Badge>
                   )}
                   {latest?.source === "suggestion" && !latest.approved && <Badge color="blue">Forslag</Badge>}
+                  {rev && JSON.stringify(rev.pages) !== JSON.stringify(v.pages) && (
+                    <Badge color="amber">
+                      Annet arkvalg · lest fra {rev.pages.length} ark, nå {v.pages.length}
+                    </Badge>
+                  )}
                   {rev && (
                     <Badge color={rev.approved ? "green" : "amber"}>
                       {rev.approved ? "Godkjent" : "Utkast"}
@@ -497,6 +550,15 @@ export function Shelf({
                 før bruk.
               </Text>
             )}
+            {extra.length > 0 && (
+              <Text as="p" color="amber" weight="bold" my="2" role="status">
+                Ulikt antall ark. Sjekk om samme side er med flere ganger. Flere ark enn de korteste stemmene
+                ({minimum}) · {extra.map((v) => v.name + " (" + v.pages.length + ")").join(", ")}
+              </Text>
+            )}
+            <Text as="p" size="2">
+              Kontroller arkene før lesing. Fjern haken på dubletter. Valget gjelder bare denne bestillingen.
+            </Text>
             <ul>
               {review.voices.map((v, i) => (
                 <li key={v.id}>
@@ -507,6 +569,55 @@ export function Shelf({
                       : fresh[i] + " av " + v.pages.length + " sider til lesing"
                     : "gjenbruk"}
                   {fresh[i] && current(v) ? " · ny versjon" : ""}
+                  <Flex wrap="wrap" gap="2" my="2">
+                    {assigned(v).map((page, j) => {
+                      const on = v.pages.includes(page)
+                      const url = "/api/files/" + encodeURIComponent(page) + "/image?variant=cleaned&inline=1"
+                      return (
+                        <div key={page} style={{ opacity: on ? 1 : 0.55 }}>
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={"Forstørr " + v.name + " ark " + (j + 1)}
+                          >
+                            <img
+                              loading="lazy"
+                              src={url}
+                              width={84}
+                              height={112}
+                              style={{ objectFit: "contain", display: "block" }}
+                              alt=""
+                            />
+                          </a>
+                          <label>
+                            <input
+                              type="checkbox"
+                              aria-label={v.name + " ark " + (j + 1)}
+                              checked={on}
+                              disabled={busy || (on && v.pages.length === 1)}
+                              onChange={() => {
+                                const changed = review.voices.map((x) =>
+                                  x === v
+                                    ? {
+                                        ...v,
+                                        pages: assigned(v).filter((p) =>
+                                          p === page ? !on : v.pages.includes(p),
+                                        ),
+                                      }
+                                    : x,
+                                )
+                                void act(() =>
+                                  reviewOrder(changed, review.source, review.force, review.target),
+                                )
+                              }}
+                            />{" "}
+                            Ark {j + 1}
+                          </label>
+                        </div>
+                      )
+                    })}
+                  </Flex>
                 </li>
               ))}
             </ul>

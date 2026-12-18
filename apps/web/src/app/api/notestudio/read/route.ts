@@ -1,3 +1,5 @@
+import { isSyncLocked } from "@/lib/sync-lock"
+import { pageSubset } from "@/lib/studio/types"
 import { createHash, randomUUID } from "node:crypto"
 import { and, eq } from "drizzle-orm"
 import { db } from "@/db"
@@ -6,7 +8,7 @@ import { directorGuard, getOrgIdOrNull, isDirector } from "@/lib/auth"
 import { library, voices, readerBlock } from "@/lib/studio/library"
 import { planVoice } from "@/lib/studio/reuse"
 import { kick } from "@/lib/studio/queue"
-import { cleanXML, measureCount } from "@/lib/studio/xml"
+import { parseScore, cleanXML, measureCount } from "@/lib/studio/xml"
 
 const headers = { "Cache-Control": "private, no-store" }
 const fail = (status: number) => new Response(null, { status, headers })
@@ -113,6 +115,84 @@ export async function POST(request: Request) {
     })
     return Response.json({ ok: true }, { headers })
   }
+  if (body.action === "correct") {
+    if (!Array.isArray(body.items) || !body.items.length || body.items.length > 40) return fail(400)
+    const rows: (typeof versions.$inferInsert & {
+      id: string
+      pages: string[]
+      details: { parent: string }
+    })[] = []
+    const seen = new Set<string>()
+    try {
+      for (const item of body.items) {
+        if (!item || typeof item.parent !== "string" || seen.has(item.voice) || item.voice === "score")
+          return fail(400)
+        const voice = data.list.find((v) => v.id === item.voice && !v.score)
+        if (!voice) return fail(409)
+        seen.add(voice.id)
+        const xml = cleanXML(item.xml)
+        if (parseScore(xml).getElementsByTagName("part").length !== 1) return fail(422)
+        rows.push({
+          id: randomUUID(),
+          setId,
+          voice: voice.id,
+          name: voice.name,
+          xml,
+          source: "manual",
+          approved: true,
+          bars: measureCount(xml),
+          pages: voice.pages,
+          details: { parent: item.parent },
+        })
+      }
+    } catch {
+      return fail(422)
+    }
+    return db.transaction(async (tx) => {
+      const [set] = await tx
+        .select({ status: noteSets.externalIngestStatus })
+        .from(noteSets)
+        .where(and(eq(noteSets.id, setId), eq(noteSets.orgId, org)))
+        .for("update")
+      if (!set) return fail(404)
+      if (isSyncLocked(set.status)) return fail(423)
+      for (const [i, row] of rows.entries()) {
+        const prior = await tx
+          .select({
+            id: versions.id,
+            approved: versions.approved,
+            pages: versions.pages,
+            bars: versions.bars,
+            source: versions.source,
+          })
+          .from(versions)
+          .where(and(eq(versions.setId, setId), eq(versions.voice, row.voice), eq(versions.status, "ready")))
+        const parent = prior.find((r) => r.id === row.details.parent)
+        if (
+          !parent ||
+          !pageSubset(row.pages, parent.pages) ||
+          (parent.bars !== row.bars &&
+            !(
+              parent.source === "homr" &&
+              parent.bars &&
+              row.bars &&
+              parent.bars > row.bars &&
+              parent.bars - row.bars <= 8
+            )) ||
+          (prior.find((r) => r.approved)?.id ?? null) !== body.items[i].approved
+        )
+          return fail(409)
+        row.pages = parent.pages
+      }
+      for (const row of rows)
+        await tx
+          .update(versions)
+          .set({ approved: false })
+          .where(and(eq(versions.setId, setId), eq(versions.voice, row.voice), eq(versions.approved, true)))
+      await tx.insert(versions).values(rows)
+      return Response.json({ ids: rows.map((r) => r.id) }, { headers })
+    })
+  }
   if (body.action === "save") {
     if (!Array.isArray(body.items) || !body.items.length || body.items.length > 40) return fail(400)
     const rows = []
@@ -184,7 +264,8 @@ export async function POST(request: Request) {
     )
       return fail(409)
     for (const id of v.pages) seen.add(id)
-    selected.push(v)
+    if (item.include !== undefined && !pageSubset(v.pages, item.include)) return fail(409)
+    selected.push({ ...v, assigned: v.pages, pages: (item.include ?? v.pages) as string[] })
   }
   // Validate the entire selection before reading any blobs. Bound simultaneous
   // downloads while keeping the order stable for the quote and the dialog.
@@ -202,7 +283,7 @@ export async function POST(request: Request) {
         .update(JSON.stringify([setId, body.token, v.id]))
         .digest("hex")
       const { plan, complete } = plans[i]
-      digest.update(JSON.stringify([v.id, v.pages, plan, complete]))
+      digest.update(JSON.stringify([v.id, v.pages, v.assigned, plan, complete]))
       summary.push({ id: v.id, reused: plan.filter((p) => p.reuse).length, complete })
       if (!complete)
         jobs.push({
@@ -213,7 +294,7 @@ export async function POST(request: Request) {
           pages: v.pages,
           source: body.source,
           status: "queued",
-          details: plan,
+          details: v.assigned.length === v.pages.length ? plan : { assigned: v.assigned, plan },
         })
     }
   }
