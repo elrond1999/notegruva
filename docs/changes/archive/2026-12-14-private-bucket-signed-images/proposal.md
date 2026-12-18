@@ -65,14 +65,14 @@ Two problems with one cause: how page images are served.
 - The page ids in the database stay as stored (`files.*_blob_url`). They are
   object keys from now on, not links a browser may use.
 
+### Scope of the staging sync
+
+The staging fork already uses a private Tigris bucket. The upstream AWS
+policy and the backfill for the upstream library are outside this deployment.
+Both operational questions remain with upstream and are recorded in
+[tasks.md](tasks.md#upstream-rollout-questions). This sync grants no
+permission to change AWS or backfill any library.
+
 ## Open questions
 
-1. **Who closes the bucket?** It is one setting in the AWS console (*Block
-   public access* on the `notegruva` bucket, plus removing the public-read
-   policy). You can do it, or I can do it with the app's AWS key if it has the
-   rights. It must happen after the deploy, never before: until the new code
-   is out, the app reads by public address and would break.
-2. **The `display` backfill.** No page has a `display` image yet (0 of 7,263):
-   the backfill from PR 44 has not run. Until it does, the lightbox loads the
-   full cleaned page (median 2.9 MB) for every page. Run
-   `pnpm ops backfill-display-images --execute` before this ships?
+None

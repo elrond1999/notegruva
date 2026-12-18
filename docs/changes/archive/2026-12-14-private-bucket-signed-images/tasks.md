@@ -16,3 +16,15 @@ In order. Tick each task when it is done and checked.
 After the deploy (not in the PR):
 
 - [ ] Close the bucket: delete the `PublicReadGetObject` policy, enable *Block public access* (all four), then check that an anonymous request answers 403 and the app still shows images
+
+## Upstream rollout questions
+
+1. **Who closes the bucket?** It is one setting in the AWS console (*Block
+   public access* on the `notegruva` bucket, plus removing the public-read
+   policy). You can do it, or I can do it with the app's AWS key if it has the
+   rights. It must happen after the deploy, never before: until the new code
+   is out, the app reads by public address and would break.
+2. **The `display` backfill.** No page has a `display` image yet (0 of 7,263):
+   the backfill from PR 44 has not run. Until it does, the lightbox loads the
+   full cleaned page (median 2.9 MB) for every page. Run
+   `pnpm ops backfill-display-images --execute` before this ships?
