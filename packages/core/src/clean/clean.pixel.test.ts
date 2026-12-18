@@ -11,7 +11,7 @@ import { trimShadowEdges } from "./detect-shadow.js"
 import { clean } from "./index.js"
 import { splitPdf } from "../pdf/index.js"
 import type { CropBox, EdgeProfiles } from "./types.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 // ---------------------------------------------------------------------------
 // Helpers to generate synthetic grayscale buffers
@@ -1364,6 +1364,9 @@ const fixturesDir = privateFixtures(join(import.meta.dirname, "../ocr/fixtures")
 const scrambleDir = join(import.meta.dirname, "../../../../examples/scramble")
 const singlePagePdf = join(fixturesDir, "single-page.pdf")
 const tiltedChristmasJoy = join(cleanFixturesDir, "tilted-christmas-joy.png")
+const bleedFixture1 = join(cleanFixturesDir, "parts-of-another-page-1.png")
+const bleedFixture2 = join(cleanFixturesDir, "parts-of-another-page-2.png")
+const baritoneFixture = join(cleanFixturesDir, "raw-baritone-jingle-bells.png")
 
 describe("clean() integration", () => {
   it("cleans scramble PDF: valid output, smaller area, valid orientation and skew", async () => {
@@ -1392,9 +1395,7 @@ describe("clean() integration", () => {
 
   }, 60_000)
 
-  it.skipIf(!hasPrivateFixtures)("crops tilted scan without orientation logic", async () => {
-    if (!existsSync(tiltedChristmasJoy)) return
-
+  it.skipIf(!hasFixtures(tiltedChristmasJoy))("crops tilted scan without orientation logic", async () => {
     const result = await clean(tiltedChristmasJoy)
     console.log("tilted-christmas-joy analysis:", JSON.stringify(result.analysis, null, 2))
 
@@ -1404,10 +1405,8 @@ describe("clean() integration", () => {
     expect(result.analysis.crop.height).toBeGreaterThan(0)
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("removes left-edge bleed from adjacent page scan", async () => {
-    const bleedFixture = join(cleanFixturesDir, "parts-of-another-page-1.png")
-    if (!existsSync(bleedFixture)) return
-
+  it.skipIf(!hasFixtures(bleedFixture1))("removes left-edge bleed from adjacent page scan", async () => {
+    const bleedFixture = bleedFixture1
     const result = await clean(bleedFixture)
     const originalMeta = await sharp(bleedFixture).metadata()
     const cleanedMeta = await sharp(result.outputBuffer).metadata()
@@ -1424,10 +1423,8 @@ describe("clean() integration", () => {
 
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("removes right-edge bleed from rotated adjacent page scan", async () => {
-    const bleedFixture = join(cleanFixturesDir, "parts-of-another-page-2.png")
-    if (!existsSync(bleedFixture)) return
-
+  it.skipIf(!hasFixtures(bleedFixture2))("removes right-edge bleed from rotated adjacent page scan", async () => {
+    const bleedFixture = bleedFixture2
     const result = await clean(bleedFixture)
     const originalMeta = await sharp(bleedFixture).metadata()
     const cleanedMeta = await sharp(result.outputBuffer).metadata()
@@ -1444,9 +1441,7 @@ describe("clean() integration", () => {
 
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("single-page PDF passes through without degradation", async () => {
-    if (!existsSync(singlePagePdf)) return
-
+  it.skipIf(!hasFixtures(singlePagePdf))("single-page PDF passes through without degradation", async () => {
     const pages = await splitPdf(singlePagePdf)
     expect(pages.length).toBeGreaterThan(0)
 
@@ -1464,7 +1459,7 @@ describe("clean() integration", () => {
     }
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("preserves the page header on a real Baritone scan", async () => {
+  it.skipIf(!hasFixtures(baritoneFixture))("preserves the page header on a real Baritone scan", async () => {
     // Real-scan regression. The instrument-label header ("Baritone 9: - 2")
     // sits in the top ~8% of the page, separated from the music by a wide
     // white margin. The strip-detection logic in trimShadowEdges has eaten
@@ -1473,9 +1468,6 @@ describe("clean() integration", () => {
     // cleaned image's top edge MUST land above the music — i.e., the first
     // content row in the cleaned output should be the sparse header, not
     // a high-density staff line.
-    const baritoneFixture = join(cleanFixturesDir, "raw-baritone-jingle-bells.png")
-    if (!existsSync(baritoneFixture)) return
-
     const result = await clean(baritoneFixture)
     expect(result.analysis.isBlank).toBe(false)
 
