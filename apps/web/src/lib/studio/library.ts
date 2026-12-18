@@ -1,5 +1,5 @@
 import { stagingStudioEnabled } from "@notegruva/vlm"
-import { setTitleForDisplay } from "@/lib/set-title"
+import { resolveSingleTitle } from "@/lib/set-labels"
 import { and, eq, desc, sql, isNotNull, isNull, getTableColumns } from "drizzle-orm"
 import { db } from "@/db"
 import { files, noteSets, studioVersions as versions } from "@/db/schema"
@@ -23,7 +23,7 @@ export async function readerBlock(org: string, source: string) {
 export async function voices(setId: string, org: string) {
   const set = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, setId), eq(noteSets.orgId, org)),
-    columns: { id: true, title: true, titleManual: true, voiceNames: true, storageMode: true },
+    columns: { id: true, title: true, titleManual: true, typedFields: true, voiceNames: true, storageMode: true },
   })
   if (!set) return null
   const validation = await loadVoiceValidation(setId)
@@ -56,7 +56,8 @@ export async function voices(setId: string, org: string) {
       shift: shiftFor(v.name, v.key, v.clef),
     })
   }
-  return { set, list, title: setTitleForDisplay(set, active) }
+  const title = await resolveSingleTitle(org, setId, set)
+  return { set, list, title }
 }
 export async function library(setId: string, org: string, admin: boolean): Promise<Library | null> {
   const data = await voices(setId, org)

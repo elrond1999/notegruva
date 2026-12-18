@@ -4,6 +4,9 @@
   --green: var(--accent-11, #755a46);
   --pale: #e5f2ea;
   --rust: #a24724;
+  /* Scroll wide scores inside the paper viewport, not the whole player. */
+  width: 100%;
+  min-width: 0;
   max-width: 1760px;
   margin: auto;
   padding: 18px clamp(10px, 2vw, 36px) 38px;

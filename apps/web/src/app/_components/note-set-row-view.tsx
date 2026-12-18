@@ -12,6 +12,7 @@ import { NoteSetStatusBadge } from "./note-set-status-badge"
 export interface NoteSetRowViewProps extends Omit<NoteSetCardViewProps, "footerAction" | "LinkComponent"> {
   /** Voices with a scan, and voices on the overview page (0 when there is none). */
   voicesFound: number
+  edition?: string
   voicesTotal: number
   /** Tick box before the thumbnail. */
   checkbox?: ReactNode
@@ -76,6 +77,7 @@ function VoiceBar({ found, total }: { found: number; total: number }) {
 export function NoteSetRowView({
   id,
   title,
+  edition,
   arranger,
   composer,
   fileCount,
@@ -158,6 +160,7 @@ export function NoteSetRowView({
             }}
           >
             {main}
+            {edition && <span className="set-title-subtitle">{edition}</span>}
             {subtitle && <span className="set-title-subtitle">{subtitle}</span>}
           </Text>
         </Link>

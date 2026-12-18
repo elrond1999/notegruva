@@ -24,6 +24,8 @@ export interface StagedPageEvidence {
   /** The song's name as the part prints it small at the top or bottom of
    *  the page, beside the page number (`runningTitles`). */
   runningTitles?: string[]
+  /** Short lines at the top of the page, for a title the parser missed. */
+  headerLines?: string[]
 }
 
 export interface SuggestableSet {
@@ -44,6 +46,7 @@ export type SuggestionReason =
   | { kind: "order"; order: string }
   | { kind: "title"; title: string }
   | { kind: "credits-and-voice"; title: string }
+  | { kind: "title-and-voice"; title: string }
   /** The bars on the page line up with the bars on pages of the set
    *  (`@notegruva/core/music`). Nothing here makes it: the web app adds it
    *  from a stored match, for a page with no suggestion from its text. */
@@ -57,6 +60,33 @@ export interface PageSuggestion {
 }
 
 const CREDITED_TITLE_SIMILARITY = 0.7
+
+/** An explicit edition label in the library need not be printed on the part. */
+const VERSION_SUFFIX = / (?:v(\d{1,3})|versjon (\d{1,3}))$/
+const unversioned = (title: string) => title.replace(VERSION_SUFFIX, "")
+const version = (title: string) => {
+  const match = VERSION_SUFFIX.exec(title)
+  return match?.[1] ?? match?.[2]
+}
+
+function sameVoice(left: string, right: string): boolean {
+  const [leftName, leftKey, leftNumber, leftClef, leftPart = ""] = left.split("|")
+  const [rightName, rightKey, rightNumber, rightClef, rightPart = ""] = right.split("|")
+  const key = (value: string) => value.replace("♭", "b").replace("♯", "#").toLowerCase()
+  return leftName.toLowerCase() === rightName.toLowerCase() && leftNumber === rightNumber && leftPart === rightPart &&
+    (!leftKey || !rightKey || key(leftKey) === key(rightKey)) &&
+    (!leftClef || !rightClef || leftClef === rightClef)
+}
+
+/** OCR sometimes joins the forename and surname into one word. */
+function sameCredit(left: string[], right: string[]): boolean {
+  return arrangersAgree(left, right) || left.some((name) =>
+    right.some((candidate) => name.replaceAll(" ", "") === candidate.replaceAll(" ", "")),
+  )
+}
+
+const conflictingCredit = (left: string[], right: string[]) =>
+  !sameCredit(left, right) && arrangersConflict(left, right)
 
 /** Catalog numbers and store order numbers identify a print or purchase. */
 const printIdsOf = (fingerprints: string[]) => fingerprints.filter((fp) => fp.startsWith("cat:") || fp.startsWith("order:"))
@@ -85,7 +115,10 @@ function printReason(fp: string): SuggestionReason {
  *   one set: the line is small print, so two sets named say nothing. The
  *   numbers in a running title and the set's title must agree (`sameNumbers`).
  *
- * A near title needs both a matching credit and a matching voice. A
+ * A near title needs both a matching credit and a matching voice. An exact
+ * secondary header or an exact title without its library edition suffix
+ * needs a matching voice. A secondary header may name only one title, but
+ * several compatible editions of that title can be offered together. A
  * copyright line never identifies a set. `excluded`
  * says which sets not to suggest for a page: the ones a person said no to,
  * and the set a person moved the page out of. A page with no candidate is
@@ -100,6 +133,14 @@ export function suggestSetsForStagedPages(
     const title = set.title ? usableTitle(set.title) : null
     return title ? [{ set, title, arrangers: normalizeNames(set.arrangers), composers: normalizeNames(set.composers ?? []) }] : []
   })
+  const headerSets = new Map<string, typeof titled>()
+  for (const candidate of titled) {
+    for (const title of new Set([candidate.title, unversioned(candidate.title)])) {
+      const matches = headerSets.get(title) ?? []
+      matches.push(candidate)
+      headerSets.set(title, matches)
+    }
+  }
   return pages.flatMap((page): PageSuggestion[] => {
     const open = (setId: string) => !excluded(page.id, setId)
     for (const fp of printIdsOf(page.fingerprints)) {
@@ -108,21 +149,49 @@ export function suggestSetsForStagedPages(
     }
     const arrangers = normalizeNames(page.arrangers)
     const composers = normalizeNames(page.composers ?? [])
-    const compatible = titled.filter(
-      (t) => !arrangersConflict(arrangers, t.arrangers) && !arrangersConflict(composers, t.composers),
+    const acceptsCredits = (t: (typeof titled)[number]) =>
+      !conflictingCredit(arrangers, t.arrangers) && !conflictingCredit(composers, t.composers)
+    const compatible = titled.filter(acceptsCredits)
+    const fits = (title: string) => compatible.filter((t) =>
+      version(t.title) === version(title) && sameNumbers(t.title, title) && titlesMatch(t.title, title),
     )
-    const fits = (title: string) => compatible.filter((t) => sameNumbers(t.title, title) && titlesMatch(t.title, title))
+    const hasVoice = (t: (typeof titled)[number]) =>
+      page.voiceIds?.some((voice) => t.set.voiceIds?.some((candidate) => sameVoice(voice, candidate)))
     const creditAndVoice = (t: (typeof titled)[number]) =>
-      (arrangersAgree(arrangers, t.arrangers) || arrangersAgree(composers, t.composers)) &&
-      page.voiceIds?.some((voice) => t.set.voiceIds?.includes(voice))
+      (sameCredit(arrangers, t.arrangers) || sameCredit(composers, t.composers)) && hasVoice(t)
     const title = usableTitle(page.title)
+    const edition = (t: (typeof titled)[number], title: string) =>
+      unversioned(t.title) === title && t.title !== title && hasVoice(t)
     const exact = (title ? fits(title) : []).filter((t) => open(t.set.id))
+    const versions = title ? (headerSets.get(title) ?? []).filter((t) =>
+      open(t.set.id) && acceptsCredits(t) && edition(t, title),
+    ) : []
+    const primary = [...exact, ...versions]
     const printed = page.title.trim()
-    if (exact.length > 0) {
+    if (primary.length > 0) {
       return [{
         pageId: page.id,
-        setIds: exact.map((t) => t.set.id),
-        reason: { kind: exact.every(creditAndVoice) ? "credits-and-voice" : "title", title: printed },
+        setIds: [...new Set(primary.map((t) => t.set.id))],
+        reason: {
+          kind: primary.every(creditAndVoice) ? "credits-and-voice" : primary.every(hasVoice) ? "title-and-voice" : "title",
+          title: printed,
+        },
+      }]
+    }
+    const headers = new Map<string, { printed: string; matches: typeof titled }>()
+    for (const line of page.headerLines ?? []) {
+      const header = usableTitle(line)
+      if (!header || header === title || headers.has(header) || (title && version(title) && version(title) !== version(header))) continue
+      const matches = (headerSets.get(header) ?? []).filter((t) => acceptsCredits(t) && hasVoice(t))
+      if (matches.length > 0) headers.set(header, { printed: line.trim(), matches })
+    }
+    if (headers.size === 1) {
+      const header = [...headers.values()][0]
+      const matches = header.matches.filter((t) => open(t.set.id))
+      if (matches.length > 0) return [{
+        pageId: page.id,
+        setIds: matches.map((t) => t.set.id),
+        reason: { kind: matches.every(creditAndVoice) ? "credits-and-voice" : "title-and-voice", title: header.printed },
       }]
     }
     if (title) {
@@ -130,6 +199,7 @@ export function suggestSetsForStagedPages(
         (t) =>
           open(t.set.id) &&
           creditAndVoice(t) &&
+          version(t.title) === version(title) &&
           sameNumbers(t.title, title) &&
           levenshteinSimilarity(t.title, title) >= CREDITED_TITLE_SIMILARITY,
       )
@@ -181,7 +251,7 @@ export function groupSuggestions(suggestions: PageSuggestion[]): SuggestionGroup
   }
   return [...groups.values()].map((g) => ({
     ...g,
-    reasons: (["catalog", "order", "credits-and-voice", "title", "music"] as const).flatMap((kind) => g.reasons.filter((r) => r.kind === kind)),
+    reasons: (["catalog", "order", "credits-and-voice", "title-and-voice", "title", "music"] as const).flatMap((kind) => g.reasons.filter((r) => r.kind === kind)),
   }))
 }
 

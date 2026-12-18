@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Button, Flex, Text } from "@radix-ui/themes";
 import { PageThumbnail } from "@/app/_components/page-thumbnail";
 import type { PageEntry } from "@/app/_components/types";
@@ -16,8 +17,10 @@ export function UncategorisedSection({
   pages,
   onPageClick,
   onPickVoice,
+  extraAction,
 }: {
   pages: PageEntry[];
+  extraAction?: ReactNode;
   onPageClick: (idx: number) => void;
   /** "Velg stemme" for one page. Absent while pages are still processing. */
   onPickVoice?: (pageId: string) => void;
@@ -41,6 +44,7 @@ export function UncategorisedSection({
           </Text>
         </h2>
       </Flex>
+      {extraAction && <Flex>{extraAction}</Flex>}
       <div
         style={{
           display: "grid",

@@ -60,7 +60,7 @@ export interface BlobStorage {
   readonly mode: StorageMode
 
   /** Upload a buffer and return the canonical URL stored in the DB. */
-  upload(fileId: string, category: BlobCategory, buffer: Buffer): Promise<string>
+  upload(fileId: string, category: BlobCategory, buffer: Buffer, timeoutMs?: number): Promise<string>
 
   /**
    * Read a blob back as a Buffer.

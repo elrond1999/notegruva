@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { brokenTitle, filenameTitle, setTitleForDisplay } from "./set-title"
+import { brokenTitle, displayCredits, filenameTitle, setTitleForDisplay } from "./set-title"
 
 describe("set title", () => {
   const pages = ["Example.pdf (side 1)", "Example.pdf (side 2) (del 1)"].map((originalName) => ({
@@ -25,4 +25,16 @@ describe("set title", () => {
     for (const title of ["1812", "4′33″", "9 to 5", "Ø", "星", "$100 Blues", "Blink-182"])
       expect(brokenTitle(title)).toBe(false)
   })
+})
+
+it("prefers a corroborated header to filenames while respecting manual titles", () => {
+  const pages = [{originalName: "Example better.pdf"}, {originalName: "Drums.pdf"}]
+  const title = "$00x2pp22mF F"
+  expect(setTitleForDisplay({ title, titleManual: false }, pages, "Example")).toBe("Example")
+  expect(setTitleForDisplay({ title, titleManual: true }, pages, "Example")).toBe(title)
+})
+
+it("only removes stray punctuation from automatically read names", () => {
+  expect(displayCredits({typedFields: ["composer"], composer: ["; Alias"], arranger: [": Name)", ")"]}))
+    .toEqual({composer: ["; Alias"], arranger: ["Name"]})
 })

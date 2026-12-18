@@ -93,6 +93,40 @@ describe("suggestSetsForStagedPages", () => {
     expect(suggestSetsForStagedPages([page("p", "Loch Lomond")], two)[0].setIds).toEqual(["a1", "a2"])
   })
 
+  it("offers both editions when the header and part agree even though OCR picked the subtitle", () => {
+    const incoming = {
+      ...page("p", "March from the annual festival 1985", [], ["AlexRivera"]),
+      headerLines: ["March from the annual festival 1985", "Second Clarinet", "Harbour Festival"],
+      voiceIds: ["clarinet||2|"],
+    }
+    const versions = [
+      { ...set("current", "Harbour Festival", [], ["Alex Rivera"]), voiceIds: ["clarinet|B♭|2|treble"] },
+      { ...set("earlier", "Harbour Festival v2", [], ["Alex Rivera"]), voiceIds: ["clarinet|Bb|2|"] },
+      { ...set("wrong-credit", "Harbour Festival", [], ["Jane Smith"]), voiceIds: ["clarinet|Bb|2|"] },
+      { ...set("wrong-part", "Harbour Festival"), voiceIds: ["clarinet|Bb|1|"] },
+      { ...set("different-number", "Harbour Festival 2"), voiceIds: ["clarinet|Bb|2|"] },
+    ]
+    expect(suggestSetsForStagedPages([incoming], versions)).toEqual([{
+      pageId: "p",
+      setIds: ["current", "earlier"],
+      reason: { kind: "credits-and-voice", title: "Harbour Festival" },
+    }])
+    expect(suggestSetsForStagedPages([incoming], versions, (_, id) => id === "current")[0]?.setIds).toEqual(["earlier"])
+    expect(suggestSetsForStagedPages([{ ...incoming, voiceIds: ["clarinet|Eb|2|"] }], versions)).toEqual([])
+    expect(suggestSetsForStagedPages([{ ...incoming, voiceIds: [] }], versions)).toEqual([])
+    expect(suggestSetsForStagedPages([
+      { ...incoming, title: "Harbour Festival v2" },
+    ], versions)[0]?.setIds).toEqual(["earlier"])
+  })
+
+  it("leaves a page unsorted when secondary headers name two different works", () => {
+    const voiceIds = ["clarinet|Bb|2|"]
+    const titles = ["A Winter Parade", "Harbour Festival"]
+    const incoming = { ...page("p", "March for school band"), headerLines: titles, voiceIds }
+    const library = titles.map((title, i) => ({ ...set(String(i), title), voiceIds }))
+    expect(suggestSetsForStagedPages([incoming], library)).toEqual([])
+  })
+
   it("skips a set the page is excluded from, and falls back to the title", () => {
     const pages = [page("a", "Mambo", ["cat:BDM00030"])]
     const result = suggestSetsForStagedPages(pages, sets, (pageId, setId) => pageId === "a" && setId === "loch")

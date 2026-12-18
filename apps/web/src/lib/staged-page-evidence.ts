@@ -38,6 +38,7 @@ export interface ParsedPage {
   credited: boolean
   fingerprints: string[]
   runningTitles: string[]
+  headerLines: string[]
   /** Median staff length as a share of the page width (extract), or null:
    *  no staves, or a page processed before staff widths were stored. */
   staffWidth: number | null
@@ -56,6 +57,17 @@ interface StoredExtract {
   marginLines?: MarginLine[]
   turnedLines?: TurnedLine[]
   staffWidth?: number | null
+}
+
+function readHeaderLines(extract: StoredExtract | undefined): string[] {
+  const height = extract?.pageHeight ?? 0
+  // Extract can trim a title that overlaps the first staff. Include raw
+  // lines from the same band when they were stored.
+  const lines = [...(extract?.lines ?? []), ...(extract?.rawLines ?? [])]
+  const text = lines.length && height > 0
+    ? lines.filter((line) => line.centerY >= 0 && line.centerY <= height * 0.22).map((line) => line.text)
+    : (extract?.ocrText ?? "").split(/\r?\n/u)
+  return [...new Set(text.map((line) => line.trim()))].filter((line) => line.length > 0 && line.length <= 120).slice(0, 12)
 }
 
 /** What a page's parse does not depend on: read fresh on every call. */
@@ -153,6 +165,7 @@ async function parseRuns(runIds: string[]): Promise<Map<string, Parsed>> {
           credited: hasAnyCredit(r.parseResult.credits),
           fingerprints: [...footerFingerprints(rawLines, pageHeight), ...marginFingerprints(extract?.marginLines ?? [])],
           runningTitles: runningTitles(rawLines, pageHeight),
+          headerLines: readHeaderLines(extract),
           printedPage:
             r.parseResult.instruments.find((i) => i.pageIndex !== undefined)?.pageIndex ??
             footerPageNumber(rawLines, pageHeight) ??

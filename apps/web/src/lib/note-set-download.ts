@@ -1,6 +1,6 @@
 import type { PageEntry } from "@/app/_components/types"
 import { sortPagesInPart } from "./page-order"
-import { assemblePdf } from "./external/pdf-assemble"
+import { assemblePdf, type PdfProcessingLimits } from "./external/pdf-assemble"
 import { planNotefils, type PlanFile } from "./external/styreportalen/notefil-plan"
 import { writeZip } from "./external/zip"
 import type { VoiceNames } from "./voice-names"
@@ -47,8 +47,9 @@ export async function buildDownload(
   parts: DownloadPart[],
   zip: boolean,
   read: (id: string) => Promise<Buffer>,
+  limits?: PdfProcessingLimits,
 ): Promise<Buffer> {
-  const pdf = (ids: string[]) => assemblePdf(ids.map(id => ({ png: () => read(id) })))
+  const pdf = (ids: string[]) => assemblePdf(ids.map(id => ({ png: () => read(id) })), limits)
   if (!zip) return pdf(parts.flatMap(part => part.ids))
 
   const entries = new Map<string, Buffer>()

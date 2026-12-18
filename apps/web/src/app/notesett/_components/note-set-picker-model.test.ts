@@ -76,3 +76,15 @@ describe("reviewCandidates", () => {
     expect(reviewCandidates(sets, [])).toEqual([])
   })
 })
+
+it("does not preselect one of two matching editions, even with a likely match", () => {
+  const editions = [1, 2].map(n => ({...goddess, id: String(n), versionLabel: `Versjon ${n}`}))
+  const rows = pickerRows(editions, { excludeId: "", candidateIds: ["1"], query: "fire", withNew: true })
+  expect(initialHighlight(rows, "fire")).toBeNull()
+  expect(matchesQuery(editions[1], "fire versjon 2")).toBe(true)
+})
+
+it("requires a choice when several different titles are suggested", () => {
+  const rows = pickerRows(sets, { excludeId: "", candidateIds: ["hf", "ha"], query: "", withNew: false })
+  expect(initialHighlight(rows, "")).toBeNull()
+})

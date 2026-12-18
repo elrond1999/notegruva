@@ -165,6 +165,11 @@ export function StagingAreaView({
     return set ? pickableSetLabel(set) : "notesettet"
   }
 
+  const chooseSet = (ids: string[]) => {
+    const candidates = ids.map((id) => suggestions.find((group) => group.pages.some((page) => page.id === id))?.setIds ?? [])
+    setPickerFor({ ids, candidateIds: (candidates[0] ?? []).filter((id) => candidates.every((list) => list.includes(id))) })
+  }
+
   // Each call throws on failure: the picker shows a thrown error itself, and
   // `shown` puts it on the page for the buttons outside the picker.
   const busyWhile = async (work: () => Promise<void>) => {
@@ -330,8 +335,7 @@ export function StagingAreaView({
                   Kan høre til et notesett
                 </Text>
                 <Text size="1" color="gray">
-                  Disse sidene har samme tittel eller katalognummer som et notesett som finnes. Se på dem, og legg
-                  dem dit eller si «Ikke her».
+                  Se hvorfor en side kan høre til et notesett. Velg riktig utgave når flere passer.
                 </Text>
               </Flex>
               {suggestions.map((suggestion) => {
@@ -377,16 +381,18 @@ export function StagingAreaView({
                           color="gray"
                           disabled={busy}
                           onClick={() => shown(dismiss(suggestion))}
-                          title="Sidene blir liggende her, og blir ikke foreslått for dette notesettet igjen"
+                          title={one
+                            ? "Sidene blir liggende her, og blir ikke foreslått for dette notesettet igjen"
+                            : "Sidene blir liggende her, og blir ikke foreslått for disse notesettene igjen"}
                         >
-                          Ikke her
+                          {one ? "Ikke her" : "Ingen av disse"}
                         </Button>
                         <Button
                           size="1"
                           variant="soft"
                           disabled={busy}
                           onClick={() =>
-                            one ? shown(accept(ids, one)) : setPickerFor({ ids, candidateIds: suggestion.setIds })
+                            one ? shown(accept(ids, one)) : chooseSet(ids)
                           }
                           title="Sidene legges i notesettet, som blir analysert på nytt"
                         >
@@ -520,7 +526,7 @@ export function StagingAreaView({
               </Button>
               <Button
                 variant="soft"
-                onClick={() => setPickerFor({ ids: [...multi.selected], candidateIds: [] })}
+                onClick={() => chooseSet([...multi.selected])}
                 disabled={busy}
                 title="Legg sidene i et notesett som finnes"
               >
@@ -586,13 +592,13 @@ export function StagingAreaView({
             index: open,
             onClose: () => setOpenId(null),
             onNavigate: (i) => setOpenId(ids[i] ?? null),
-            onMovePage: (id) => setPickerFor({ ids: [id], candidateIds: [] }),
+            onMovePage: (id) => chooseSet([id]),
             moveOverLightbox: true,
             selection: {
               isSelected: multi.isSelected,
               toggle: (id) => multi.toggle(id),
               count,
-              onMoveSelected: () => setPickerFor({ ids: [...multi.selected], candidateIds: [] }),
+              onMoveSelected: () => chooseSet([...multi.selected]),
             },
           },
           ({ noteSetId, moved, isNew }) => done(noteSetId, moved, isNew),

@@ -1,17 +1,25 @@
 import { randomUUID } from "node:crypto"
 import { and, eq, gt } from "drizzle-orm"
+import { after } from "next/server"
 import { db } from "@/db"
 import { noteExports } from "@/db/schema"
 import { getOrgId } from "@/lib/auth"
 import { getDefaultStorageMode, getStorage } from "@/lib/storage"
 import { selection } from "@/lib/download-selection"
-import { exportLifetime, runExport } from "@/lib/download-worker"
+import { exportLifetime, runExport, runSmallExport, smallExportPageLimit } from "@/lib/download-worker"
 import { safeName } from "@/lib/note-set-download"
 import { wakeExportWorker } from "@/lib/export-wakeup"
 
 const headers = { "Cache-Control": "private, no-store" }
 type Context = { params: Promise<{ id: string }> }
 const missing = () => new Response("Fant ingen ferdige sider.", { status: 404, headers })
+
+function startWorker(job: string) {
+  if (!wakeExportWorker() && !process.env.FLY_APP_NAME) {
+    // Same single-process fallback as local ingestion.
+    void runExport(job).catch(() => console.warn("Could not start local download"))
+  }
+}
 
 export async function POST(request: Request, { params }: Context) {
   if (request.headers.get("X-Notegruva-Download") !== "1") return new Response(null, { status: 403 })
@@ -39,9 +47,12 @@ export async function POST(request: Request, { params }: Context) {
     id: job, noteSetId: id, orgId, format, part, revision: plan.revision,
     expiresAt: new Date(Date.now() + exportLifetime),
   })
-  if (!wakeExportWorker() && !process.env.FLY_APP_NAME) {
-    // Same single-process fallback as local ingestion.
-    void runExport(job).catch(() => console.warn("Could not start local download"))
+  if (format !== "zip" && plan.parts.reduce((count, part) => count + part.ids.length, 0) <= smallExportPageLimit) {
+    after(async () => {
+      if (!(await runSmallExport(job).catch(() => false))) startWorker(job)
+    })
+  } else {
+    startWorker(job)
   }
   return Response.json({ job }, { status: 202, headers })
 }

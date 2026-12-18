@@ -56,7 +56,7 @@ export class S3BlobStorage implements BlobStorage {
     return path ? `${this.prefix}/${path}` : undefined
   }
 
-  async upload(fileId: string, category: BlobCategory, buffer: Buffer): Promise<string> {
+  async upload(fileId: string, category: BlobCategory, buffer: Buffer, timeoutMs?: number): Promise<string> {
     const k = this.key(fileId, category)
     const { contentType } = BLOB_CATEGORY_META[category]
     await this.s3.send(
@@ -67,6 +67,7 @@ export class S3BlobStorage implements BlobStorage {
         ContentType: contentType,
         ...(category === "download" ? { CacheControl: "private, no-store" } : {}),
       }),
+      timeoutMs === undefined ? undefined : { abortSignal: AbortSignal.timeout(timeoutMs) },
     )
     return this.getUrl(fileId, category)
   }
