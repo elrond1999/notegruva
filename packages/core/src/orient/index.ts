@@ -402,7 +402,32 @@ export async function orient(
         detectWithTesseract(rotated180Buffer, { timeoutMs: ORIENT_TESSERACT_TIMEOUT_MS }),
       ).catch((): PaddleLine[] => []),
     ])
-    signals.push(buildOcrSignal(tessLines0, tessLines180, "tesseract"))
+    const tess = buildOcrSignal(tessLines0, tessLines180, "tesseract")
+    // Sparse continuation pages can land just below the two-vote floor.
+    // Verify a weak flip at a second scale before overriding upright Paddle.
+    const combined = tess.confidence + structuralSignal.confidence
+    const retryWidth = Math.round(OCR_WIDTH * 1.25)
+    if (
+      coarseW >= retryWidth && ocrSignal.orientation === 0 &&
+      structuralSignal.orientation === 180 && structuralSignal.confidence > 0 &&
+      tess.orientation === 180 && tess.confidence > 0 &&
+      combined > ocrSignal.confidence && combined < MIN_CONFIDENCE_OCR_PAIR_SUM
+    ) {
+      const retry = await timed(tctx("orient.tesseract"), async () => {
+        const page = await sharp(coarseRotatedBuf).resize(retryWidth).png().toBuffer()
+        const inverted = await sharp(page).rotate(180).png().toBuffer()
+        const [normal, flipped] = await Promise.all([page, inverted].map(buffer =>
+          detectWithTesseract(buffer, { timeoutMs: ORIENT_TESSERACT_TIMEOUT_MS }),
+        ))
+        if (!normal.length || !flipped.length) return null
+        return buildOcrSignal(normal, flipped, "tesseract")
+      }).catch(() => null)
+      // A second read is still one voter. Never promote a conflicting read.
+      if (retry?.orientation === 180 && retry.confidence > tess.confidence) {
+        tess.confidence = (tess.confidence + retry.confidence) / 2
+      }
+    }
+    signals.push(tess)
   }
 
   // Vote on 0 vs 180 refinement (on the coarse-rotated image). This is a
