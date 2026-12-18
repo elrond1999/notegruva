@@ -188,6 +188,15 @@ feedback", which was a GIF) and went straight to `Status: done`.
   path took 6 of 62 crisp scanner pages (fixed in PR 76). To see which pages a
   new path in `clean()` takes, loop over `~/notegruva-fixtures` with a short
   tsx script in `packages/core` that calls the path's gate (pixels stay local).
+- When the owner wants to give a contributor real pages to test with:
+  `pack-fixtures.sh <readme> <paths under ~/notegruva-fixtures>...` (beside this
+  file) writes `~/notegruva-fixtures-for-contributor.zip`. Send only the
+  folders the tests for their area read (grep the tests for `privateFixtures(`
+  and `join(...Fixtures`), leave out covers that may show people, and put the
+  rules in the README (only for testing Notegruva, never committed, never
+  opened by an AI model). Unpack it and run the tests with
+  `NOTEGRUVA_FIXTURES=<folder>` before handing it over: `detect-photos.test.ts`
+  fails, not skips, without its covers (2026-12-18).
 - Find them: `gh pr list --state all --json number,author,files` and filter out
   the owner's login.
 
