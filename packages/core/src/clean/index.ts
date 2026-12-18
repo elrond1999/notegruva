@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises"
 import sharp from "sharp"
 import type { CleanResult, CleanAnalysis, CleanOptions } from "./types.js"
 import { computeCropWithProfiles } from "./crop.js"
-import { ANALYSIS_WIDTH, enhanceScan, scanCorrection, scanCrop } from "./scan.js"
+import { ANALYSIS_WIDTH, enhanceScan, faintAtFullSize, scanCorrection, scanCrop } from "./scan.js"
 import { applyTransforms } from "./apply.js"
 import { detectImageType } from "./detect-type.js"
 import { detectBleed } from "./detect-bleed.js"
@@ -116,6 +116,7 @@ export async function clean(
       .removeAlpha().toColourspace("srgb").raw().toBuffer()
     if (detectImageType(rgb, w, h) === "cover") bands = null
   }
+  if (bands && !(await faintAtFullSize(input, originalWidth, originalHeight))) bands = null
   const { crop, bleedZones } = bands
     ? { crop: scanCrop(gray, w, h), bleedZones: [] }
     : standardCrop(gray, w, h)

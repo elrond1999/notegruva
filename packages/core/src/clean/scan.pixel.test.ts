@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import sharp from "sharp"
 import { clean } from "./index.js"
-import { enhanceScan, scanCorrection, scanCrop } from "./scan.js"
+import { enhanceScan, faintAtFullSize, scanCorrection, scanCrop } from "./scan.js"
 
 const width = 800, height = 1100
 
@@ -19,6 +19,27 @@ function sheet(ink: number) {
 }
 
 describe("faint music scans", () => {
+  it("tells a crisp high-resolution scan from a faint one at full size", async () => {
+    // At 4x the analysis width, thin black lines shrink to grey and pass the
+    // faint test at 800 px; thick grey lines are faint at any size.
+    const scale = 4, w = width * scale, h = height * scale
+    const page = (ink: number, thickness: number) => {
+      const pixels = Buffer.alloc(w * h, 255)
+      for (let y = 150; y < 1000; y += 100) {
+        for (let line = 0; line < 5; line++) {
+          const top = (y + line * 7) * scale
+          pixels.fill(ink, top * w + 70 * scale, (top + thickness - 1) * w + w - 70 * scale)
+        }
+      }
+      return sharp(pixels, { raw: { width: w, height: h, channels: 1 } }).png().toBuffer()
+    }
+    const crisp = await page(0, 1)
+    const small = await sharp(crisp).resize(width, height, { fit: "fill" }).grayscale().raw().toBuffer()
+    expect(scanCorrection(small, width, height)).not.toBeNull()
+    expect(await faintAtFullSize(crisp, w, h)).toBe(false)
+    expect(await faintAtFullSize(await page(155, scale), w, h)).toBe(true)
+  })
+
   it("leaves crisp scores, blank pages and unstructured gray patches alone", () => {
     expect(scanCorrection(sheet(0), width, height)).toBeNull()
     const ruled = Buffer.alloc(width * height, 255)
