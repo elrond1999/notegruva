@@ -1325,7 +1325,10 @@ function groupParentheticalContinuations(
     const span = [i]
     // A metronome mark's bracket ("Easy Three (= 62") is no list detail: left
     // open by OCR, it would take in the rest of the page.
-    const opening = lines[i].replace(/\(\s*[=+]/g, "")
+    // A cropped rights credit can end with "(ASC" and swallow the part below.
+    const opening = lines[i]
+      .replace(/\(\s*[=+]/g, "")
+      .replace(/\(\s*(?:ASC(?:AP?)?|BMI|PRS)\s*$/i, "")
     let balance =
       (opening.match(/\(/g) ?? []).length -
       (lines[i].match(/\)/g) ?? []).length
