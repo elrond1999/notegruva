@@ -287,12 +287,17 @@ function isBarNumberedMark(words: string[]): boolean {
   return words.length === 2 && /^\d{1,3}$/.test(words[0]) && /^[a-z]{3,}(?:ly|ligt?)$/.test(words[1])
 }
 
+/** A numbered credit ending in a catalogue reference, read as a title. */
+export function isCatalogCreditTitle(title: string): boolean {
+  return /^\d+\s+\p{L}[\p{L}.'’−-]*(?:\s+\p{L}[\p{L}.'’−-]*)+,\s*\d+\s+op\.?\s*\d+\s*$/iu.test(title.trim())
+}
+
 /** The normalized title, or null when it is too short, only notation
  *  words, or a credit, stamp or watermark. Exported for the analyze
  *  merge's part-page title vote. */
 export function usableTitle(title: string): string | null {
   // A metronome mark or its swing sign: "Easy Three (\u2669= 62)", "Easy Swing(+ = )".
-  if (title.includes("=")) return null
+  if (title.includes("=") || isCatalogCreditTitle(title)) return null
   const normalized = normalizeTitle(title)
   if (normalized.length < MIN_TITLE_LENGTH) return null
   const words = normalized.split(" ")
@@ -320,7 +325,7 @@ function levenshteinDistance(a: string, b: string): number {
   return prev[b.length]
 }
 
-function levenshteinSimilarity(a: string, b: string): number {
+export function levenshteinSimilarity(a: string, b: string): number {
   const maxLen = Math.max(a.length, b.length)
   if (maxLen === 0) return 1
   return 1 - levenshteinDistance(a, b) / maxLen
@@ -1841,6 +1846,7 @@ export interface ExistingSet {
    *  has not named it yet. */
   title: string | null
   arrangers: string[]
+  composers?: string[]
 }
 
 export type SetMatch =
@@ -1858,29 +1864,40 @@ export type SetMatch =
  * without asking (`unattendedMergeTarget`, docs/spec.md).
  *
  * - A candidate whose arranger is known on both sides and differs is
- *   dropped: two arrangements of one song are two note sets.
+ *   dropped: two arrangements of one song are two note sets. An incompatible
+ *   composer credit also rules out a candidate when both sides have one.
  * - One title match whose arranger is known on both sides and agrees: a
  *   sure match.
  * - One title match where either side's arranger is unknown: similar. It
  *   may be the same arrangement or another one, so a person decides.
- * - Several title matches: ambiguous.
+ * - Several title matches: ambiguous. When comparing versions of analyzed
+ *   sets, title numbers must agree and matches are ordered by agreeing
+ *   credits and then exact normalized title.
  * - No title match, but sets with a similar title and the same arranger:
  *   similar, never sure, since a misread title is weak evidence.
  */
 export function matchExistingSet(
-  piece: { title: string | null; arrangers: string[] },
+  piece: { title: string | null; arrangers: string[]; composers?: string[] },
   sets: ExistingSet[],
+  { compareVersions = false }: { compareVersions?: boolean } = {},
 ): SetMatch {
   const pieceTitle = piece.title ? usableTitle(piece.title) : null
   if (!pieceTitle) return { kind: "none" }
   const pieceArrangers = normalizeNames(piece.arrangers)
+  const pieceComposers = normalizeNames(piece.composers ?? [])
   const titled = sets.flatMap((set) => {
     const title = set.title ? usableTitle(set.title) : null
-    return title ? [{ id: set.id, title, arrangers: normalizeNames(set.arrangers) }] : []
+    const arrangers = normalizeNames(set.arrangers)
+    const composers = normalizeNames(set.composers ?? [])
+    if (!title || arrangersConflict(pieceArrangers, arrangers) || arrangersConflict(pieceComposers, composers)) return []
+    const creditMatches = Number(arrangersAgree(pieceArrangers, arrangers)) + Number(arrangersAgree(pieceComposers, composers))
+    return [{ id: set.id, title, arrangers, creditMatches }]
   })
-  const candidates = titled.filter(
-    (set) => titlesMatch(set.title, pieceTitle) && !arrangersConflict(pieceArrangers, set.arrangers),
-  )
+  const numbersAgree = (title: string) => !compareVersions || sameNumbers(title, pieceTitle)
+  const candidates = titled.filter((set) => numbersAgree(set.title) && titlesMatch(set.title, pieceTitle))
+  if (compareVersions) {
+    candidates.sort((a, b) => b.creditMatches - a.creditMatches || Number(b.title === pieceTitle) - Number(a.title === pieceTitle))
+  }
   if (candidates.length === 1) {
     const [only] = candidates
     return arrangersAgree(pieceArrangers, only.arrangers)
@@ -1889,7 +1906,7 @@ export function matchExistingSet(
   }
   if (candidates.length > 1) return { kind: "ambiguous", ids: candidates.map((c) => c.id) }
   const similar = titled.filter(
-    (set) => titlesSimilar(set.title, pieceTitle) && arrangersAgree(pieceArrangers, set.arrangers),
+    (set) => numbersAgree(set.title) && titlesSimilar(set.title, pieceTitle) && arrangersAgree(pieceArrangers, set.arrangers),
   )
   if (similar.length > 0) return { kind: "similar", ids: similar.map((c) => c.id), sameTitle: false }
   return { kind: "none" }

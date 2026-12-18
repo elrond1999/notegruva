@@ -2,6 +2,28 @@ import { describe, it, expect } from "vitest"
 import { getInstrumentAliases, hasVariableClef, isOptionalPart, JUNIOR_VOICE, matchInstruments, readCutLabel, SOLO_VOICE } from "./instruments.js"
 
 describe("matchInstruments", () => {
+  it.each([
+    ["CFLUTE", "flute", "C", 1],
+    ["BbCLARINET", "clarinet", "Bb", 1],
+    ["2. BbCLARINET", "clarinet", "Bb", 2],
+    ["BARITONSAX", "baritone sax", "", 1],
+    ["o 2. HORN in F 1", "horn", "F", 2],
+    ["1 e 7. A a0 1. TRUMPET 1 d 1 1 1", "trumpet", "", 1],
+    ["PERCUSSIONI", "percussion", "", 1],
+    ["PERCUSSIONII", "percussion", "", 2],
+  ])("reads the OCR part header %s", (text, name, key, voice) => {
+    const { entries } = matchInstruments([text], [0.1])
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ name, key, voice })
+  })
+
+  it.each(["SCFLUTE", "BbCLARINETIST", "A story about CFLUTE"])(
+    "leaves the fused name alone outside a part header: %s",
+    (text) => {
+      expect(matchInstruments([text]).entries).toEqual([])
+    },
+  )
+
   it("matches a simple instrument with part number", () => {
     const { entries } = matchInstruments(["Trumpet 2"])
     expect(entries).toEqual([{ name: "trumpet", key: "", voice: 2, raw: "Trumpet 2" }])

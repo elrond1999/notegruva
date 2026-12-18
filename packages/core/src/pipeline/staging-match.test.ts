@@ -50,8 +50,37 @@ describe("suggestSetsForStagedPages", () => {
     expect(suggestSetsForStagedPages(pages, [...sets, set("x", "X", ["c:2000 belwin"])])).toEqual([])
   })
 
-  it("never suggests a set by a near title", () => {
+  it("requires more than a near title", () => {
     expect(suggestSetsForStagedPages([page("a", "Highlights from Tangled")], sets)).toEqual([])
+  })
+
+  it("uses a matching composer and voice to suggest a set with a misread title", () => {
+    const voiceIds = ["clarinet|Bb|2|"]
+    const incoming = { ...page("p", "Wonca's Wondreful Wrold"), composers: ["Alex Rivera"], voiceIds }
+    const versions = [
+      { ...set("preferred", "Wonka's Wonderful World"), composers: ["Alex Rivera"], voiceIds },
+      { ...set("wrong-credit", "Wonka's Wonderful World"), composers: ["Jane Smith"], voiceIds },
+      { ...set("wrong-voice", "Wonka's Wonderful World"), composers: ["Alex Rivera"], voiceIds: ["clarinet|Bb|1|"] },
+    ]
+    expect(suggestSetsForStagedPages([incoming], versions)).toEqual([{
+      pageId: "p",
+      setIds: ["preferred"],
+      reason: { kind: "credits-and-voice", title: incoming.title },
+    }])
+    expect(suggestSetsForStagedPages([{ ...incoming, voiceIds: [] }], versions)).toEqual([])
+    expect(suggestSetsForStagedPages([{ ...incoming, composers: [] }], versions)).toEqual([])
+  })
+
+  it("keeps plausible versions when identical titles have incomplete instrumentation", () => {
+    const voiceIds = ["clarinet|Bb|2|"]
+    const incoming = { ...page("p", "Wonka 2"), composers: ["Alex Rivera"], voiceIds }
+    const versions = [
+      { ...set("one", "Wonka 2"), composers: ["Alex Rivera"], voiceIds },
+      set("unknown", "Wonka 2"),
+      { ...set("number", "Wonka 1"), composers: ["Alex Rivera"], voiceIds },
+      { ...set("credit", "Wonka 2"), composers: ["Jane Smith"], voiceIds },
+    ]
+    expect(suggestSetsForStagedPages([incoming], versions)[0]?.setIds).toEqual(["one", "unknown"])
   })
 
   it("does not suggest a set that names another arranger", () => {

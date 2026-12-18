@@ -8,6 +8,7 @@
 import { db } from "@/db/index"
 import { files, noteSets, stageRuns, stagingSuggestionDismissals } from "@/db/schema"
 import { stagingSetsNotYetNoteSets } from "@/lib/staging-sets"
+import { voiceNameId, type VoiceIdentity } from "@/lib/voice-names"
 import { setsThatTakePages } from "@/lib/pickable-sets"
 import {
   suggestSetsForStagedPages,
@@ -87,6 +88,8 @@ async function loadSuggestableSets(orgId: string, withPrintIds: boolean): Promis
         title: noteSets.title,
         ingestTitle: noteSets.ingestTitle,
         arranger: noteSets.arranger,
+        composer: noteSets.composer,
+        expectedInstruments: noteSets.expectedInstruments,
       })
       .from(noteSets)
       .where(setsThatTakePages(orgId)),
@@ -96,6 +99,10 @@ async function loadSuggestableSets(orgId: string, withPrintIds: boolean): Promis
     id: row.id,
     title: row.title ?? row.ingestTitle,
     arrangers: row.arranger ?? [],
+    composers: row.composer ?? [],
+    voiceIds: Array.isArray(row.expectedInstruments)
+      ? (row.expectedInstruments as VoiceIdentity[]).filter((voice) => voice?.name).map(voiceNameId)
+      : [],
     printIds: catalogs.get(row.id) ?? [],
   }))
 }

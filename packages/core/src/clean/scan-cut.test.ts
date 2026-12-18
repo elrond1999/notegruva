@@ -103,6 +103,39 @@ describe("detectScanCut", () => {
     expect(await detectScanCut(png, LONG_MM)).toEqual({ edge: "bottom", gap: 9 / H })
   })
 
+  it("ignores a legible edge line with only descenders in the scanner band", async () => {
+    const gray = page([
+      ...Array.from({ length: 10 }, (_, i) => ({ x: 300 + i * 20, y: 1270, w: 12, h: 14 })),
+      { x: 325, y: 1284, w: 12, h: 5 },
+    ])
+    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
+    vi.mocked(detectWithTesseract).mockResolvedValueOnce([{
+      text: "Example Music",
+      mean: 0.98,
+      box: [[300, 42], [492, 42], [492, 61], [300, 61]],
+    }])
+    expect(await detectScanCut(png, LONG_MM)).toBeNull()
+  })
+
+  it("keeps a flat cutoff even when OCR reads the text fragment", async () => {
+    const gray = page([{ x: 300, y: 1270, w: 200, h: 19 }])
+    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
+    vi.mocked(detectWithTesseract).mockResolvedValueOnce([{
+      text: "Example Music",
+      mean: 0.98,
+      box: [[300, 42], [492, 42], [492, 61], [300, 61]],
+    }])
+    expect(await detectScanCut(png, LONG_MM)).toEqual({ edge: "bottom", gap: 11 / H })
+  })
+
+  it("checks another edge after recognizing harmless text", async () => {
+    const gray = page([...copyrightLines, { x: 400, y: 12, w: 70, h: 100 }])
+    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
+    readCopyrightLines()
+    expect(await detectScanCut(png, LONG_MM)).toEqual({ edge: "top", gap: 12 / H })
+    expect(detectWithTesseract).toHaveBeenCalledTimes(2)
+  })
+
   it("keeps the warning if footer OCR fails", async () => {
     const gray = page(copyrightLines)
     const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
@@ -136,4 +169,14 @@ it("ignores curved camera borders but retains ink continuing into the page", () 
     for (let y = H - 100; y < H; y++) gray[y * W + x] = 0
   }
   expect(findScanCut(gray, W, H, LONG_MM)).toEqual({ edge: "bottom", gap: 0 })
+})
+
+it("looks beyond an isolated border for clipped music on the same side", () => {
+  const gray = page([
+    { x: 0, y: 0, w: W, h: 2 },
+    { x: 100, y: 9, w: 800, h: 2 },
+    { x: 100, y: 20, w: 800, h: 2 },
+    { x: 100, y: 31, w: 800, h: 2 },
+  ])
+  expect(findScanCut(gray, W, H, LONG_MM)).toEqual({ edge: "top", gap: 9 / H })
 })

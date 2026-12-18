@@ -15,8 +15,8 @@ export function ScanCutNotice({ pages, action }: { pages: number; action?: React
           <Text weight="medium">
             {pages} {pages === 1 ? "side" : "sider"} ser avskåret ut.
           </Text>{" "}
-          Noter eller tekst går helt ut til kanten av skanningen, så flere sider kan mangle tittel, stemmenavn eller
-          notelinjer. {SCAN_CUT_FIX}
+          Noter eller tekst ligger så nær skannekanten at sider kan mangle tittel, stemmenavn eller notelinjer.{" "}
+          {SCAN_CUT_FIX}
         </Callout.Text>
         {action}
       </Flex>

@@ -14,6 +14,7 @@ export {
   arrangersAgree,
   arrangersConflict,
   hasAnyCredit,
+  isCatalogCreditTitle,
   normalizeNames,
   normalizeTitle,
   sameTitle,

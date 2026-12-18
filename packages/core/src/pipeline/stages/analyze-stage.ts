@@ -1,4 +1,4 @@
-import { cleanCreditNames } from "../../credit-names.js"
+import { cleanOcrCreditNames } from "../../credit-names.js"
 import Anthropic from "@anthropic-ai/sdk"
 import { recordLlmCall } from "@notegruva/telemetry"
 import { aiAllowed } from "@notegruva/vlm"
@@ -1059,7 +1059,7 @@ async function runHeuristicClassification(
         ...(instrument && pageIndex !== undefined ? { pageIndex } : {}),
         ...(Object.keys(pageOrder).length > 0 ? { pageOrder } : {}),
         title: r.parseResult.title,
-        arrangers: r.parseResult.credits.arrangers,
+        arrangers: cleanOcrCreditNames(r.parseResult.credits.arrangers),
       }
     })
   const pages = separateEquipmentParts(foldPartialSharedParts(readPages), percussionLabels)
@@ -1252,20 +1252,13 @@ async function runHeuristicClassification(
 // Stage executor
 // ---------------------------------------------------------------------------
 
-/** Strip credit prefixes like "by ", "arranged by ", "arr. " from a name. */
-function stripCreditPrefix(name: string): string {
-  return name
-    .replace(/^(?:arranged\s+by|arr[.:]?|by)\s+/i, "")
-    .trim()
-}
-
 /**
  * Deduplicate names that are likely OCR variants of the same person.
  * Two names are considered the same if their normalized forms share
  * >= 70% of characters via Levenshtein similarity.
  */
 function deduplicateNames(names: string[]): string[] {
-  const cleaned = cleanCreditNames(names.map(stripCreditPrefix))
+  const cleaned = cleanOcrCreditNames(names)
   if (cleaned.length <= 1) return cleaned
 
   const groups: string[][] = []

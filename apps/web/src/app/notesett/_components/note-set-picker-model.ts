@@ -7,11 +7,13 @@ export interface PickableSet {
   id: string
   title: string | null
   arranger: string[] | null
+  versionLabel?: string
 }
 
 export function pickableSetLabel(set: PickableSet): string {
   const title = set.title?.trim() || "Uten tittel"
-  return set.arranger && set.arranger.length > 0 ? `${title} (arr. ${set.arranger.join(", ")})` : title
+  const credited = set.arranger && set.arranger.length > 0 ? `${title} (arr. ${set.arranger.join(", ")})` : title
+  return set.versionLabel ? `${credited} · ${set.versionLabel}` : credited
 }
 
 export type PickerRow =
@@ -41,7 +43,7 @@ export function pickerRows(
 ): PickerRow[] {
   const matching = sets.filter((s) => s.id !== opts.excludeId && matchesQuery(s, opts.query))
   const rows: PickerRow[] = opts.withNew ? [{ kind: "new" }] : []
-  for (const set of matching) if (opts.candidateIds.includes(set.id)) rows.push({ kind: "set", set, group: "candidate" })
+  for (const set of reviewCandidates(matching, opts.candidateIds)) rows.push({ kind: "set", set, group: "candidate" })
   for (const set of matching) if (!opts.candidateIds.includes(set.id)) rows.push({ kind: "set", set, group: "rest" })
   return rows
 }

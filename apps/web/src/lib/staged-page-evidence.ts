@@ -13,6 +13,7 @@
  * the memory empty, which also picks up a changed parser.
  */
 import { db } from "@/db/index"
+import { voiceNameId } from "@/lib/voice-names"
 import { stageRuns } from "@/db/schema"
 import type { OcrLine, PageEvidence } from "@notegruva/core/pipeline"
 import { hasAnyCredit, runningTitles } from "@notegruva/core/pipeline"
@@ -32,6 +33,8 @@ export interface ParsedPage {
   title: string
   pageType: PageEvidence["pageType"]
   arrangers: string[]
+  composers: string[]
+  voiceIds: string[]
   credited: boolean
   fingerprints: string[]
   runningTitles: string[]
@@ -142,6 +145,11 @@ async function parseRuns(runIds: string[]): Promise<Map<string, Parsed>> {
           title: r.parseResult.title,
           pageType: r.parseResult.pageType,
           arrangers: r.parseResult.credits.arrangers,
+          composers: r.parseResult.credits.composers,
+          voiceIds:
+            r.parseResult.pageType === "instrument" && r.parseResult.instruments.length === 1
+              ? r.parseResult.instruments.map((instrument) => voiceNameId({ ...instrument, part: r.parseResult.flexPart }))
+              : [],
           credited: hasAnyCredit(r.parseResult.credits),
           fingerprints: [...footerFingerprints(rawLines, pageHeight), ...marginFingerprints(extract?.marginLines ?? [])],
           runningTitles: runningTitles(rawLines, pageHeight),

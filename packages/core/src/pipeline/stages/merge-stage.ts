@@ -1,5 +1,5 @@
 import { isMovementTitle, type ParseResult, type Credits } from "@notegruva/parser"
-import { titlesMatch, usableTitle } from "../group-pages.js"
+import { isCatalogCreditTitle, titlesMatch, usableTitle } from "../group-pages.js"
 
 export interface MergedMetadata {
   title: string
@@ -64,7 +64,7 @@ export function executeMergeStage(
   // cover, which read "D o 0" and a chord line on three real sets.
   const movementPages = titlePages.filter((pr) => isMovementTitle(pr.title))
   const namingPages = titlePages.filter((pr) => !isMovementTitle(pr.title) && usableTitle(pr.title) !== null)
-  const titleCandidates = movementPages.length > 0 ? namingPages : titlePages
+  const titleCandidates = movementPages.length > 0 ? namingPages : titlePages.filter((pr) => !isCatalogCreditTitle(pr.title))
   let titleSource = titleCandidates.length > 0 ? titleCandidates[0] : null
   if (titleSource) {
     for (const pr of titleCandidates) {

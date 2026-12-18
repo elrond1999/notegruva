@@ -231,6 +231,8 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
                 id: page.id,
                 title: read.title,
                 arrangers: read.arrangers,
+                composers: read.composers,
+                voiceIds: read.voiceIds,
                 fingerprints: read.fingerprints,
                 runningTitles: read.runningTitles,
                 movedFrom: h.movedFromId,
@@ -323,7 +325,7 @@ export async function loadStagingArea(orgId: string): Promise<StagingArea> {
  */
 export async function loadSuggestionForSet(orgId: string, noteSetId: string): Promise<StagingSuggestion | null> {
   const staged = await loadStaged(orgId)
-  const mine = staged?.suggestions.filter((s) => s.setIds.includes(noteSetId)) ?? []
+  const mine = staged?.suggestions.filter((s) => s.setIds.length === 1 && s.setIds[0] === noteSetId) ?? []
   if (!staged || mine.length === 0) return null
   const [group] = groupSuggestions(mine.map((s) => ({ ...s, setIds: [noteSetId] })))
   return {

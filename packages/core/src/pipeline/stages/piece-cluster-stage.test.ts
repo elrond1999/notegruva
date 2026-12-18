@@ -73,6 +73,13 @@ describe("executePieceClusterStage", () => {
     expect(out.pieces[0].titleGuess).toBe("")
   })
 
+  it("recognizes uncredited covers when other pages confirm both titles", () => {
+    const first = lochLomond("a", 0)
+    const second = highlandCathedral("b", first.pages.length)
+    const pages = concat(first, second).map((page) => ({ ...page, arrangers: [], slot: null, ocrText: "" }))
+    expect(executePieceClusterStage({ pages }).pieces.map((p) => p.fileIds)).toEqual([ids(first.pages), ids(second.pages)])
+  })
+
   it("keeps a suite with several movements per page as one piece", () => {
     const out = executePieceClusterStage({ pages: christmasSuite().pages })
     expect(out.pieces).toEqual([])
@@ -155,6 +162,23 @@ describe("executePieceClusterStage", () => {
         : [page],
     )
     expect(executePieceClusterStage({ pages }).pieces).toEqual([])
+  })
+
+  it("does not split a single work on isolated OCR titles and recurring staff labels", () => {
+    const parts = lochLomond().pages.slice(0, 13).map((page, i) => ({
+      ...page,
+      title: i === 0 ? "Olal an" : "",
+      arrangers: [],
+      ocrText: "Alto Saxophone",
+    }))
+    const sheets = highlandCathedral("tail", parts.length).pages.slice(0, 3).map((page, i) => ({
+      ...page,
+      title: i === 0 ? "STower ade pee a pa" : "",
+      arrangers: [],
+      slot: null,
+      ocrText: "Moderately slow",
+    }))
+    expect(executePieceClusterStage({ pages: [...parts, ...sheets] }).pieces).toEqual([])
   })
 
   it("does not cut on a stray part-page title", () => {

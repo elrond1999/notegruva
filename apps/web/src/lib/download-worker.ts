@@ -6,7 +6,7 @@ import { holdBusy } from "./process-busy"
 import { getDefaultStorageMode, getStorage } from "./storage"
 import { selection } from "./download-selection"
 import { buildDownload } from "./note-set-download"
-import { getFanoutUrl, warmWorkers } from "./ingest-fanout"
+import { wakeExportWorker } from "./export-wakeup"
 import { logger } from "./log"
 
 const log = logger("ingest")
@@ -53,10 +53,9 @@ export async function runExport(localJob?: string) {
 export async function sweepExports(now = new Date()) {
   await db.delete(noteExports).where(lt(noteExports.expiresAt, now))
   // If a worker went away before claiming, give the next worker a wake-up.
-  const url = getFanoutUrl()
-  if (url && await db.query.noteExports.findFirst({
+  if (await db.query.noteExports.findFirst({
     columns: { id: true },
     where: and(eq(noteExports.status, "pending"), gt(noteExports.expiresAt, now)),
-  })) warmWorkers(url, 1)
+  })) wakeExportWorker()
   await getStorage(getDefaultStorageMode()).deleteOlderThan?.("download", new Date(now.getTime() - exportLifetime))
 }

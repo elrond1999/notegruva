@@ -76,6 +76,7 @@ export async function checkForDuplicateSet(noteSetId: string, orgId: string): Pr
         id: noteSets.id,
         title: noteSets.title,
         arranger: noteSets.arranger,
+        composer: noteSets.composer,
         ingestBatchId: noteSets.ingestBatchId,
         externalIngestStatus: noteSets.externalIngestStatus,
         createdAt: noteSets.createdAt,
@@ -90,6 +91,7 @@ export async function checkForDuplicateSet(noteSetId: string, orgId: string): Pr
         id: noteSets.id,
         title: noteSets.title,
         arranger: noteSets.arranger,
+        composer: noteSets.composer,
         ingestBatchId: noteSets.ingestBatchId,
         pipelineStatus: noteSets.pipelineStatus,
         externalIngestStatus: noteSets.externalIngestStatus,
@@ -106,8 +108,9 @@ export async function checkForDuplicateSet(noteSetId: string, orgId: string): Pr
       )
 
     const match = matchExistingSet(
-      { title: set.title, arrangers: set.arranger ?? [] },
-      others.map((o) => ({ id: o.id, title: o.title, arrangers: o.arranger ?? [] })),
+      { title: set.title, arrangers: set.arranger ?? [], composers: set.composer ?? [] },
+      others.map((o) => ({ id: o.id, title: o.title, arrangers: o.arranger ?? [], composers: o.composer ?? [] })),
+      { compareVersions: true },
     )
     if (match.kind === "none") return "none"
     const ids = match.kind === "match" ? [match.id] : match.ids
