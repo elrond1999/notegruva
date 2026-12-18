@@ -1,6 +1,6 @@
 # Make faint phone scans readable without losing marks at the edge
 
-Status: proposed
+Status: done
 Date: 2026-12-12
 
 ## Why
@@ -22,6 +22,4 @@ Rotation, cut-off warnings, part recognition and automatic reprocessing of exist
 
 A synthetic example from the fork uses an 800 × 1100 page with grey lines at intensity 155 on a 0–255 scale. One line sits at rows 542, 550 and 542 at columns 100, 400 and 700. After cleaning, each sample has ink below 100 within one pixel of row 550. The page keeps its dimensions. This checks one constructed case. Real pages still need review for small marks and uneven spacing.
 
-## Open questions
-
-Should the first version correct perspective as well as curvature on qualifying scans, or should perspective wait for a separate review?
+- 2026-12-12 — Include perspective correction with the faint scan path following owner feedback on #29.
