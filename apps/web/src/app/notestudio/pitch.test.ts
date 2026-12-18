@@ -1,3 +1,4 @@
+import { measureHints } from "./key-signature"
 import { it, expect } from "vitest"
 import { shifts, adjust, clashes, previewKeys } from "./pitch"
 import type { Score } from "./score"
@@ -114,4 +115,25 @@ it("preserves the 15-part concert reference across reeds, brass and percussion",
   const expected = [0, 0, -2, -14, -9, -21, -14, -2, -7, -14, 0, 0, 0, 0, 0]
   expect(shifts(parts)).toEqual(expected)
   expect(shifts(parts.map((part, i) => ({ ...part, explicit: expected[i] || undefined })))).toEqual(expected)
+})
+
+it("protects written accidentals on the same staff and octave and both ends of a tie", () => {
+  const note = (extra = "", octave = "4", staff = "1") =>
+    ({
+      querySelector(selector: string) {
+        if (selector === "pitch > step") return { textContent: "E" }
+        if (selector === "pitch > octave") return { textContent: octave }
+        if (selector === "staff") return { textContent: staff }
+        return selector.split(", ").includes(extra) ? {} : null
+      },
+    }) as unknown as Element
+  const hint = measureHints()
+  expect(hint(note("accidental"), -2)).toBeUndefined()
+  expect(hint(note(), -2)).toBeUndefined()
+  expect(hint(note("", "5"), -2)).toBe(-1)
+  expect(hint(note("", "4", "2"), -2)).toBe(-1)
+  const next = measureHints()
+  expect(next(note("tie"), -2)).toBeUndefined()
+  expect(next(note("tied"), -2)).toBeUndefined()
+  expect(next(note(), -2)).toBe(-1)
 })

@@ -1,4 +1,4 @@
-import { keyAlter } from "./key-signature"
+import { measureHints } from "./key-signature"
 import { signs, type Signs } from "./navigation"
 const value = (el: Element, tag: string) => el.querySelector(tag)?.textContent ?? ""
 export const steps = ["C", "D", "E", "F", "G", "A", "B"]
@@ -72,6 +72,7 @@ export function readScore(xml: string): Score {
       end = 0
     const hits: Hit[] = []
     const voices = new Map<string, number>()
+    let hint = measureHints()
     for (const el of m.children) {
       if (el.tagName === "direction") {
         const mark = el.querySelector("direction-type > dynamics")?.firstElementChild?.tagName
@@ -104,7 +105,10 @@ export function readScore(xml: string): Score {
         divisions = Number(value(el, "divisions")) || divisions
         if (el.querySelector("time > beats"))
           meter = (Number(value(el, "beats")) * 4) / Number(value(el, "beat-type")) || meter
-        if (el.querySelector("key")) fifths = Number(value(el, "fifths"))
+        if (el.querySelector("key")) {
+          fifths = Number(value(el, "fifths"))
+          hint = measureHints()
+        }
         if (el.querySelector("transpose"))
           shift = Number(value(el, "chromatic")) + 12 * Number(value(el, "octave-change"))
         continue
@@ -134,7 +138,7 @@ export function readScore(xml: string): Score {
         shift,
         step: value(el, "step") || value(el, "display-step") || "C",
         octave: Number(value(el, "octave") || value(el, "display-octave") || 4),
-        keyHint: el.querySelector("accidental") ? undefined : keyAlter(value(el, "step"), fifths),
+        keyHint: hint(el, fifths),
         alter: Number(value(el, "alter")),
         rest: !!el.querySelector("rest"),
         drum: !!el.querySelector("unpitched"),
