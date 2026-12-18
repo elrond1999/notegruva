@@ -1,3 +1,4 @@
+import { kit } from "./instruments"
 import { shiftFor } from "@/lib/studio/types"
 import { midi, type Score } from "./score"
 import type { Line } from "./ensemble"
@@ -149,7 +150,7 @@ export function withShift(xml: string, shift: number) {
 }
 
 export function unpitched(line: Line) {
-  return line.sound === "Slagverk" || /^(percussion|slagverk)( |$)/i.test(line.name)
+  return kit(line.sound) || /^(percussion|slagverk)( |$)/i.test(line.name)
 }
 
 // Audition only. Require both an unmarked natural outside the key and a corroborating

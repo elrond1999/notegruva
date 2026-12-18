@@ -750,3 +750,11 @@
   cursor: pointer;
   padding: 6px 0;
 }
+.ns-grid > div:has(.ns-timbre) {
+  flex-wrap: wrap;
+}
+.ns-grid .ns-timbre {
+  width: 144px;
+  min-height: 34px;
+  font-size: 14px;
+}
