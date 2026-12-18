@@ -39,7 +39,7 @@ Detects and corrects page rotation and skew.
 
 Clean chooses between two paths before cropping. The usual crop, bleed, edge-line and shadow trims below handle crisp pages, blank pages, colour covers and pages without reliable staff geometry.
 
-**Faint music scans.** On a light page with mostly faint ink, require consistent staff patterns in multiple bands. Lift the paper towards white and darken the ink while keeping intermediate shades. Use the measured curvature to straighten the staves. Fit the left and right staff margins across systems independently of the curvature estimate. Skip perspective correction if the margins are parallel, too few systems agree or an outlier drives the fit.
+**Faint music scans.** On a light page with mostly faint ink, require consistent staff patterns in multiple bands. The ink is judged faint at the analysis width and again at full size (`faintAtFullSize`): shrunk to 800 px, the thin black lines of a high-resolution scanner page turn grey and look faint, and such a page keeps the usual path with its bleed trim. Lift the paper towards white and darken the ink while keeping intermediate shades. Use the measured curvature to straighten the staves. Fit the left and right staff margins across systems independently of the curvature estimate. Skip perspective correction if the margins are parallel, too few systems agree or an outlier drives the fit.
 
 This path retains the page margins except for clear scanner borders. Fill newly exposed areas with white. Clear a shadow touching the crop only when it fades into the paper. Preserve isolated strokes on every edge. Both paths run the structural checks on the resulting image and leave the source untouched.
 

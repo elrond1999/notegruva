@@ -239,9 +239,9 @@ On the set's page the verdicts show on every page: approved pages have a green f
 
 ### Download a copy
 
-A member chooses **Last ned** on a note set. They can print the whole set as one PDF, download one part as a PDF or get a ZIP with one PDF per part. The dialogue shows the available parts, page counts and how many active pages are still unavailable. It explains that finished pages are included even before approval. Ignored pages and copies are omitted.
+A member chooses **Last ned** on a note set. They can print the whole set as one PDF, download one part as a PDF or get a ZIP with one PDF per part. The dialogue shows the available parts, page counts and how many active pages are still unavailable. It explains that every finished page is included, also pages nobody has approved yet. Ignored pages and copies are omitted.
 
-The member can keep reviewing while the file is prepared. A failed export can be retried. Downloading leaves the set, its approval and the external archive unchanged.
+The member can keep reviewing while the file is prepared. A failed export can be retried. Downloading leaves the set, its page verdicts and the external archive unchanged.
 
 ### 5. Synchronize to the archive
 
