@@ -17,6 +17,11 @@ describe("matchInstruments", () => {
     expect(entries[0]).toMatchObject({ name, key, voice })
   })
 
+  it.each(["(ASC", "(ASCAP", "(BMI", "(PRS"])("keeps a part after a truncated credit %s", (credit) => {
+    const { entries } = matchInstruments(["A. COMPOSER " + credit, "CFLUTE", "Lively"])
+    expect(entries).toMatchObject([{ name: "flute", key: "C" }])
+  })
+
   it.each(["SCFLUTE", "BbCLARINETIST", "A story about CFLUTE"])(
     "leaves the fused name alone outside a part header: %s",
     (text) => {
