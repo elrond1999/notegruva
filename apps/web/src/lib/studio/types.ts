@@ -25,7 +25,8 @@ export type Library = {
 }
 export function estimate(pages: number, homr: boolean, scorePages = 0) {
   if (homr) return "0 kr i API-kostnad"
-  const format = (n: number) => n.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const format = (n: number) =>
+    n.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return "ca. " + format(pages * 0.25) + "–" + format(pages * 0.6 + scorePages * 1.9) + " kr"
 }
 export function shiftFor(name: string, key: string, clef?: string) {
@@ -37,7 +38,17 @@ export function shiftFor(name: string, key: string, clef?: string) {
     if (k === "Bb") return -26
     if (k === "Eb") return -21
   }
-  if (k === "Bb") return /tenor sax|bass clarinet|euphonium|baritone|trombone/i.test(name) ? -14 : -2
-  if (k === "Eb") return /clarinet|cornet/i.test(name) ? 3 : /baritone sax/i.test(name) ? -21 : -9
+  if (k === "Bb")
+    return /tenor[ -]?(sax|saksofon)|bass[ -]?(clarinet|klarinett)|euphonium|baritone|baryton|trombone/i.test(
+      name,
+    )
+      ? -14
+      : -2
+  if (k === "Eb")
+    return /clarinet|cornet|klarinett|kornett/i.test(name)
+      ? 3
+      : /bar(yt(on)?|itone)[ -]?(sax|saksofon)/i.test(name)
+        ? -21
+        : -9
   return k === "F" ? -7 : 0
 }

@@ -3,6 +3,7 @@ import { useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, typ
 import { Button, Link, TextField } from "@radix-ui/themes"
 import { readScore, changeNote, lengths, steps, type Hit } from "./score"
 import { savePdf } from "./pdf"
+import { unpitched, previewKeys, adjust, clashes, metadata, shifts, withShift } from "./pitch"
 import { seat } from "./mix"
 import { dynamics, editMark, editSpan, marksAt, spans, type Mark, type Span } from "./expression"
 import { sequence } from "./navigation"
@@ -12,7 +13,16 @@ import { engrave } from "./engrave"
 import "./studio.css"
 import { Shelf, send, type Item } from "./Library"
 import type { Library } from "@/lib/studio/types"
-import { unequalBars, parallelChecks, agreement, compareLine, joinParts, reviewKey, sounding, splitParts } from "./ensemble"
+import {
+  unequalBars,
+  parallelChecks,
+  agreement,
+  compareLine,
+  joinParts,
+  reviewKey,
+  sounding,
+  splitParts,
+} from "./ensemble"
 
 export type Source = {
   label: string
@@ -201,6 +211,8 @@ export default function Studio({ initial }: { initial: Library | null }) {
   const [reviews, setReviews] = useState<Record<string, string>>({})
   const [imports] = useState(() => new Map<Part, string>())
   const [room, setRoom] = useState(0.52)
+  const [preview, setPreview] = useState(false)
+  const [tuning, setTuning] = useState<Map<Part, number>>(new Map())
   const [levels, setLevels] = useState<Record<string, { level: number; pan: number }>>({})
   function load(items: Item[], showScore = false) {
     const names = new Set<string>()
@@ -222,16 +234,25 @@ export default function Studio({ initial }: { initial: Library | null }) {
           name,
           showScore,
           filename: showScore ? data?.title || "Partitur" : name,
-          transpose: score.bars.flatMap((b) => b.hits)[0]?.shift ?? 0,
+          pitchInfo: metadata(
+            xml,
+            item.voice?.startsWith("extra:") ? score.name || name : name,
+            data?.voices.find((v) => v.id === voice)?.shift,
+          ),
           sources: [{ label: "MusicXML", xml }],
           sound: instrument(name, xml),
           count: score.bars.length,
         }
       })
     })
+    const inferred = shifts(expanded.map((p) => p.pitchInfo))
+    expanded.forEach((p, i) => {
+      if (p.pitchInfo.explicit === undefined) p.sources[0].xml = withShift(p.sources[0].xml, inferred[i])
+    })
     if (expanded.some((p) => p.count !== expanded[0].count))
       throw Error("Stemmer med ulikt antall takter må kontrolleres før de kan spilles sammen.")
     cursor.current = 1
+    setPreview(false)
     setMix(showScore && expanded.length > 1)
     setPanel(false)
     setMuted([])
@@ -328,6 +349,7 @@ export default function Studio({ initial }: { initial: Library | null }) {
                         cursor.current = 1
                         setMix(false)
                         setMuted([])
+                        setPreview(false)
                         setPanel(false)
                       }
                       setIndex(i)
@@ -364,6 +386,10 @@ export default function Studio({ initial }: { initial: Library | null }) {
                   plan,
                   room,
                   setRoom,
+                  preview,
+                  setPreview,
+                  tuning,
+                  setTuning,
                   levels,
                   setLevels,
                   panel,
@@ -411,6 +437,10 @@ function Workspace({
     plan: ReturnType<typeof tempoPlan>
     room: number
     setRoom: (value: number) => void
+    preview: boolean
+    setPreview: (v: boolean) => void
+    tuning: Map<Part, number>
+    setTuning: (t: Map<Part, number>) => void
     levels: Record<string, { level: number; pan: number }>
     setLevels: (v: Record<string, { level: number; pan: number }>) => void
     panel: boolean
@@ -487,12 +517,19 @@ function Workspace({
       ? score.bars.find((b) => b.hits.some((h) => h.id === selected))?.hits.find((h) => h.id === selected)
       : undefined
   const marksHere = useMemo(() => hit && marksAt(score, hit), [score, hit])
-  const track = { score, sound, transpose: part.transpose }
+  const { tuning, setTuning } = session
+  const offset = tuning.get(part) ?? 0
+  const track = {
+    score,
+    sound,
+    transpose: part.transpose === undefined ? undefined : part.transpose + offset,
+  }
 
   const pilot = samples.length > 1 && source === 0
   const arrangement = pilot && (part.group === undefined || (score.title === "Congratulations" && n === 62))
   const otherScores = useMemo(
-    () => (pilot ? samples.map((p) => (p === part ? null : readScore(imports.get(p) || p.sources[0].xml))) : []),
+    () =>
+      pilot ? samples.map((p) => (p === part ? null : readScore(imports.get(p) || p.sources[0].xml))) : [],
     [part, samples, pilot],
   )
   const ensemble = useMemo(
@@ -500,12 +537,12 @@ function Workspace({
       pilot
         ? samples.map((p, i) => ({
             name: p.name,
-            score: otherScores[i] ?? score,
+            score: adjust(otherScores[i] ?? score, tuning.get(p) ?? 0),
             sound: p === part ? sound : p.sound,
-            transpose: p.transpose,
+            transpose: p.transpose === undefined ? undefined : p.transpose + (tuning.get(p) ?? 0),
           }))
         : [],
-    [samples, otherScores, score, pilot, sound, part],
+    [samples, otherScores, score, pilot, sound, part, tuning],
   )
   // Use one roadmap for every instrument, even when the marked part is muted.
   const marks = useMemo(
@@ -537,6 +574,13 @@ function Workspace({
     (part.group === undefined ? "" : "import." + part.group + ".") + key(part, 0) + "." + i
   const confirmed = (i: number) => pilot && reviews[reviewId(i)] === reviewKey(score.bars[i - 1])
   const results = useMemo(() => score.bars.map((b, i) => agreement(b, homr, i, n)), [score, homr, n])
+  const suggestions = useMemo(() => previewKeys(ensemble), [ensemble])
+  const audibleLines = session.preview ? suggestions.corrected : ensemble
+  const conflicts = useMemo(
+    () => clashes(audibleLines, session.preview ? undefined : suggestions),
+    [audibleLines, session.preview, suggestions],
+  )
+  const conflict = conflicts.find((c) => c.bar === bar) ?? conflicts.find((c) => c.bar > bar) ?? conflicts[0]
   const uneven = useMemo(() => unequalBars(ensemble), [ensemble])
   const peerIssues = useMemo(() => parallelChecks(ensemble, part.name), [ensemble, part])
   const issues = useMemo(
@@ -548,7 +592,7 @@ function Workspace({
       ),
     [score, results, reviews, peerIssues],
   )
-  const playingLines = ensemble.filter((t) => !muted.includes(t.name))
+  const playingLines = audibleLines.filter((t) => !muted.includes(t.name))
   function review() {
     const next = { ...reviews }
     if (confirmed(bar)) delete next[reviewId(bar)]
@@ -633,7 +677,9 @@ function Workspace({
   useEffect(() => {
     const root = paper.current
     if (!root) return
-    root.querySelectorAll(".ns-active,.ns-selected").forEach((e) => e.classList.remove("ns-active", "ns-selected"))
+    root
+      .querySelectorAll(".ns-active,.ns-selected")
+      .forEach((e) => e.classList.remove("ns-active", "ns-selected"))
     const measure =
       root.querySelector((full ? "#s1-bar" : "#bar") + bar) ??
       root.querySelectorAll(".measure:not(.bounding-box)")[bar - 1]
@@ -647,7 +693,8 @@ function Workspace({
         const rect = staff?.getBoundingClientRect() ?? box
         if (rect.bottom > view.bottom || rect.top < view.top)
           root.scrollTop += rect.top - view.top - view.height * 0.4
-      } else if (box.bottom > view.bottom - 15 || box.top < view.top + 5) root.scrollTop += box.top - view.top - 60
+      } else if (box.bottom > view.bottom - 15 || box.top < view.top + 5)
+        root.scrollTop += box.top - view.top - 60
       if (box.right > view.right || box.left < view.left) root.scrollLeft += box.left - view.left - 30
     }
   }, [svg, bar, selected, zoom, compare, full, partIndex, fit])
@@ -674,7 +721,7 @@ function Workspace({
     const tracks: Track[] =
       mix && pilot
         ? playingLines.map((t) => ({ ...t, ...(levels[t.name] ?? seat(t.name, t.sound)) }))
-        : [{ ...track, score: listening }]
+        : [{ ...track, score: adjust(listening, offset) }]
     transport.plan = {
       tracks,
       from,
@@ -744,7 +791,7 @@ function Workspace({
       }
       const next = changeNote(score, hit, patch)
       update(next)
-      if (!playing) audition(track, { ...hit, ...patch }, written)
+      if (!playing) audition(track, { ...hit, ...patch, shift: hit.shift + offset }, written)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -770,7 +817,7 @@ function Workspace({
     }
     if (!playing) setBar(h.bar)
     setSelected(h.id)
-    if (!playing) audition(track, h, written)
+    if (!playing) audition(track, { ...h, shift: h.shift + offset }, written)
   }
   function click(e: React.MouseEvent) {
     const target = e.target as Element
@@ -830,7 +877,11 @@ function Workspace({
             / {n}
           </label>
           <div className="ns-tempo" role="group" aria-label="Tempokontroll">
-            <button aria-label="Senk tempo" disabled={tempo <= minTempo} onClick={() => setTempo((t) => t - 1)}>
+            <button
+              aria-label="Senk tempo"
+              disabled={tempo <= minTempo}
+              onClick={() => setTempo((t) => t - 1)}
+            >
               −
             </button>
             <button
@@ -966,9 +1017,48 @@ function Workspace({
           </button>
         </div>
       )}
+      {pilot && suggestions.count > 0 && (panel || full) && (
+        <div className="ns-row ns-review">
+          <button
+            aria-pressed={session.preview}
+            onClick={() => {
+              setMix(true)
+              session.setPreview(!session.preview)
+            }}
+          >
+            {session.preview ? "Hør originalen" : "Prøv foreslåtte fortegn"} ({suggestions.count})
+          </button>
+          <span>
+            Bare i samspill. Forslagene følger tonearten og minst én annen stemme. Notene endres ikke.
+          </span>
+        </div>
+      )}
+      {pilot && conflict && (panel || full) && (
+        <div className="ns-row ns-review">
+          <span>
+            Sjekk tonehøyden i {conflicts.length} {conflicts.length === 1 ? "takt" : "takter"}. Takt{" "}
+            {conflict.bar} · {conflict.names.join(", ")}
+          </span>
+          <button
+            onClick={() =>
+              go(
+                bar === conflict.bar
+                  ? (conflicts.find((c) => c.bar > bar) ?? conflicts[0]).bar
+                  : conflict.bar,
+              )
+            }
+          >
+            {bar === conflict.bar && conflicts.length > 1
+              ? "Neste takt å sjekke"
+              : "Gå til takt " + conflict.bar}
+          </button>
+        </div>
+      )}
       {full && uneven.length > 0 && (
         <div className="ns-row ns-review">
-          <span>Stemmene har ulik taktlengde i {uneven.length === 1 ? "én takt" : `${uneven.length} takter`}.</span>
+          <span>
+            Stemmene har ulik taktlengde i {uneven.length === 1 ? "én takt" : `${uneven.length} takter`}.
+          </span>
           {uneven.length <= 3 ? (
             uneven.map((i) => (
               <button key={i} aria-current={bar === i ? "location" : undefined} onClick={() => go(i)}>
@@ -976,9 +1066,7 @@ function Workspace({
               </button>
             ))
           ) : (
-            <button onClick={() => go(uneven.find((i) => i > bar) ?? uneven[0])}>
-              Gå til neste avvik
-            </button>
+            <button onClick={() => go(uneven.find((i) => i > bar) ?? uneven[0])}>Gå til neste avvik</button>
           )}
         </div>
       )}
@@ -1001,6 +1089,8 @@ function Workspace({
             </label>
             <button
               onClick={() => {
+                session.setPreview(false)
+                setTuning(new Map())
                 setLevels({})
                 session.setRoom(0.52)
               }}
@@ -1043,10 +1133,16 @@ function Workspace({
               Hele stykket
             </button>
           </div>
+          <p>
+            Tonehøyde i halvtoner fra skrevet til klingende tone. Justeringer gjelder bare avspilling i denne
+            fanen.
+          </p>
           <div className="ns-grid">
-            {ensemble.map((t, i) => {
+            {audibleLines.map((t, i) => {
               const b = t.score.bars[bar - 1]
               const on = !muted.includes(t.name)
+              const base = samples[i].transpose ?? (otherScores[i] ?? score).bars[0]?.hits[0]?.shift ?? 0
+              const delta = tuning.get(samples[i]) ?? 0
               const settings = levels[t.name] ?? seat(t.name, t.sound)
               return (
                 <div key={t.name} className={part === samples[i] ? "ns-here" : ""}>
@@ -1094,21 +1190,44 @@ function Workspace({
                       }}
                     />
                   </label>
-                  <span>{b ? sounding(b, t.transpose ?? 0) : "Mangler"}</span>
+                  {!unpitched(t) && (
+                    <label className="ns-pitch">
+                      Tone
+                      <select
+                        aria-label={"Tonehøyde " + t.name}
+                        value={delta}
+                        onChange={(e) => setTuning(new Map(tuning).set(samples[i], Number(e.target.value)))}
+                      >
+                        {Array.from({ length: 73 }, (_, i) => i - 36).map((v) => (
+                          <option key={v} value={v - base}>
+                            {v > 0 ? "+" : ""}
+                            {v}
+                            {v === base ? " (auto)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <span>{b ? sounding(b, t.transpose) : "Mangler"}</span>
                   <small>
                     {!b || b.beats !== current.beats || b.issue
                       ? "Sjekk slag"
                       : samples[i] === part
                         ? "Valgt"
-                        : compareLine(current, b, part.transpose ?? 0, t.transpose ?? 0)}
+                        : compareLine(
+                            audibleLines[samples.indexOf(part)].score.bars[bar - 1],
+                            b,
+                            track.transpose,
+                            t.transpose,
+                          )}
                   </small>
                 </div>
               )
             })}
           </div>
           <p>
-            ¹ Samme rytme og toner på tvers av oktaver. Velg en stemme for å se den i samme takt. Avkryssingene
-            styrer samspill med klingende toner.
+            ¹ Samme rytme og toner på tvers av oktaver. Velg en stemme for å se den i samme takt.
+            Avkryssingene styrer samspill med klingende toner.
           </p>
           <p>
             {results[bar - 1] === null
@@ -1172,18 +1291,20 @@ function Workspace({
               )}
             </tbody>
           </table>
-          {part.unavailableModels?.map((label) => <p key={label}>{label} ga ingen spillbar avskrift.</p>)}
+          {part.unavailableModels?.map((label) => (
+            <p key={label}>{label} ga ingen spillbar avskrift.</p>
+          ))}
           <p>
-            Før redigering, sammenlignet med direkte avskrift. «I rekkefølge» tillater forskjøvne taktnumre. Vi
-            sammenligner toner, pauser og varighet eller tidspunkt og tromme for slagverk. Usikkerhet er modellens
-            egen vurdering eller uenighet mellom lesingene. Transponering og toneartsskiftet ved takt 39 i utkast
-            med 62 takter er hentet fra avskriften. Dynamikk og artikulasjon er ikke vurdert.
+            Før redigering, sammenlignet med direkte avskrift. «I rekkefølge» tillater forskjøvne taktnumre.
+            Vi sammenligner toner, pauser og varighet eller tidspunkt og tromme for slagverk. Usikkerhet er
+            modellens egen vurdering eller uenighet mellom lesingene. Transponering og toneartsskiftet ved
+            takt 39 i utkast med 62 takter er hentet fra avskriften. Dynamikk og artikulasjon er ikke vurdert.
           </p>
           {part.sources.some((s) => s.experiment) && (
             <p>
-              Sol bruker kjente linjeskift og tonearter i linjetesten. «Kombinert» velger flertallet fra helsiden
-              og to linjelesinger når taktlengden stemmer. «Forsiktig» beholder også helsiden ved usikkerhet hvis
-              rytmen går opp.
+              Sol bruker kjente linjeskift og tonearter i linjetesten. «Kombinert» velger flertallet fra
+              helsiden og to linjelesinger når taktlengden stemmer. «Forsiktig» beholder også helsiden ved
+              usikkerhet hvis rytmen går opp.
             </p>
           )}
           <button onClick={() => choose(0)}>Vis direkte avskrift</button>
@@ -1330,7 +1451,11 @@ function Workspace({
                 disabled={saving}
                 onClick={() =>
                   save(
-                    ordered.map((line, i) => ({ voice: samples[i].voice!, name: line.name, xml: line.score.xml })),
+                    ordered.map((line, i) => ({
+                      voice: samples[i].voice!,
+                      name: line.name,
+                      xml: line.score.xml,
+                    })),
                   )
                 }
               >
@@ -1364,7 +1489,9 @@ function Workspace({
               </button>
             )}
             {trial.diff.length > 0 && (
-              <button onClick={() => go(trial.diff.find((i) => i > bar) ?? trial.diff[0])}>Neste avvik</button>
+              <button onClick={() => go(trial.diff.find((i) => i > bar) ?? trial.diff[0])}>
+                Neste avvik
+              </button>
             )}
           </div>
           {trial.mode === "arrange" && (
@@ -1549,7 +1676,11 @@ function Workspace({
           </button>
         )}
         <span>
-          {current?.issue ? "Sjekk antall slag i takt " + bar + ". " : current?.check ? "Usikker avskrift. " : ""}
+          {current?.issue
+            ? "Sjekk antall slag i takt " + bar + ". "
+            : current?.check
+              ? "Usikker avskrift. "
+              : ""}
           {input.summary}
         </span>
       </div>
@@ -1560,10 +1691,11 @@ function Workspace({
           <a href="https://github.com/gleitz/midi-js-soundfonts" target="_blank" rel="noreferrer">
             MIDI.js Soundfonts
           </a>{" "}
-          (<a href="https://creativecommons.org/licenses/by/3.0/us/">CC BY 3.0</a>), med tilpasset tonehøyde og
-          volum. Slagverk og orgel er syntetiske. Tempoet er fast. Forslag, triller og fermater tolkes ikke i
-          avspillingen. Pause fortsetter fra starten av takten. Ved samspill følger stemmene en felles taktplan.
-          Skanningen følger omtrent riktig linje. Utslag i taktlengde og usikre lesninger er kontrollpunkter.
+          (<a href="https://creativecommons.org/licenses/by/3.0/us/">CC BY 3.0</a>), med tilpasset tonehøyde
+          og volum. Slagverk og orgel er syntetiske. Tempoet er fast. Forslag, triller og fermater tolkes ikke
+          i avspillingen. Pause fortsetter fra starten av takten. Ved samspill følger stemmene en felles
+          taktplan. Skanningen følger omtrent riktig linje. Utslag i taktlengde og usikre lesninger er
+          kontrollpunkter.
         </p>
         <p>
           Last ned MusicXML for en egen kopi. Ulagrede endringer finnes bare i denne fanen. Notene settes med

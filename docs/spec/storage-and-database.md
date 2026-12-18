@@ -122,6 +122,8 @@ Drizzle Kit generates SQL migration files for reference, but they are **not** ex
 - **A manual category can rule out a voice**: when a person set a page's category to something other than `instrument`, analysis stores no voice on it, and `voiceUnassignedAt` says when a person took a page off its voice (see *Dedupe* and *Expected instruments*).
 
 ### Notestudio
+An explicit MusicXML transposition takes precedence. Missing shifts can be inferred on open from instrument metadata and compatible key signatures. Mixer offsets are session only. New AI readings resolve unmarked pitches against the key and measure accidentals. Harmony checks run locally.
+
 The player and voice list stay mounted while switching views. Studio title changes use the existing metadata action, organization and sync checks, and edit history. A nonempty manual title sets `note_sets.title_manual`. Clearing the title on the set releases that protection. Analysis checks the flag at write time. Previous corrections are marked when the latest recorded title edit in the same organization still matches the stored title. For obviously corrupt automatic titles, the set list, detail view and studio can display one unambiguous source filename without page suffixes. This display fallback never writes on read.
 
 Expression and layout edits use MusicXML in the working copy and follow the normal revision workflow. Layout preferences and derived beams are local display choices. Corrections do not start a reading.

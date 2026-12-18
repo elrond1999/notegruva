@@ -728,3 +728,14 @@
     font-size: 16px;
   }
 }
+.ns-grid .ns-pitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.ns-grid .ns-pitch select {
+  max-width: 94px;
+  min-height: 34px;
+  font-size: 14px;
+}

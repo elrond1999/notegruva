@@ -8,10 +8,14 @@ export function unequalBars(lines: { score: Score }[]) {
   )
 }
 
-function symbol(h: Hit, shift = 0) {
-  return h.rest ? "r" : h.drum ? "d" + h.voice : String(midi(h.step, h.octave, h.alter) + shift)
+function symbol(h: Hit, shift?: number) {
+  return h.rest
+    ? "r"
+    : h.drum
+      ? "d" + h.voice
+      : String(midi(h.step, h.octave, h.alter) + (shift ?? h.shift ?? 0))
 }
-function signature(b: Bar, shift = 0) {
+function signature(b: Bar, shift?: number) {
   return b.hits.map((h) => [h.beat, h.duration, symbol(h, shift)].join("/")).join(" ")
 }
 // Never silently shift an OMR comparison after a missing or inserted bar.
@@ -24,13 +28,13 @@ export function reviewKey(bar: Bar) {
     bar.hits.map((h) => [symbol(h), h.voice, h.beat, h.duration, h.staccato, h.accent, h.tied]),
   )
 }
-export function sounding(bar: Bar, shift: number) {
+export function sounding(bar: Bar, shift?: number) {
   return bar.hits
     .filter((h) => !h.grace)
     .map((h) => {
       if (h.rest) return "–"
       if (h.drum) return h.voice === "1" ? "Ø" : "N"
-      const m = midi(h.step, h.octave, h.alter) + shift
+      const m = midi(h.step, h.octave, h.alter) + (shift ?? h.shift ?? 0)
       return (
         ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "H"][((m % 12) + 12) % 12] +
         (Math.floor(m / 12) - 1)
@@ -38,7 +42,7 @@ export function sounding(bar: Bar, shift: number) {
     })
     .join(" ")
 }
-export function compareLine(a: Bar, b: Bar, left: number, right: number) {
+export function compareLine(a: Bar, b: Bar, left?: number, right?: number) {
   if (!a || !b || a.hits.some((h) => h.drum) || b.hits.some((h) => h.drum)) return ""
   const x = a.hits.filter((h) => !h.grace),
     y = b.hits.filter((h) => !h.grace)
@@ -122,7 +126,7 @@ export function parallelChecks(lines: Line[], selected: string) {
     line.score.bars.forEach((b, i) => {
       const right = other.score.bars[i]
       if (![...b.hits, ...right.hits].some((h) => !h.rest && !h.drum)) return
-      const result = compareLine(b, right, line.transpose ?? 0, other.transpose ?? 0)
+      const result = compareLine(b, right, line.transpose, other.transpose)
       if (result === "Samme toner¹") matches++
       else differs.push(i)
     })
