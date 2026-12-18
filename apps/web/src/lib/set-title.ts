@@ -1,9 +1,12 @@
+import { isCatalogCreditTitle } from "@notegruva/core/pipeline"
+
 // Be conservative. Short titles, numbers, punctuation and unfamiliar languages
 // are all normal in a music catalogue.
 export function brokenTitle(value: string | null | undefined) {
   const title = value?.trim()
   if (!title) return true
   return (
+    isCatalogCreditTitle(title) ||
     !/[\p{L}\p{N}]/u.test(title) ||
     /\uFFFD.*\uFFFD/u.test(title) ||
     /^[^\p{L}\p{N}\s]+(?=\S*\d\S*\d\S*\d)(?=\S*\p{L}\S*\p{L})\S{7,}(?:\s+\p{L})?$/u.test(title)

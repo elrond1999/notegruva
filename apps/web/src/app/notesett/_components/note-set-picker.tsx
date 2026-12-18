@@ -210,6 +210,9 @@ export function NoteSetPicker({
                             arr. {row.set.arranger.join(", ")}
                           </Text>
                         )}
+                        {row.set.versionLabel && (
+                          <Text size="1" color="gray">{row.set.versionLabel}</Text>
+                        )}
                       </Flex>
                     )}
                     {/* The key that picks the marked row, on the row. */}

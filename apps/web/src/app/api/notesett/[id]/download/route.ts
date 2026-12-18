@@ -7,8 +7,7 @@ import { getDefaultStorageMode, getStorage } from "@/lib/storage"
 import { selection } from "@/lib/download-selection"
 import { exportLifetime, runExport } from "@/lib/download-worker"
 import { safeName } from "@/lib/note-set-download"
-import { getFanoutUrl, warmWorkers } from "@/lib/ingest-fanout"
-import { getFleetScaler } from "@/lib/fleet-scale"
+import { wakeExportWorker } from "@/lib/export-wakeup"
 
 const headers = { "Cache-Control": "private, no-store" }
 type Context = { params: Promise<{ id: string }> }
@@ -40,11 +39,7 @@ export async function POST(request: Request, { params }: Context) {
     id: job, noteSetId: id, orgId, format, part, revision: plan.revision,
     expiresAt: new Date(Date.now() + exportLifetime),
   })
-  const fanout = getFanoutUrl()
-  if (fanout) {
-    warmWorkers(fanout, 1)
-    void getFleetScaler()?.(1).catch(() => console.warn("Could not scale export worker"))
-  } else if (!process.env.FLY_APP_NAME) {
+  if (!wakeExportWorker() && !process.env.FLY_APP_NAME) {
     // Same single-process fallback as local ingestion.
     void runExport(job).catch(() => console.warn("Could not start local download"))
   }

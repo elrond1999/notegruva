@@ -7,3 +7,12 @@ export function cleanCreditNames(names: readonly string[]): string[] {
     return trimmed.replace(/[,;:\s)]+$/, "")
   }).filter(name => name.length > 0 && !/^[\s.,;:()[\]{}]+$/.test(name))
 }
+
+/** Remove credit labels and separators that OCR captured with the name. */
+export function cleanOcrCreditNames(names: readonly string[]): string[] {
+  return cleanCreditNames(names.map((name) =>
+    name.trim()
+      .replace(/^(?:arranged\s+by|arr\b|by\b)(?:[\s.,;:]+|$)/i, "")
+      .replace(/^[,;:\s]+/, ""),
+  ))
+}

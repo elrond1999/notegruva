@@ -126,6 +126,8 @@ export interface PageEntry {
   /** The page as it came in is still available to look at
    *  (lib/original-scan.ts). False or absent once it expired, or if never kept. */
   hasOriginal?: boolean
+  /** A failed page with neither a stored raw nor a cleaned image. */
+  missingImage?: boolean
   /** Ink runs up to this edge of the scan frame (lib/scan-cut.ts). On one page
    *  only a question; see lib/scan-cut-rules.ts. Null or absent when it looks whole. */
   scanCut?: unknown

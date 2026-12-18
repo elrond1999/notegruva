@@ -364,6 +364,7 @@ export function StagingAreaView({
                         </Text>
                         <Text size="1" color="gray">
                           {pagesText(suggestion.pages.length)} · {suggestionReasonText(suggestion.reasons)}
+                          {!one && " · Flere mulige versjoner"}
                         </Text>
                       </Flex>
                       <Flex gap="2" align="center" wrap="wrap">

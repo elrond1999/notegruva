@@ -1,3 +1,4 @@
+import { cleanOcrCreditNames } from "@notegruva/core/credit-names"
 export const dynamic = "force-dynamic"
 
 import { latestApprovalSql, unreviewedPagesSql } from "@/lib/note-set-review-sql"
@@ -63,13 +64,13 @@ export default async function NoteSettPage() {
       id: noteSets.id,
       title: noteSets.title,
       titleManual: noteSets.titleManual,
+      typedFields: noteSets.typedFields,
       composer: noteSets.composer,
       lyricist: noteSets.lyricist,
       arranger: noteSets.arranger,
       recordingArtist: noteSets.recordingArtist,
       createdAt: noteSets.createdAt,
       updatedAt: noteSets.updatedAt,
-      coverFileId: noteSets.coverFileId,
       storageMode: noteSets.storageMode,
       externalIngestStatus: noteSets.externalIngestStatus,
       externalIngestedAt: noteSets.externalIngestedAt,
@@ -88,11 +89,14 @@ export default async function NoteSettPage() {
       latestApprovalAt: latestApprovalSql,
       processedCount: sql<number>`count(${files.id}) filter (where ${files.status} in ('done', 'failed'))::int`,
       latestPageAt: sql<Date | string | null>`max(${files.createdAt})`,
-      fallbackFileId: sql<string | null>`(
+      coverFileId: sql<string | null>`(
         select ${files.id} from ${files}
         where ${files.noteSetId} = ${noteSets.id}
           and ${files.ignoredAt} is null
-        order by ${files.sortOrder} asc, ${files.createdAt} asc
+          and ${files.status} = 'done'
+          and ${files.previewBlobUrl} is not null
+        order by (${files.id} = ${noteSets.coverFileId}) desc nulls last,
+          ${files.sortOrder} asc, ${files.createdAt} asc
         limit 1
       )`,
     })
@@ -121,6 +125,10 @@ export default async function NoteSettPage() {
     )
   const holders = new Set(inFlight.filter((b) => b.status === "grouped").map((b) => b.stagingNoteSetId))
   const rows = allRows.filter((r) => !holders.has(r.id))
+  for (const row of rows) {
+    if (row.arranger && !row.typedFields?.includes("arranger")) row.arranger = cleanOcrCreditNames(row.arranger)
+    if (row.composer && !row.typedFields?.includes("composer")) row.composer = cleanOcrCreditNames(row.composer)
+  }
   // Load names only for suspect legacy titles. Reading the list never changes a set.
   const suspect = rows.filter(r => !r.titleManual && r.title?.trim() && brokenTitle(r.title))
   if (suspect.length) {
@@ -145,7 +153,7 @@ export default async function NoteSettPage() {
     await Promise.all(
       rows.map(async (r) => [
         r.id,
-        await previewLinkById(r.coverFileId ?? r.fallbackFileId, coverVersionOf(r), r.storageMode),
+        await previewLinkById(r.coverFileId, coverVersionOf(r), r.storageMode),
       ] as const),
     ),
   )
@@ -272,7 +280,7 @@ export default async function NoteSettPage() {
           arranger={s.arranger}
           recordingArtist={s.recordingArtist}
           fileCount={s.fileCount}
-          coverFileId={s.coverFileId ?? s.fallbackFileId}
+          coverFileId={s.coverFileId}
           coverVersion={s.updatedAt ? new Date(s.updatedAt).getTime() : null}
           coverSrc={coverSrcs.get(s.id)}
           status={s.status}
@@ -381,7 +389,7 @@ export default async function NoteSettPage() {
                           title={s.title}
                           reason={s.reviewReason ?? ""}
                           fileCount={s.fileCount}
-                          previewFileId={s.coverFileId ?? s.fallbackFileId}
+                          previewFileId={s.coverFileId}
                           previewVersion={s.updatedAt ? new Date(s.updatedAt).getTime() : null}
                           previewSrc={coverSrcs.get(s.id)}
                           processing={s.status === "processing" || s.status === "collecting"}

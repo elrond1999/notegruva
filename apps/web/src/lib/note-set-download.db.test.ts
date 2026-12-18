@@ -8,6 +8,11 @@ import { runExport, sweepExports } from "./download-worker"
 import { GET, POST } from "@/app/api/notesett/[id]/download/route"
 import { readZip } from "./external/zip"
 
+const poke = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock("@/lib/ephemeral-workers", () => ({
+  ephemeralWorkerMode: () => true,
+  getEphemeralFleet: () => ({ poke }),
+}))
 const read = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/auth", () => ({ getOrgId: async () => "test-org" }))
 const output = new Map<string, Buffer>()
@@ -56,11 +61,25 @@ describe.skipIf(!hasTestDb)("notesett download", () => {
   beforeEach(async () => {
     await resetDb()
     output.clear()
+    remove.mockClear()
     read.mockReset().mockResolvedValue(await sharp({
       create: { width: 20, height: 30, channels: 3, background: "white" },
     }).png().toBuffer())
   })
   afterAll(disconnectTestDb)
+
+  it("wakes a temporary worker on order and retries unclaimed orders on sweep", async () => {
+    const id = await seedNoteSet()
+    await page(id, 0, { pageCategory: "cover" })
+    poke.mockClear()
+    expect((await queue(id, "pdf")).status).toBe(202)
+    expect(poke).toHaveBeenCalledExactlyOnceWith({ warm: true })
+    await sweepExports()
+    expect(poke).toHaveBeenCalledTimes(2)
+    await runExport()
+    await sweepExports()
+    expect(poke).toHaveBeenCalledTimes(2)
+  })
 
   it("lists only active parts and exports cleaned pages in part order before approval", async () => {
     const id = await seedNoteSet({ title: "Blå", voiceNames: { "clarinet|Bb|1|": "Første / solo" } })

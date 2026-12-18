@@ -1160,6 +1160,18 @@ describe("groupPages: pages from earlier batches", () => {
 })
 
 describe("matchExistingSet", () => {
+  it("ranks the known credit first and retains other plausible versions", () => {
+    const incoming = { title: "Wonka 2", arrangers: ["John Moss"], composers: ["Alex Rivera"] }
+    const match = matchExistingSet(incoming, [
+      { id: "unknown", ...incoming, composers: [] },
+      { id: "confirmed", ...incoming },
+      { id: "other composer", ...incoming, composers: ["Jane Smith"] },
+      { id: "other number", ...incoming, title: "Wonka 1" },
+    ], { compareVersions: true })
+    expect(match).toEqual({ kind: "ambiguous", ids: ["confirmed", "unknown"] })
+    expect(unattendedMergeTarget(match)).toBeNull()
+  })
+
   const group = (title: string | null, arrangers: string[] = []): PageGroup => ({
     pageIds: ["x"],
     title,

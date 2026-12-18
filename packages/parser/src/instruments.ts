@@ -98,7 +98,7 @@ const INSTRUMENTS: InstrumentDef[] = [
   { canonical: "soprano sax", aliases: ["soprano sax", "soprano saxophone", "sopransaksofon"] },
   { canonical: "alto sax", aliases: ["alto sax", "alto saxophone", "altsaksofon", "alt saxofoon", "altsaxofoon", "a. sax"] },
   { canonical: "tenor sax", aliases: ["tenor sax", "tenor saxophone", "tenorsaksofon", "tenor saxofoon", "tenorsaxofoon", "t. sax"] },
-  { canonical: "baritone sax", aliases: ["baritone sax", "baritone saxophone", "barytonsaksofon", "bariton saxofoon", "baritonsaxofoon", "bari sax", "b. sax"] },
+  { canonical: "baritone sax", aliases: ["baritone sax", "baritone saxophone", "barytonsaksofon", "baritonsax", "barytonsax", "bariton saxofoon", "baritonsaxofoon", "bari sax", "b. sax"] },
   { canonical: "bass sax", aliases: ["bass sax", "bass saxophone", "bassaksofon"] },
   { canonical: "saxophone", aliases: ["saxophone", "saksofon", "saxofoon", "sax"] },
 
@@ -443,6 +443,29 @@ function normalizePercussionRoman(text: string): string {
     PERCUSSION_ROMAN_OCR_PATTERN,
     (_m, name: string, roman: string) => `${name} ${roman.replace(/l/g, "I")}`,
   )
+}
+
+/**
+ * Some part headers lose the space between the key and instrument, or
+ * between the percussion name and Roman numeral. Require a complete
+ * uppercase name so a fragment inside another word cannot become a part.
+ */
+function normalizeJoinedPartHeader(text: string): string {
+  return text
+    .replace(/^(\s*(?:[1-6](?:st|nd|rd|th|\.)\s*)?)(C)(FLUTE)(?!\p{L})/u, "$1$2 $3")
+    .replace(/^(\s*(?:[1-6](?:st|nd|rd|th|\.)\s*)?)(B[bB♭])(CLARINET)(?!\p{L})/u, "$1$2 $3")
+    .replace(/^(\s*(?:MALLET\s+)?PERCUSSION)(I{1,3})(?![\p{L}\d])/u, "$1 $2")
+}
+
+/**
+ * A part header can pick up isolated OCR glyphs from the adjacent staff.
+ * Require the full, numbered header and a suffix made of isolated glyphs.
+ * The printed number before the name takes precedence over those glyphs.
+ */
+function normalizeNoisyPartHeader(text: string): string {
+  return text
+    .replace(/^\s*[oO]\s+([1-6]\.\s+HORN\s+in\s+F)\s+1\s*$/, "$1")
+    .replace(/^\s*(?:[\da-zA-Z][\d.]?\s+){2,}(([1-5])\.\s+TRUMPET)\s+\2(?:\s+[a-z\d]){2,}\s*$/, "$1")
 }
 
 /**
@@ -1935,7 +1958,11 @@ export function matchInstruments(
       }
 
       const unnumbered = numberedList ? rawLine.replace(DOT_NUMBERED, "$2") : rawLine
-      const line = normalizeLeadingICount(normalizePercussionRoman(normalizeLstOcr(foldOcrAccents(unnumbered))))
+      const header = normalizeJoinedPartHeader(foldOcrAccents(unnumbered))
+      const cleaned = !yPositions || yPositions[i] <= NAMED_PART_TOP_SHARE
+        ? normalizeNoisyPartHeader(header)
+        : header
+      const line = normalizeLeadingICount(normalizePercussionRoman(normalizeLstOcr(cleaned)))
       if (isNarrativeLine(line)) continue
       if (isTracklistLine(line)) continue
       if (isTitleNaming(stripSymbolTokens(line))) continue

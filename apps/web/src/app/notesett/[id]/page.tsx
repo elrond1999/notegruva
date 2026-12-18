@@ -1,3 +1,5 @@
+import { cleanOcrCreditNames } from "@notegruva/core/credit-names"
+import { sharedSourceTitle } from "@/lib/split-suggestion"
 import { db } from "@/db/index"
 import { setTitleForDisplay } from "@/lib/set-title"
 import { pageImageLinks } from "@/lib/page-image-links"
@@ -115,6 +117,9 @@ export default async function NoteSetPage({
       .map((r) => [r.fileId, r.result as ExtractMetadata]),
   )
 
+  const split = noteSet.splitSuggestionDismissedAt ? null : parseSplitSuggestion(noteSet.splitSuggestion)
+  const commonTitle = sharedSourceTitle(split, fileRows, extractMap)
+
   // Pages that arrived after a member last looked at the set get a "Ny" chip.
   // The client stamps the new "last opened" once mounted (markNoteSetOpened),
   // so this read sees the previous visit, which is the one that matters.
@@ -127,6 +132,7 @@ export default async function NoteSetPage({
   const initialFiles = fileRows.map(({ createdAt, originalExpiresAt, imageEditedAt, previewBlobUrl, displayBlobUrl, rawBlobUrl, ...f }, i) => ({
     ...f,
     images: imageLinks[i],
+    missingImage: f.status === "failed" && !rawBlobUrl && !f.cleanedBlobUrl,
     hasOriginal: hasLiveOriginal(originalExpiresAt),
     fileSize: f.fileSize,
     ignoredAt: f.ignoredAt?.toISOString() ?? null,
@@ -184,10 +190,10 @@ export default async function NoteSetPage({
       noteSet={{
         id: noteSet.id,
         studio: process.env.NOTESTUDIO_ENABLED === "true",
-        title: setTitleForDisplay(noteSet, fileRows.filter(f => f.status === "done")),
-        composer: noteSet.composer,
+        title: setTitleForDisplay(noteSet, fileRows.filter(f => f.status === "done")) || (!noteSet.titleManual ? commonTitle : null),
+        composer: noteSet.typedFields?.includes("composer") || !noteSet.composer ? noteSet.composer : cleanOcrCreditNames(noteSet.composer),
         lyricist: noteSet.lyricist,
-        arranger: noteSet.arranger,
+        arranger: noteSet.typedFields?.includes("arranger") || !noteSet.arranger ? noteSet.arranger : cleanOcrCreditNames(noteSet.arranger),
         recordingArtist: noteSet.recordingArtist,
         metadata: (noteSet.metadata as Record<string, string>) ?? null,
         coverFileId: noteSet.coverFileId,
@@ -233,9 +239,7 @@ export default async function NoteSetPage({
       newPagesAfterSync={newPagesAfterSync}
       // Offered until the director splits the set or dismisses the idea
       // (docs/use-cases.md, UC-6b).
-      splitSuggestion={
-        noteSet.splitSuggestionDismissedAt ? null : parseSplitSuggestion(noteSet.splitSuggestion)
-      }
+      splitSuggestion={commonTitle ? null : split}
       // Unsorted pages that may belong here (docs/use-cases.md, UC-7). Streamed
       // in on its own, so the set's page never waits for the staging area.
       unsortedSuggestion={

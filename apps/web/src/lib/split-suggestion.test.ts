@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseSplitSuggestion, planSplit, type SplitSuggestion } from "./split-suggestion.js"
+import { sharedSourceTitle, parseSplitSuggestion, planSplit, type SplitSuggestion } from "./split-suggestion.js"
 
 const suggestion: SplitSuggestion = {
   pieces: [
@@ -40,4 +40,17 @@ describe("planSplit", () => {
     expect(planSplit(suggestion, new Set(["a1", "a2"]))).toBeNull()
     expect(planSplit(suggestion, new Set())).toBeNull()
   })
+})
+
+it("recognizes a shared scanned title across stale, uncorroborated split guesses", () => {
+  const pages = ["a", "b", "c", "d"].map(id => ({ id, originalName: "Example Song scan.pdf" }))
+  const split = { detectedAt: "", pieces: [
+    { fileIds: ["a", "b"], titleGuess: "Odd noise", confidence: .95 },
+    { fileIds: ["c", "d"], titleGuess: "More noise", confidence: .95 },
+  ] }
+  const text = new Map(pages.map(p => [p.id, { ocrText: "EXAMPLE SONG" }]))
+  expect(sharedSourceTitle(split, pages, text)).toBe("Example song")
+  text.set("c", { ocrText: "More noise" })
+  text.set("d", { ocrText: "More noise" })
+  expect(sharedSourceTitle(split, pages, text)).toBeNull()
 })

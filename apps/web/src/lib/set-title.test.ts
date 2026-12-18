@@ -10,6 +10,12 @@ describe("set title", () => {
     expect(setTitleForDisplay({ title, titleManual: false }, pages)).toBe("Example")
     expect(setTitleForDisplay({ title, titleManual: true }, pages)).toBe(title)
   })
+  it("replaces an automatically read credit with the filename and keeps a typed title", () => {
+    const title = "6 Arthur NEY, 3 op.26"
+    const files = [{ originalName: "Valdresmarsj.pdf" }]
+    expect(setTitleForDisplay({ title, titleManual: false }, files)).toBe("Valdresmarsj")
+    expect(setTitleForDisplay({ title, titleManual: true }, files)).toBe(title)
+  })
   it("avoids generic scan names and ambiguous sources", () => {
     expect(filenameTitle([{ originalName: "image.png" }, { originalName: "Scan_0004.jpg" }])).toBeNull()
     expect(filenameTitle([...pages, { originalName: "Another.pdf" }])).toBeNull()

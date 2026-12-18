@@ -23,7 +23,7 @@ export const SCAN_CUT_FILE_MIN_SHARE = 0.5
 export const SCAN_CUT_FIX = "Velg A3 som skanneformat på skriveren, og skann arkene på nytt."
 
 /** On a single sheet: only a question, see `SCAN_CUT_MIN_PAGES`. */
-export const SCAN_CUT_PAGE_HINT = "Noter eller tekst går helt ut til kanten av skanningen. Sammenlign med originalen."
+export const SCAN_CUT_PAGE_HINT = "Noter eller tekst ligger så nær skannekanten at noe kan mangle. Sammenlign med originalen."
 
 /** What a page stores. `sheet` is on the extra voices split off a page: the row
  *  of the sheet they were cut from, so they count as that one page. */

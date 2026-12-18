@@ -26,7 +26,7 @@ export async function runRole(role: Role) {
     if (!sessionId || !auth.sealedSession || auth.user.id !== account.user || !auth.user.emailVerified ||
         claims.org_id !== accounts.org || claims.role !== role || auth.impersonator) return { ok: false, phase }
     phase = "launch"
-    const browser = await chromium.launch({ timeout: 12000, env: { PATH: env.PATH, HOME: env.HOME } })
+    const browser = await chromium.launch({ timeout: 35000, env: { PATH: env.PATH, HOME: env.HOME } })
     try {
       const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 } })
       await context.route("**/*", route => {

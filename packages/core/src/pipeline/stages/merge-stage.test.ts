@@ -53,6 +53,14 @@ describe("executeMergeStage title", () => {
     expect(out.titleSource).toBe("cover")
   })
 
+  it("uses a part title when the cover read a credit and opus number", () => {
+    const out = executeMergeStage({
+      parseResults: [page("6 Arthur NEY, 3 op.26", "cover"), page("Valdresmarsj")],
+    })
+    expect(out.merged.title).toBe("Valdresmarsj")
+    expect(out.titleSource).toBe("vote")
+  })
+
   it("falls back to the weak vote with no cover or overview", () => {
     const out = executeMergeStage({ parseResults: [page("Loch Lomond"), page("")] })
     expect(out.merged.title).toBe("Loch Lomond")

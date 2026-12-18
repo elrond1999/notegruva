@@ -69,3 +69,40 @@ export function planSplit(suggestion: SplitSuggestion, presentIds: ReadonlySet<s
     groups: pieces.filter((piece) => piece !== keep).map((piece) => piece.fileIds),
   }
 }
+
+/** Old analyses could promote stray OCR to a second piece. Only suppress
+ * when the same substantial header matches the source name on both sides
+ * and none of the competing guesses is repeated on its own pages. */
+export function sharedSourceTitle(
+  suggestion: SplitSuggestion | null,
+  pages: { id: string; originalName: string; ignoredAt?: unknown }[],
+  extracts: ReadonlyMap<string, { ocrText?: string }>,
+): string | null {
+  if (!suggestion) return null
+  const names = new Map(pages.filter(p => !p.ignoredAt).map(p => [p.id, p.originalName]))
+  const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+  const counts = new Map<string, number>()
+  for (const piece of suggestion.pieces) {
+    const hits = new Map<string, number>()
+    let support = 0
+    for (const id of piece.fileIds) {
+      const source = names.get(id)?.split(/[\\/]/).pop()?.split(/\.pdf\b/i)[0]
+      if (!source) continue
+      const lines = (extracts.get(id)?.ocrText ?? "").split(/\r?\n/).slice(0, 12).map(normalize)
+      if (piece.titleGuess && lines.includes(normalize(piece.titleGuess))) support++
+      for (const line of new Set(lines)) {
+        if (line.length >= 8 && /\p{L}/u.test(line) && (normalize(source) + " ").startsWith(line + " ")) {
+          hits.set(line, (hits.get(line) ?? 0) + 1)
+        }
+      }
+    }
+    if (support >= 2) return null
+    for (const [title, n] of hits) {
+      if (n >= Math.ceil(piece.fileIds.length / 2)) counts.set(title, (counts.get(title) ?? 0) + 1)
+    }
+  }
+  const matches = [...counts].filter(([, n]) => n === suggestion.pieces.length)
+  if (matches.length !== 1) return null
+  const title = matches[0][0]
+  return title[0].toUpperCase() + title.slice(1)
+}

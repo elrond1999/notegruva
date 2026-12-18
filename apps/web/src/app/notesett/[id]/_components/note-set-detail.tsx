@@ -179,6 +179,7 @@ interface NoteSetDetailProps {
     ignoredAt: string | null;
     rescanRequestedAt: string | null;
     pageApprovedAt: string | null;
+    missingImage?: boolean;
     hasOriginal?: boolean;
     scanCut?: unknown;
     sortOrder: number;
@@ -276,6 +277,7 @@ export function NoteSetDetail({
     ignoredAt: f.ignoredAt,
     rescanRequestedAt: f.rescanRequestedAt,
     pageApprovedAt: f.pageApprovedAt,
+    missingImage: f.missingImage,
     hasOriginal: f.hasOriginal,
     scanCut: f.scanCut,
     extract: f.extract,
@@ -536,6 +538,7 @@ export function NoteSetDetail({
       ignoredAt: f.ignoredAt,
       rescanRequestedAt: f.rescanRequestedAt,
     pageApprovedAt: f.pageApprovedAt,
+      missingImage: f.missingImage,
       hasOriginal: f.hasOriginal,
       scanCut: f.scanCut,
       extract: f.extract,
