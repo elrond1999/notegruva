@@ -72,3 +72,10 @@ it("accepts a page counter in a small tail only with strong shared evidence", ()
   text.set("9", { ocrText: "Another" })
   expect(sharedSourceTitle(split, pages, text)).toBeNull()
 })
+
+it("retains a separate number when it is part of the source title", () => {
+  const pages = ["a", "b"].map(id => ({ id, originalName: "Example Song 2 scan.pdf" }))
+  const pieces = pages.map(p => ({ fileIds: [p.id], titleGuess: "", confidence: .9 }))
+  const text = new Map(pages.map(p => [p.id, { ocrText: "EXAMPLE SONG  2" }]))
+  expect(sharedSourceTitle({ detectedAt: "", pieces }, pages, text)).toBe("Example song 2")
+})
