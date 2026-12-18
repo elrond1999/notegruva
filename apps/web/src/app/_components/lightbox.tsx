@@ -576,7 +576,7 @@ function Thumb({
         boxSizing: "border-box",
       }}
     >
-      <img
+      {page.cleanStatus === "failed" ? <span aria-label="Behandling feilet">×</span> : <img
         loading="lazy"
         src={edited?.url ?? pageImageSrc(page, "preview")}
         onError={edited?.url ? undefined : fallBackToImageRoute(page.id, "preview", page.updatedAt)}
@@ -588,7 +588,7 @@ function Thumb({
           objectFit: "cover",
           display: "block",
         }}
-      />
+      />}
       <ThumbVerdictMark verdict={verdict} />
       {selected && (
         <span
@@ -979,6 +979,7 @@ function pageImageSources(
   // those show as usual, except for the raw blob in dev.
   if (showRaw && page.hasOriginal) return { src: fileImageUrl(page.id, "original", v) };
   if (showRaw && isDev) return { src: fileImageUrl(page.id, "raw-full", v) };
+  if (page.cleanStatus === "failed" && page.missingImage) return { src: "" };
   if (page.cleanStatus !== "done") {
     return { src: pageImageSrc(page, "raw"), routeSrc: fileImageUrl(page.id, "raw", v) };
   }
@@ -1036,6 +1037,7 @@ function PageImage({
   // Drop the placeholder once the full image is in, so it can never peek out
   // around an image that renders smaller than its box.
   const [loaded, setLoaded] = useState<{ src: string; natural: Box } | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const isLoaded = loaded?.src === src;
   const showPlaceholder = placeholder && !isLoaded;
 
@@ -1102,6 +1104,14 @@ function PageImage({
       ? nameMarkPlace(drawn.sheet, drawn.boxWidth, { yFrac: nameMark.yFrac, side: markSide })
       : null;
 
+  if (!src || failedSrc === src) {
+    return (
+      <div role="status" style={{ color: "white", padding: 24, textAlign: "center" }}>
+        {src ? "Kunne ikke vise bildet. Prøv å åpne siden på nytt." :
+          "Siden mangler bilde. Last opp siden på nytt eller skann den igjen."}
+      </div>
+    );
+  }
   return (
     <div
       ref={rootRef}
@@ -1137,7 +1147,10 @@ function PageImage({
           // the same image once through the org-gated route instead.
           const img = event.currentTarget;
           const route = zooming ? sources.routeZoomSrc : sources.routeSrc;
-          if (!route || img.dataset.routeFallback === "1") return;
+          if (!route || img.dataset.routeFallback === "1" || img.getAttribute("src") === route) {
+            setFailedSrc(src);
+            return;
+          }
           img.dataset.routeFallback = "1";
           img.removeAttribute("srcset");
           img.src = route;
@@ -2099,6 +2112,7 @@ export function Lightbox({
         );
         return pageImageSources(variants[idx], showRaw, editedImages);
       })
+      .filter((image) => image.src !== "")
       // Full-size images on a phone, often on mobile data: only the pages
       // around this one, not the whole set. Moving on warms the next ones.
       .slice(0, touch ? TOUCH_PRELOAD_PAGES : undefined);

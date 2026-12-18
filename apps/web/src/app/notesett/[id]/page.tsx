@@ -126,6 +126,7 @@ export default async function NoteSetPage({
   const initialFiles = fileRows.map(({ createdAt, originalExpiresAt, imageEditedAt, previewBlobUrl, displayBlobUrl, rawBlobUrl, ...f }, i) => ({
     ...f,
     images: imageLinks[i],
+    missingImage: f.status === "failed" && !rawBlobUrl && !f.cleanedBlobUrl,
     hasOriginal: hasLiveOriginal(originalExpiresAt),
     fileSize: f.fileSize,
     ignoredAt: f.ignoredAt?.toISOString() ?? null,
