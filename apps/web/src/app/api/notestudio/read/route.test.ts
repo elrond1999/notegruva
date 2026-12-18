@@ -190,3 +190,16 @@ it("moves homr's empty boundary measures without dropping rests", () => {
   expect(xml).toContain('<ending number="1" type="stop"/><repeat direction="backward"/>')
   expect(measureCount(cleanHomrPage(page.replace("</part>", rest + "</part>")))).toBe(2)
 })
+
+it.each(["homr", "openai"])("only queues the reviewed subset with %s", async (source) => {
+  const token = crypto.randomUUID()
+  const selection = [{ id: "v", pages: ["a", "b"], include: ["b"] }]
+  for (const include of [[], ["a", "a"], ["b", "a"], ["foreign"]]) {
+    expect((await order({ source, selection: [{ ...selection[0], include }] })).status).toBe(409)
+  }
+  const { quote } = await (await order({ action: "quote", source, selection, token })).json()
+  expect((await order({ source, selection, token, quote })).status).toBe(202)
+  expect(f.insert).toHaveBeenCalledWith([
+    expect.objectContaining({ pages: ["b"], details: expect.objectContaining({ assigned: ["a", "b"] }) }),
+  ])
+})

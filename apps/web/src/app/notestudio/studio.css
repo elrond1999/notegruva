@@ -739,3 +739,14 @@
   min-height: 34px;
   font-size: 14px;
 }
+.ns-grid > div:has(.ns-store-tuning) {
+  flex-wrap: wrap;
+}
+.ns-grid > div > button.ns-store-tuning {
+  width: auto;
+  background: var(--pale);
+}
+.ns-review summary {
+  cursor: pointer;
+  padding: 6px 0;
+}

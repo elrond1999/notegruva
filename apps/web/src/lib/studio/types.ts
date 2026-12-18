@@ -52,3 +52,11 @@ export function shiftFor(name: string, key: string, clef?: string) {
         : -9
   return k === "F" ? -7 : 0
 }
+
+// A subset may only omit pages. Never allow foreign, reordered or repeated IDs.
+export function pageSubset(all: string[], pages: unknown): pages is string[] {
+  if (!Array.isArray(pages) || !pages.length || pages.length > all.length) return false
+  let i = 0
+  for (const p of all) if (p === pages[i]) i++
+  return i === pages.length && new Set(pages).size === pages.length
+}

@@ -1,0 +1,3 @@
+- [x] Check ordered page subsets and stale assignments
+- [x] Test approval, source selection and playback with existing scores
+- [x] Compare repeat positions before shortening rests

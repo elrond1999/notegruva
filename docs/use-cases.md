@@ -649,6 +649,8 @@ ExternalBulkSync
 (Searching, browsing, and sharing parts with musicians are the *destination archive's* job, not Notegruva's — this tool's responsibility ends once a set is synced.)
 
 ### Notestudio
+Directors can review source pages before ordering, exclude duplicates, audition accidental corrections, select them individually and save tuning or corrections as approved part versions. Earlier versions remain available. Reopening a part and assembling a new score prefer the approved version.
+
 In Notestudio the mixer adjusts each pitched part by semitones for playback. A score can highlight possible clashes for review. Written notes stay intact.
 
 From the player, **Tilbake til Notestudio** shows the same selection of voices and versions. **Fortsett i spilleren** returns to the current work, including unsaved edits in this tab. From the list, **Tilbake til notesettet** leaves the studio. Directors can use **Rediger tittel** to correct the title of the whole set.

@@ -160,6 +160,25 @@ describe.skipIf(!hasTestDb)("studio library", () => {
     const saved = await library(set, "test-org", false)
     expect(saved!.versions).toHaveLength(3)
     expect(saved!.versions.find((r) => r.approved)?.id).toBe("job")
+    const correction = {
+      voice: voice.id,
+      parent: "job",
+      approved: "job",
+      xml: xml.replace("<chromatic>-2", "<chromatic>-3"),
+    }
+    const correct = (items: object[]) => post({ action: "correct", items })
+    expect((await correct([correction, correction])).status).toBe(400)
+    expect((await correct([{ ...correction, parent: "other" }])).status).toBe(409)
+    const outcome = await correct([correction])
+    expect(outcome.status).toBe(200)
+    const { ids } = await outcome.json()
+    expect((await correct([correction])).status).toBe(409)
+    const after = await library(set, "test-org", true)
+    expect(after!.versions.filter((v) => v.approved).map((v) => v.id)).toEqual(ids)
+    const read = (id: string) =>
+      GET(new Request("https://example.org/?set=" + set + "&version=" + id)).then((res) => res.text())
+    expect(await read(ids[0])).toContain("<chromatic>-3")
+    expect(await read("job")).toBe(xml)
     await db.insert(studioVersions).values({ ...job, id: "failed" })
     send.mockRejectedValueOnce(Error("unavailable"))
     await drain()
@@ -223,5 +242,15 @@ describe.skipIf(!hasTestDb)("studio library", () => {
     })
     expect(result.find((r) => r.id === "lost")?.status).toBe("failed")
     expect(send.mock.calls.at(-1)?.[0].prompt).toContain("3 written measures across ALL pages")
+    const pages = [voice.pages[1]]
+    const single = await planVoice(set, "local", { ...voice, pages }, true)
+    send.mockClear()
+    await db
+      .insert(studioVersions)
+      .values({ ...job, id: "subset", pages, details: { assigned: voice.pages, plan: single.plan } })
+    await drain()
+    expect(send).toHaveBeenCalledOnce()
+    const selected = (await library(set, "test-org", true))!.versions.find((r) => r.id === "subset")
+    expect(selected).toMatchObject({ status: "ready", pages, bars: 1 })
   })
 })
