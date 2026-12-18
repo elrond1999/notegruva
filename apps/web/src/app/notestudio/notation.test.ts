@@ -49,3 +49,16 @@ it("ends the previous tie before starting another on the same note", () => {
   for (const type of ["tie", "tied"])
     expect(result(type).map((t) => t.getAttribute("type"))).toEqual(["stop", "start"])
 })
+it("ignores orphan tremolo marks on the display copy", () => {
+  const note = (type: string) =>
+    eighth.replace(
+      "</note>",
+      `<notations><ornaments><tremolo type="${type}">3</tremolo></ornaments></notations></note>`,
+    )
+  expect(
+    render(note("stop") + note("start") + note("stop") + note("start"))("tremolo").map((t) =>
+      t.getAttribute("type"),
+    ),
+  ).toEqual(["start", "stop"])
+  expect(render(note("start") + eighth + note("stop"))("tremolo")).toHaveLength(0)
+})

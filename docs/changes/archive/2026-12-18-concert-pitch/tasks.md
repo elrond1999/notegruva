@@ -1,0 +1,3 @@
+- [x] Resolve transpositions and accidentals
+- [x] Add mixer and review controls
+- [x] Test two arrangements

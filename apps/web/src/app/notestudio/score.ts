@@ -1,3 +1,4 @@
+import { keyAlter } from "./key-signature"
 import { signs, type Signs } from "./navigation"
 const value = (el: Element, tag: string) => el.querySelector(tag)?.textContent ?? ""
 export const steps = ["C", "D", "E", "F", "G", "A", "B"]
@@ -20,6 +21,7 @@ export type Hit = {
   voice: string
   step: string
   octave: number
+  keyHint?: number
   alter: number
   shift: number
   drum: boolean
@@ -59,6 +61,7 @@ export function readScore(xml: string): Score {
     fff: 1.28,
   }
   let divisions = 1,
+    fifths = 0,
     meter = 4,
     shift = 0,
     serial = 0
@@ -101,6 +104,7 @@ export function readScore(xml: string): Score {
         divisions = Number(value(el, "divisions")) || divisions
         if (el.querySelector("time > beats"))
           meter = (Number(value(el, "beats")) * 4) / Number(value(el, "beat-type")) || meter
+        if (el.querySelector("key")) fifths = Number(value(el, "fifths"))
         if (el.querySelector("transpose"))
           shift = Number(value(el, "chromatic")) + 12 * Number(value(el, "octave-change"))
         continue
@@ -130,6 +134,7 @@ export function readScore(xml: string): Score {
         shift,
         step: value(el, "step") || value(el, "display-step") || "C",
         octave: Number(value(el, "octave") || value(el, "display-octave") || 4),
+        keyHint: el.querySelector("accidental") ? undefined : keyAlter(value(el, "step"), fifths),
         alter: Number(value(el, "alter")),
         rest: !!el.querySelector("rest"),
         drum: !!el.querySelector("unpitched"),

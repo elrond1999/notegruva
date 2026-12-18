@@ -66,6 +66,22 @@ export function prepareNotation(doc: Document) {
       pulse = 1
     for (const measure of elements(part, "measure")) {
       const notes = elements(measure, "note")
+      // Verovio expects a double tremolo to join consecutive notes of one voice.
+      const pending = new Map<string, Element>()
+      for (const note of notes) {
+        if (first(note, "chord")) continue
+        const voice = (text(note, "staff") ?? "1") + "/" + (text(note, "voice") ?? "1")
+        const trem = first(note, "tremolo")
+        const last = pending.get(voice)
+        pending.delete(voice)
+        if (trem?.getAttribute("type") === "stop") {
+          if (!last) trem.parentNode?.removeChild(trem)
+          continue
+        }
+        if (last) last.parentNode?.removeChild(last)
+        if (trem?.getAttribute("type") === "start") pending.set(voice, trem)
+      }
+      for (const t of pending.values()) t.parentNode?.removeChild(t)
       notes.forEach(drawTies)
       divisions = Number(text(measure, "divisions")) || divisions
       const time = first(measure, "time")

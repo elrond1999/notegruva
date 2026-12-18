@@ -649,6 +649,8 @@ ExternalBulkSync
 (Searching, browsing, and sharing parts with musicians are the *destination archive's* job, not Notegruva's — this tool's responsibility ends once a set is synced.)
 
 ### Notestudio
+In Notestudio the mixer adjusts each pitched part by semitones for playback. A score can highlight possible clashes for review. Written notes stay intact.
+
 From the player, **Tilbake til Notestudio** shows the same selection of voices and versions. **Fortsett i spilleren** returns to the current work, including unsaved edits in this tab. From the list, **Tilbake til notesettet** leaves the studio. Directors can use **Rediger tittel** to correct the title of the whole set.
 
 Members can edit dynamics, hairpins, slurs, ties, accents, staccato, rehearsal marks and line breaks in a part. They can switch between the written systems and automatic layout.
