@@ -1,3 +1,4 @@
+import { drums, pitchedPercussion, timbre } from "./instruments"
 import type { Visit } from "./navigation"
 import { createMix, drum as strike } from "./mix"
 import { sampleNote, loadSamples } from "./samples"
@@ -72,6 +73,23 @@ function audio() {
   void context.resume()
   return context
 }
+const balance: Record<string, number> = {
+  Piccolo: 0.43,
+  Fløyte: 0.75,
+  Obo: 0.69,
+  Baryton: 0.82,
+  Altsaksofon: 0.8,
+  Tenorsaksofon: 0.84,
+  Klokkespill: 0.62,
+  Xylofon: 1.15,
+  Cymbal: 0.76,
+  Hengecymbal: 1.25,
+  Kubjelle: 0.85,
+  Tamburin: 0.95,
+  Skarptromme: 1.32,
+  Stortromme: 1.68,
+  Fløytesignal: 0.26,
+}
 function sound(
   ctx: AudioContext,
   out: AudioNode,
@@ -82,18 +100,25 @@ function sound(
   written: boolean,
 ) {
   const gain = ctx.createGain()
-  const drum = h.drum || track.sound === "Slagverk"
-  const snare = drum && h.voice === "1"
+  const name = timbre(track.sound, h)
+  const drum = drums.includes(name)
+  const snare = name !== "Stortromme" && name !== "Tomtom"
   // Small, repeatable differences in ensemble attacks avoid phase-locked unisons.
   if (!drum && track.pan !== undefined)
     start += 0.001 * (Math.abs(Math.round(track.pan * 100) + h.bar * 3 + Math.round(h.beat * 4)) % 11)
-  const length = Math.max(0.07, seconds * (h.staccato ? 0.44 : h.accent ? 0.87 : 0.97))
+  const length = Math.max(
+    pitchedPercussion.includes(name) && !h.staccato ? 0.38 : 0.07,
+    seconds * (h.staccato ? 0.44 : h.accent ? 0.87 : 0.97),
+  )
   const weight = h.beat === 0 ? 1.04 : h.beat % 1 ? 0.94 : 1
-  const peak = (track.sound === "Fløyte" ? 0.43 : 1) * (h.accent ? 0.192 : 0.155) * weight * (h.dynamic ?? 1)
-  if (drum) gain.gain.value = peak * (snare ? 1.9 : 1.7)
+  const peak = (balance[name] ?? 1) * (h.accent ? 0.192 : 0.155) * weight * (h.dynamic ?? 1)
+  if (drum) gain.gain.value = peak
   else {
     gain.gain.setValueAtTime(0, start)
-    gain.gain.linearRampToValueAtTime(peak, start + (h.accent ? 0.009 : 0.016))
+    gain.gain.linearRampToValueAtTime(
+      peak,
+      start + (pitchedPercussion.includes(name) ? 0.002 : h.accent ? 0.009 : 0.016),
+    )
     gain.gain.exponentialRampToValueAtTime(
       peak * (h.accent ? 0.7 : 0.8),
       start + length - Math.min(0.065, length * 0.32),
@@ -106,8 +131,12 @@ function sound(
   pan.pan.value = track.pan ?? 0
   gain.connect(channel).connect(pan).connect(out)
   const shift = written ? 0 : (track.transpose ?? h.shift)
-  if (!drum && sampleNote(ctx, gain, track.sound, midi(h.step, h.octave, h.alter) + shift, start, length))
-    return
+  if (drum) {
+    const velocity = h.accent ? 119 : weight === 1.04 ? 103 : 79
+    if (sampleNote(ctx, gain, name, velocity, start, 3)) return
+    gain.gain.value = peak * (snare ? 1.9 : 1.7)
+  }
+  if (!drum && sampleNote(ctx, gain, name, midi(h.step, h.octave, h.alter) + shift, start, length)) return
   if (drum) {
     const node = ctx.createBufferSource()
     node.buffer = strike(ctx, snare, h.bar + Math.round(h.beat * 2))
@@ -125,7 +154,7 @@ function sound(
           ? [0, 1, 0.78, 0.51, 0.34, 0.19, 0.14, 0.08]
           : track.sound === "Bass"
             ? [0, 1, 0.94, 0.64, 0.4, 0.23, 0.14]
-            : track.sound === "Saksofon"
+            : track.sound.endsWith("saksofon")
               ? [0, 1, 0.75, 0.37, 0.25, 0.18, 0.07]
               : track.sound === "Kornett"
                 ? [0, 1, 0.55, 0.28, 0.21, 0.14, 0.08, 0.05]

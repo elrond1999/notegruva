@@ -6,6 +6,7 @@ import { savePdf } from "./pdf"
 import { unpitched, previewKeys, adjust, clashes, metadata, shifts, withShift } from "./pitch"
 import { correctedXML, percussionRepair } from "./corrections"
 import { pageSubset } from "@/lib/studio/types"
+import { instrument, sounds } from "./instruments"
 import { seat } from "./mix"
 import { dynamics, editMark, editSpan, marksAt, spans, type Mark, type Span } from "./expression"
 import { sequence } from "./navigation"
@@ -94,20 +95,6 @@ function download(xml: string, name: string) {
 const samples: Part[] = []
 function pageImage(id: string) {
   return "/api/files/" + encodeURIComponent(id) + "/image?variant=cleaned&inline=1"
-}
-function instrument(name: string, xml: string) {
-  if (xml.includes("<unpitched>")) return "Slagverk"
-  for (const [pattern, sound] of [
-    [/cornet|kornett|trump/i, "Kornett"],
-    [/piccolo|fl[uø]/i, "Fløyte"],
-    [/clarinet|klarinett/i, "Klarinett"],
-    [/sax|saksofon/i, "Saksofon"],
-    [/horn/i, "Horn"],
-    [/trombone/i, "Trombone"],
-    [/tuba|bass/i, "Bass"],
-  ] as const)
-    if (pattern.test(name)) return sound
-  return "Piano"
 }
 function StudioTitle({ data, saved }: { data: Library; saved: (value: string) => void }) {
   const [draft, edit] = useState<string | null>(null)
@@ -218,6 +205,7 @@ export default function Studio({ initial }: { initial: Library | null }) {
   const [omitted, omit] = useState(new Set<string>())
   const [preview, setPreview] = useState(false)
   const [tuning, setTuning] = useState<Map<Part, number>>(new Map())
+  const [voices, setVoices] = useState<Record<string, string>>({})
   const [levels, setLevels] = useState<Record<string, { level: number; pan: number }>>({})
   function load(items: Item[], showScore = false) {
     const names = new Set<string>()
@@ -249,7 +237,12 @@ export default function Studio({ initial }: { initial: Library | null }) {
             data?.voices.find((v) => v.id === voice)?.shift,
           ),
           sources: [{ label: "MusicXML", xml }],
-          sound: instrument(name, xml),
+          sound: instrument(
+            item.voice?.startsWith("extra:") ? score.name || name : name,
+            score.name,
+            !!score.unpitched,
+            score.description ?? "",
+          ),
           count: score.bars.length,
         }
       })
@@ -422,6 +415,8 @@ export default function Studio({ initial }: { initial: Library | null }) {
                   setPreview,
                   tuning,
                   setTuning,
+                  voices,
+                  setVoices,
                   levels,
                   setLevels,
                   panel,
@@ -477,6 +472,8 @@ function Workspace({
     tuning: Map<Part, number>
     setTuning: (t: Map<Part, number>) => void
     levels: Record<string, { level: number; pan: number }>
+    voices: Record<string, string>
+    setVoices: (v: Record<string, string>) => void
     setLevels: (v: Record<string, { level: number; pan: number }>) => void
     panel: boolean
     setPanel: (v: boolean) => void
@@ -536,7 +533,10 @@ function Workspace({
     [ds, setDs] = useState(prefs?.ds ?? true)
   const minTempo = Math.min(40, plan.initial),
     maxTempo = Math.max(208, plan.initial)
-  const [sound, setSound] = useState(part.sound)
+  const soundKey = (p: Part) => JSON.stringify([p.group, p.name])
+  const soundFor = (p: Part) => session.voices[soundKey(p)] ?? p.sound
+  const changeSound = (p: Part, v: string) => session.setVoices({ ...session.voices, [soundKey(p)]: v })
+  const sound = soundFor(part)
   const beforePause = useRef(new Map<string, Partial<Hit>>())
   const [undo, setUndo] = useState<string[]>([]),
     [redo, setRedo] = useState<string[]>([])
@@ -573,11 +573,11 @@ function Workspace({
         ? samples.map((p, i) => ({
             name: p.name,
             score: adjust(otherScores[i] ?? score, tuning.get(p) ?? 0),
-            sound: p === part ? sound : p.sound,
+            sound: soundFor(p),
             transpose: p.transpose === undefined ? undefined : p.transpose + (tuning.get(p) ?? 0),
           }))
         : [],
-    [samples, otherScores, score, pilot, sound, part, tuning],
+    [samples, otherScores, score, pilot, session.voices, part, tuning],
   )
   // Use one roadmap for every instrument, even when the marked part is muted.
   const marks = useMemo(
@@ -1284,6 +1284,7 @@ function Workspace({
               onClick={() => {
                 session.setPreview(false)
                 setTuning(new Map())
+                session.setVoices({})
                 setLevels({})
                 session.setRoom(0.52)
               }}
@@ -1327,8 +1328,9 @@ function Workspace({
             </button>
           </div>
           <p>
-            Tonehøyde i halvtoner fra skrevet til klingende tone. Justeringer gjelder i denne fanen til du
-            lagrer en ny godkjent versjon.
+            Klangvalget gjelder i denne fanen. Effektslagverk bruker plasseringen i notesystemet når
+            instrumentnavn mangler. Tonehøyde i halvtoner fra skrevet til klingende tone. Justeringer gjelder
+            i denne fanen til du lagrer en ny godkjent versjon.
           </p>
           <div className="ns-grid">
             {audibleLines.map((t, i) => {
@@ -1355,6 +1357,19 @@ function Workspace({
                   >
                     {t.name}
                   </button>
+                  <select
+                    className="ns-timbre"
+                    aria-label={"Klang for " + t.name}
+                    value={t.sound}
+                    onChange={(e) => changeSound(samples[i], e.target.value)}
+                  >
+                    {sounds.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                        {v === samples[i].sound ? " (auto)" : ""}
+                      </option>
+                    ))}
+                  </select>
                   <label title="Volum">
                     V
                     <input
@@ -1534,21 +1549,10 @@ function Workspace({
           aria-label="Klang"
           value={sound}
           onChange={(e) => {
-            setSound(e.target.value)
+            changeSound(part, e.target.value)
           }}
         >
-          {[
-            "Kornett",
-            "Fløyte",
-            "Horn",
-            "Trombone",
-            "Klarinett",
-            "Saksofon",
-            "Bass",
-            "Orgel",
-            "Slagverk",
-            "Piano",
-          ].map((s) => (
+          {sounds.map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>
@@ -1896,8 +1900,12 @@ function Workspace({
             MIDI.js Soundfonts
           </a>{" "}
           (<a href="https://creativecommons.org/licenses/by/3.0/us/">CC BY 3.0</a>), med tilpasset tonehøyde
-          og volum. Slagverk og orgel er syntetiske. Tempoet er fast. Forslag, triller og fermater tolkes ikke
-          i avspillingen. Pause fortsetter fra starten av takten. Ved samspill følger stemmene en felles
+          og volum.{" "}
+          <a href="/fluid-winds.txt" target="_blank" rel="noreferrer">
+            Utvidet lydbank og slagverk fra FluidR3 GM (MIT)
+          </a>
+          . Orgel og reservelyder er syntetiske. Tempoet er fast. Forslag, triller og fermater tolkes ikke i
+          avspillingen. Pause fortsetter fra starten av takten. Ved samspill følger stemmene en felles
           taktplan. Skanningen følger omtrent riktig linje. Utslag i taktlengde og usikre lesninger er
           kontrollpunkter.
         </p>

@@ -1,3 +1,4 @@
+import { identify, drums, midiDrum, pitchedPercussion } from "./instruments"
 import { measureHints } from "./key-signature"
 import { signs, type Signs } from "./navigation"
 const value = (el: Element, tag: string) => el.querySelector(tag)?.textContent ?? ""
@@ -24,6 +25,8 @@ export type Hit = {
   keyHint?: number
   alter: number
   shift: number
+  instrument?: string
+  clef?: string
   drum: boolean
   rest: boolean
   type: string
@@ -36,7 +39,14 @@ export type Hit = {
   divisions: number
 }
 export type Bar = { signs?: Signs; hits: Hit[]; beats: number; issue: boolean; check: boolean }
-export type Score = { bars: Bar[]; xml: string; title: string; name: string }
+export type Score = {
+  bars: Bar[]
+  xml: string
+  title: string
+  name: string
+  description?: string
+  unpitched?: boolean
+}
 
 export function readScore(xml: string): Score {
   if (xml.length > 3000000 || /<!ENTITY/i.test(xml))
@@ -46,6 +56,19 @@ export function readScore(xml: string): Score {
   if (doc.querySelector("parsererror") || parts.length !== 1)
     throw Error("Velg en ukomprimert MusicXML-fil med én stemme (score-partwise).")
   if (doc.querySelector("image,link,opus")) throw Error("Eksterne ressurser støttes ikke.")
+  const ids = new Map<string, string>()
+  for (const e of doc.querySelectorAll("score-instrument")) {
+    const id = e.getAttribute("id")
+    const sound = identify(value(e, "instrument-name"))
+    if (id && sound && (drums.includes(sound) || pitchedPercussion.includes(sound))) ids.set(id, sound)
+  }
+  for (const e of doc.querySelectorAll("midi-instrument")) {
+    const id = e.getAttribute("id")
+    const sound = midiDrum(Number(value(e, "midi-unpitched")))
+    if (id && sound) ids.set(id, sound)
+  }
+  let cue: string | undefined,
+    clef = ""
   let dynamic = 1
   const wedges = new Map<string, { start: number; factor: number; level: number }>()
   const events: Hit[] = []
@@ -75,6 +98,10 @@ export function readScore(xml: string): Score {
     let hint = measureHints()
     for (const el of m.children) {
       if (el.tagName === "direction") {
+        for (const word of el.querySelectorAll("direction-type > words")) {
+          const label = identify(word.textContent ?? "")
+          if (label && (drums.includes(label) || pitchedPercussion.includes(label))) cue = label
+        }
         const mark = el.querySelector("direction-type > dynamics")?.firstElementChild?.tagName
         if (mark) {
           dynamic = levels[mark] ?? dynamic
@@ -102,6 +129,7 @@ export function readScore(xml: string): Score {
         }
       }
       if (el.tagName === "attributes") {
+        clef = value(el, "sign") || clef
         divisions = Number(value(el, "divisions")) || divisions
         if (el.querySelector("time > beats"))
           meter = (Number(value(el, "beats")) * 4) / Number(value(el, "beat-type")) || meter
@@ -141,6 +169,8 @@ export function readScore(xml: string): Score {
         keyHint: hint(el, fifths),
         alter: Number(value(el, "alter")),
         rest: !!el.querySelector("rest"),
+        clef,
+        instrument: ids.get(el.querySelector("instrument")?.getAttribute("id") ?? "") ?? cue,
         drum: !!el.querySelector("unpitched"),
         dot: !!el.querySelector("dot"),
         type: value(el, "type"),
@@ -168,6 +198,8 @@ export function readScore(xml: string): Score {
     xml: new XMLSerializer().serializeToString(doc),
     title: value(doc.documentElement, "work-title") || value(doc.documentElement, "movement-title"),
     name: value(doc.documentElement, "part-name"),
+    description: value(doc.documentElement, "instrument-name"),
+    unpitched: !!doc.querySelector("unpitched, midi-unpitched") || clef === "percussion",
   }
 }
 
