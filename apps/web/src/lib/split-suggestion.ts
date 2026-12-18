@@ -81,16 +81,21 @@ export function sharedSourceTitle(
   if (!suggestion) return null
   const names = new Map(pages.filter(p => !p.ignoredAt).map(p => [p.id, p.originalName]))
   const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
-  const counts = new Map<string, number>()
+  const counts = new Map<string, number[]>()
+  const total = suggestion.pieces.reduce((n, piece) => n + piece.fileIds.length, 0)
   for (const piece of suggestion.pieces) {
     const hits = new Map<string, number>()
     let support = 0
     for (const id of piece.fileIds) {
       const source = names.get(id)?.split(/[\\/]/).pop()?.split(/\.pdf\b/i)[0]
       if (!source) continue
-      const lines = (extracts.get(id)?.ocrText ?? "").split(/\r?\n/).slice(0, 12).map(normalize)
+      const raw = (extracts.get(id)?.ocrText ?? "").split(/\r?\n/).slice(0, 12)
+      const lines = raw.map(normalize)
       if (piece.titleGuess && lines.includes(normalize(piece.titleGuess))) support++
-      for (const line of new Set(lines)) {
+      // A page number in a separate column can end up on the title line.
+      // Keep the full line for checking competing titles and numbered works.
+      const headers = raw.map(line => normalize(line.replace(/\s{2,}\d{1,3}\s*$/, "")))
+      for (const line of new Set([...lines, ...headers])) {
         if (line.length >= 8 && /\p{L}/u.test(line) && (normalize(source) + " ").startsWith(line + " ")) {
           hits.set(line, (hits.get(line) ?? 0) + 1)
         }
@@ -98,10 +103,17 @@ export function sharedSourceTitle(
     }
     if (support >= 2) return null
     for (const [title, n] of hits) {
-      if (n >= Math.ceil(piece.fileIds.length / 2)) counts.set(title, (counts.get(title) ?? 0) + 1)
+      counts.set(title, [...(counts.get(title) ?? []), n])
     }
   }
-  const matches = [...counts].filter(([, n]) => n === suggestion.pieces.length)
+  const matches = [...counts].filter(([, hits]) => {
+    if (hits.length !== suggestion.pieces.length) return false
+    if (hits.every((n, i) => n * 2 >= suggestion.pieces[i].fileIds.length)) return true
+    // A small tail can include separately uploaded pages. Require strong
+    // support overall and a matching source and header in every piece.
+    const matched = hits.reduce((a, b) => a + b, 0)
+    return matched >= 5 && matched * 3 >= total * 2
+  })
   if (matches.length !== 1) return null
   const title = matches[0][0]
   return title[0].toUpperCase() + title.slice(1)

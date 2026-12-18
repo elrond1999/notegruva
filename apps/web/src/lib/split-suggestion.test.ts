@@ -54,3 +54,21 @@ it("recognizes a shared scanned title across stale, uncorroborated split guesses
   text.set("d", { ocrText: "More noise" })
   expect(sharedSourceTitle(split, pages, text)).toBeNull()
 })
+
+it("accepts a page counter in a small tail only with strong shared evidence", () => {
+  const ids = Array.from({ length: 10 }, (_, i) => String(i))
+  const pages = ids.map((id, i) => ({ id, originalName: i < 8 ? "Example Song scan.pdf" : "Extra.pdf" }))
+  const split = { detectedAt: "", pieces: [
+    { fileIds: ids.slice(0, 7), titleGuess: "Noise", confidence: .9 },
+    { fileIds: ids.slice(7), titleGuess: "Another", confidence: .9 },
+  ] }
+  const text = new Map(ids.slice(0, 7).map(id => [id, { ocrText: "EXAMPLE SONG" }]))
+  expect(sharedSourceTitle(split, pages, text)).toBeNull()
+  text.set("7", { ocrText: "EXAMPLE SONG 2" })
+  expect(sharedSourceTitle(split, pages, text)).toBeNull()
+  text.set("7", { ocrText: "EXAMPLE SONG  2" })
+  expect(sharedSourceTitle(split, pages, text)).toBe("Example song")
+  text.set("8", { ocrText: "Another" })
+  text.set("9", { ocrText: "Another" })
+  expect(sharedSourceTitle(split, pages, text)).toBeNull()
+})
