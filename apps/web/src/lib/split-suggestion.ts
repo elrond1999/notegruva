@@ -94,9 +94,12 @@ export function sharedSourceTitle(
       if (piece.titleGuess && lines.includes(normalize(piece.titleGuess))) support++
       // A page number in a separate column can end up on the title line.
       // Keep the full line for checking competing titles and numbered works.
-      const headers = raw.map(line => normalize(line.replace(/\s{2,}\d{1,3}\s*$/, "")))
-      for (const line of new Set([...lines, ...headers])) {
-        if (line.length >= 8 && /\p{L}/u.test(line) && (normalize(source) + " ").startsWith(line + " ")) {
+      const prefix = normalize(source) + " "
+      const headers = raw.map((line, i) => prefix.startsWith(lines[i] + " ")
+        ? lines[i]
+        : normalize(line.replace(/\s{2,}\d{1,3}\s*$/, "")))
+      for (const line of new Set(headers)) {
+        if (line.length >= 8 && /\p{L}/u.test(line) && prefix.startsWith(line + " ")) {
           hits.set(line, (hits.get(line) ?? 0) + 1)
         }
       }
