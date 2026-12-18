@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Button, CheckboxGroup, Flex, RadioGroup, Text } from "@radix-ui/themes"
 import { needsEntryChoice } from "./external-sync"
 import type { ArchiveEntry, EntryTargets, ProposedVoice, SetMatch, SyncChanges } from "./external-sync"
+import { addedLine, isResync, joinNames, partName, replacedLines, resyncCountLine, sentLine } from "./sync-changes-text"
 import { SyncFlowCard } from "./sync-flow-card"
 
 /** The radio value for "make a new entry" in the entry choice. */
@@ -169,49 +170,73 @@ function entryDetail(e: ArchiveEntry): string {
   return parts.length > 0 ? `(${parts.join(", ")})` : ""
 }
 
-/** Something is in the entry already: only the difference goes up. */
-function isResync(changes: SyncChanges): boolean {
-  return changes.unchanged > 0 || changes.changed.length > 0
-}
-
+/**
+ * What the upload leaves out comes first and is named voice by voice: that is
+ * what the director must decide on. A file a re-sync replaces is named too,
+ * with what changed in it, since it swaps what the musicians already have.
+ * What goes up as it should is only counted. The words are in
+ * `sync-changes-text.ts`.
+ */
 function ChangesSummary({ changes }: { changes: SyncChanges }) {
   const name = (key: string) => changes.names?.[key] ?? partName(key)
+  const inArchive = new Set(changes.heldInArchive ?? [])
   const trimmed = Object.entries(changes.trimmed ?? {})
+  const leftOut = changes.held.length + trimmed.length
+  const sent = changes.added.length + changes.changed.length
+  const replaced = sent > 0 && isResync(changes) ? replacedLines(changes) : null
+  const added = replaced ? addedLine(changes) : null
   return (
-    <Flex direction="column" gap="1">
-      {isResync(changes) && (
-        <Text size="2">
-          <strong>Bare endringene lastes opp.</strong>{" "}
-          {changes.unchanged === 1
-            ? "1 stemme er uendret og blir liggende."
-            : `${changes.unchanged} stemmer er uendret og blir liggende.`}
-        </Text>
+    <Flex direction="column" gap="2">
+      {leftOut > 0 && (
+        <Flex direction="column" gap="1">
+          <Text size="2" weight="bold">
+            Dette lastes ikke opp:
+          </Text>
+          <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+            {changes.held.map((key) => (
+              <li key={key}>
+                <Text size="2">
+                  <strong>{name(key)}</strong>: hele stemmen,{" "}
+                  {inArchive.has(key)
+                    ? "fordi ikke alle sidene er godkjent. Filen som ligger i Styreportalen fra før blir liggende."
+                    : "fordi ingen av sidene er godkjent."}
+                </Text>
+              </li>
+            ))}
+            {trimmed.map(([key, t]) => (
+              <li key={key}>
+                <Text size="2">
+                  <strong>{name(key)}</strong>:{" "}
+                  {t.total - t.sent === 1
+                    ? `1 av ${t.total} sider, fordi den ikke er godkjent.`
+                    : `${t.total - t.sent} av ${t.total} sider, fordi de ikke er godkjent.`}
+                </Text>
+              </li>
+            ))}
+          </ul>
+          <Text size="1" color="gray">
+            Vil du ha dem med, godkjenn sidene i notesettet først.
+          </Text>
+        </Flex>
       )}
-      {changes.added.length > 0 && (
-        <Text size="2">Nye filer: {changes.added.map(name).join(", ")}</Text>
+      {replaced && replaced.length > 0 && (
+        <Flex direction="column" gap="1">
+          <Text size="2" weight="bold">
+            Dette erstattes i Styreportalen:
+          </Text>
+          <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+            {replaced.map((line) => (
+              <li key={line.names.join("|")}>
+                <Text size="2">
+                  <strong>{joinNames(line.names)}</strong>: {line.reason}.
+                </Text>
+              </li>
+            ))}
+          </ul>
+        </Flex>
       )}
-      {changes.changed.length > 0 && (
-        <Text size="2">
-          Erstattes (ny versjon): {changes.changed.map(name).join(", ")}
-        </Text>
-      )}
-      {trimmed.length > 0 && (
-        <Text size="2">
-          <strong>Uten sider som ikke er godkjent:</strong>{" "}
-          {trimmed.map(([key, t]) => `${name(key)} (${t.sent} av ${t.total} sider)`).join(", ")}
-        </Text>
-      )}
-      {changes.held.length > 0 && (
-        <Text size="2">
-          <strong>Holdes tilbake:</strong> {changes.held.map(name).join(", ")}
-        </Text>
-      )}
+      {added && <Text size="2">{added}</Text>}
+      <Text size="2">{replaced ? resyncCountLine(changes) : sentLine(changes, sent, leftOut > 0)}</Text>
     </Flex>
   )
-}
-
-/** A part key as the director reads it: the cover and the score have keys
- *  of their own. */
-function partName(key: string): string {
-  return key === "cover" ? "Forside" : key === "score" ? "Partitur" : key
 }

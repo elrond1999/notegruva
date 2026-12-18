@@ -6,6 +6,8 @@ export interface SlotInstrument {
   key?: string
   voice?: number
   clef?: Clef
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string
 }
 
 /**
@@ -21,8 +23,12 @@ export interface SlotInstrument {
  * vanished as a duplicate. Baritone and euphonium keep the clef out of the
  * slot (`hasVariableClef`): their clef is often only template-detected on one
  * of two scans, and voice-dedupe's own clef guard handles them.
+ *
+ * In a flex set the part counts too: "Part 3 in F" and "Part 4 in F" are both
+ * horn music, and never scans of one page.
  */
 export function voiceSlot(inst: SlotInstrument): string {
   const base = `${inst.name}|${inst.key ?? ""}|${inst.voice ?? 1}`
-  return inst.name && !hasVariableClef(inst.name) ? `${base}|${inst.clef ?? ""}` : base
+  const slot = inst.name && !hasVariableClef(inst.name) ? `${base}|${inst.clef ?? ""}` : base
+  return inst.part ? `${slot}|part ${inst.part}` : slot
 }

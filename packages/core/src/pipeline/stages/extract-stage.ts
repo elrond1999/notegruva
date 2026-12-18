@@ -1,7 +1,7 @@
 import sharp from "sharp"
 import { scannerLabel } from "./scanner-label.js"
 import { hasSoftStaffLines } from "./scan-focus.js"
-import type { Clef, MarginLine } from "@notegruva/parser"
+import type { Clef, MarginLine, TurnedLine } from "@notegruva/parser"
 import type { OcrProvider } from "@notegruva/ocr"
 import type { VlmProvider } from "@notegruva/vlm"
 import { detectWithPaddle } from "@notegruva/ocr"
@@ -10,10 +10,11 @@ import { detectWithVision } from "../../vlm-tasks/index.js"
 import { detectMusicalSymbols } from "@notegruva/ocr"
 import { projectionProfile } from "@notegruva/image"
 import { computeDHash } from "@notegruva/image"
-import { detectPhotoRegions, maskPhotoRegions, measureStaffWidth } from "@notegruva/image"
+import { detectPhotoRegions, getImageOps, maskPhotoRegions, measureStaffWidth } from "@notegruva/image"
 import { timed, type TimingContext } from "@notegruva/telemetry"
 import type { ImageType } from "../../clean/types.js"
 import { readMarginLines } from "./margin-lines.js"
+import { readTurnedLines } from "./turned-lines.js"
 
 function lineHeight(box: number[][]): number {
   // box is 4 corners: [top-left, top-right, bottom-right, bottom-left]
@@ -30,6 +31,16 @@ function lineCenterY(box: number[][]): number {
 function lineCenterX(box: number[][]): number {
   // Average of top-left X and top-right X
   return (box[0][0] + box[1][0]) / 2
+}
+
+/** Where a line stands across the page, from its box. Nothing without one. */
+function acrossPage(box: number[][] | undefined, scale = 1): Pick<OcrLine, "centerX" | "left" | "right"> {
+  if (!box) return {}
+  return {
+    centerX: lineCenterX(box) * scale,
+    left: Math.min(box[0][0], box[3][0]) * scale,
+    right: Math.max(box[1][0], box[2][0]) * scale,
+  }
 }
 
 /**
@@ -64,6 +75,10 @@ export interface OcrLine {
    *  tell a left-margin part label from a centered title — the distinction
    *  multi-song suite pages need. */
   centerX?: number
+  /** Where the line starts and ends (page pixels), on the same lines as
+   *  `centerX`. Absent on results stored before 2026-12-11. */
+  left?: number
+  right?: number
 }
 
 export interface MusicRegion {
@@ -78,13 +93,12 @@ export interface ExtractStageInput {
   foregroundHeader?: Buffer
   /** Cleaned image as a PNG buffer (from the clean stage result). */
   cleanedBuffer: Buffer
-  /** When true, use Vision AI for symbol detection instead of template matching only. */
-  forceVision?: boolean
   /** Page classification from the orient stage. When "cover", PaddleOCR is
    *  prone to returning garbage (light grey italic serif text inside a photo
    *  collage gets misread as fragments of the rotated handwriting in the
    *  thumbnails). The extract stage uses this hint to fall back to Vision OCR
-   *  whenever Paddle's output looks too thin to be the real page text. */
+   *  (a vision model on our own machines, when one is installed) whenever
+   *  Paddle's output looks too thin to be the real page text. */
   imageType?: ImageType
   /** Optional OCR provider override. Defaults to the Paddle workhorse
    *  (`detectWithPaddle`). Used by tests and future per-run provider selection;
@@ -114,6 +128,10 @@ export interface ExtractStageOutput {
   /** Rightmost OCR box extent (page pixels). 0 when OCR found nothing.
    *  Denominator for normalizing per-line `centerX`. */
   pageWidth?: number
+  /** The size of the image that was read. `pageWidth` and `pageHeight` are only
+   *  how far text reaches. Absent on results stored before 2026-12-11. */
+  imageWidth?: number
+  imageHeight?: number
   /** How clef/key symbols were detected: template matching, Vision AI, or not at all */
   symbolSource: SymbolDetectionSource
   /** Clef identified from the first staff system via template matching. Used as
@@ -143,9 +161,14 @@ export interface ExtractStageOutput {
    *  (`readMarginLines`): what runs up the edge, such as the order line a
    *  sheet-music store prints on every page it sells ("Ordrenummer
    *  000049457 <buyer> <email> ..."). Kept as read; `marginFingerprints` in
-   *  @notegruva/parser reads the order number from it. Absent on results
-   *  stored before 2026-11-20. */
+   *  @notegruva/parser reads the order number from it. Empty when the margins
+   *  hold no text, absent when they were not read. */
   marginLines?: MarginLine[]
+  /** Text OCR read with the page turned 90°, -90° and 180°
+   *  (`readTurnedLines`), such as staff labels printed on their side. Kept
+   *  apart from `rawLines`: on a page without such text the turned passes
+   *  read the music as letters. Absent when they were not read. */
+  turnedLines?: TurnedLine[]
 }
 
 /**
@@ -190,7 +213,11 @@ function mergeVisionWithPaddle(
         height: paddleLines[bestIdx].height,
         centerY: paddleLines[bestIdx].centerY,
         ...(paddleLines[bestIdx].centerX !== undefined
-          ? { centerX: paddleLines[bestIdx].centerX }
+          ? {
+              centerX: paddleLines[bestIdx].centerX,
+              left: paddleLines[bestIdx].left,
+              right: paddleLines[bestIdx].right,
+            }
           : {}),
       }
     }
@@ -663,6 +690,19 @@ const PHOTO_MASK_COVERAGE_THRESHOLD = 0.08
 const PHOTO_MASK_COVERAGE_CEILING = 0.5
 
 /**
+ * The parts of extract's result that older pages lack, read from the cleaned
+ * page: the margin text with its places, and the image's size. Throws when the
+ * page cannot be read. For `pnpm ops read-margins`.
+ */
+export async function readPageMargins(
+  page: Buffer,
+  runOcr: (input: Buffer) => Promise<PaddleLine[]> = detectWithPaddle,
+): Promise<Required<Pick<ExtractStageOutput, "marginLines" | "imageWidth" | "imageHeight">>> {
+  const { width, height } = await getImageOps().metadata(page)
+  return { marginLines: await readMarginLines(page, runOcr), imageWidth: width, imageHeight: height }
+}
+
+/**
  * Extract stage: OCR the cleaned image and return raw line data.
  * Parsing is deferred to the note-set-level parse stage.
  */
@@ -710,7 +750,7 @@ export async function executeExtractStage(
   // override) replaces it without changing any other behavior.
   const runOcr: (b: Buffer) => Promise<PaddleLine[]> =
     input.ocr ? (b) => input.ocr!.detect(b) : detectWithPaddle
-  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, staffWidth, softStaffLines] = await Promise.all([
+  const [paddleLines, secondaryPasses, templateDetection, musicRegions, imageHash, marginLines, turnedLines, staffWidth, softStaffLines, imageSize] = await Promise.all([
     timed(tctx("ocr.paddle-base", { masked: usePhotoMask }), () => resolvePaddleLines(ocrBuffer, runOcr)),
     timed(tctx("ocr.secondary"), () => resolveSecondaryPaddlePasses(ocrBuffer, runOcr)),
     timed(tctx("symbol.template"), () => detectMusicalSymbols(input.cleanedBuffer).catch(() => null)),
@@ -720,19 +760,29 @@ export async function executeExtractStage(
     timed(tctx("dhash"), () => computeDHash(input.cleanedBuffer).then((h) => h.toString(16))),
     // Missed margin text costs nothing but a tie between pages, so a
     // failure here never fails the page.
-    timed(tctx("ocr.margin"), () => readMarginLines(input.cleanedBuffer, runOcr).catch((): MarginLine[] => [])),
+    timed(tctx("ocr.margin"), () => readMarginLines(input.cleanedBuffer, runOcr).catch((): null => null)),
+    // Missed turned text only keeps a score with labels on their side from
+    // being known as one, so a failure here never fails the page.
+    timed(tctx("ocr.turned"), () => readTurnedLines(input.cleanedBuffer, runOcr).catch((): null => null)),
     // A missing staff width only keeps the page out of music matching, so a
     // failure here never fails the page either.
     timed(tctx("staff-width"), () => measureStaffWidth(input.cleanedBuffer).catch(() => null)),
     timed(tctx("scan-focus"), () => hasSoftStaffLines(input.cleanedBuffer).catch(() => false)),
+    getImageOps().metadata(input.cleanedBuffer).catch(() => null),
   ])
-  const marginMeta = marginLines.length > 0 ? { marginLines } : {}
+  const marginMeta = {
+    // An empty list says the margins were read. A result without it is from
+    // before they were stored, or the read failed (`pnpm ops read-margins`).
+    ...(marginLines ? { marginLines } : {}),
+    ...(turnedLines ? { turnedLines } : {}),
+    ...(imageSize ? { imageWidth: imageSize.width, imageHeight: imageSize.height } : {}),
+  }
 
   const basePaddleOcrLines: OcrLine[] = paddleLines.map((l) => ({
     text: l.text,
     height: l.box ? lineHeight(l.box) : 0,
     centerY: l.box ? lineCenterY(l.box) : 0,
-    ...(l.box ? { centerX: lineCenterX(l.box) } : {}),
+    ...acrossPage(l.box),
   }))
   const pageHeight = paddleLines.reduce(
     (max, l) => (l.box ? Math.max(max, l.box[2][1], l.box[3][1]) : max),
@@ -763,7 +813,7 @@ export async function executeExtractStage(
         text: l.text,
         height: l.box ? lineHeight(l.box) * scale : 0,
         centerY: l.box ? lineCenterY(l.box) * scale : 0,
-        ...(l.box ? { centerX: lineCenterX(l.box) * scaleX } : {}),
+        ...acrossPage(l.box, scaleX),
       })),
     )
     mergedSecondaryRawLines = mergedSecondaryRawLines
@@ -779,8 +829,8 @@ export async function executeExtractStage(
       ? templateDetection.clef.clef
       : undefined
 
-  // Vision AI when explicitly requested, or as a cover-page fallback when
-  // PaddleOCR returns suspiciously little text. Light-grey italic serif text
+  // Vision OCR as a cover-page fallback when PaddleOCR returns
+  // suspiciously little text. Light-grey italic serif text
   // on cover pages (esp. inside photo collages) often defeats Paddle, leaving
   // the title and credits unreadable downstream. A real cover carries dozens
   // of letters across title + subtitle + credits; far less than that signals
@@ -798,7 +848,10 @@ export async function executeExtractStage(
     ? { photoRegionsMasked: photoDetection.regions.length }
     : {}
 
-  if (input.forceVision || paddleLooksThinForCover || photoMaskedCover) {
+  // The vision model is one on our own machines (`@notegruva/vlm`): a page
+  // never goes to a model vendor. None is installed, so today this answers
+  // null and Paddle's reading stands.
+  if (paddleLooksThinForCover || photoMaskedCover) {
     const visionText = await timed(tctx("ocr.vision"), () =>
       detectWithVision(ocrBuffer, input.vlm, input.context),
     ).catch(() => null)
@@ -808,7 +861,7 @@ export async function executeExtractStage(
       // avoids attaching wrong heights to real lines. The photo-masked-cover
       // path keeps the Paddle merge: it has reliable boxes after masking and
       // we want to preserve them for downstream layout heuristics.
-      const useVisionOnly = paddleLooksThinForCover && !input.forceVision && !photoMaskedCover
+      const useVisionOnly = paddleLooksThinForCover && !photoMaskedCover
       const mergedLines = useVisionOnly
         ? buildLinesFromVisionOnly(visionText, pageHeight)
         : mergeVisionWithPaddle(visionText, basePaddleOcrLines, pageHeight)

@@ -13,6 +13,9 @@
  * set look like more than one piece?) and prints the pieces it would suggest
  * with each boundary's evidence, or the fact that it found one piece.
  *
+ * `--parsed <regex>` prints every instrument the parser read on each page
+ * whose entries match (key, voice, flex part), before analysis picks one.
+ *
  * `--drop <regex>` removes every OCR line that matches before the replay.
  * Use it to test a suspected cause: "would this page be right if the title
  * line were not read as an instrument?".
@@ -58,6 +61,7 @@ interface Row {
   imageHash?: string | null
   detectedClef?: AnalyzeFileInput["detectedClef"] | null
   imageType?: AnalyzeFileInput["imageType"] | null
+  turnedLines?: AnalyzeFileInput["turnedLines"] | null
   isDuplicate: boolean
 }
 
@@ -83,6 +87,7 @@ async function main() {
       'imageHash', sr.result->>'imageHash',
       'detectedClef', sr.result->>'detectedClef',
       'imageType', f.clean_analysis->>'imageType',
+      'turnedLines', sr.result->'turnedLines',
       'isDuplicate', (f.duplicate_of_id IS NOT NULL)
     ))
     FROM stage_runs sr JOIN files f ON f.id = sr.file_id
@@ -118,6 +123,7 @@ async function main() {
       imageHash: r.imageHash ?? undefined,
       imageType: r.imageType ?? undefined,
       detectedClef: r.detectedClef ?? undefined,
+      turnedLines: r.turnedLines ?? undefined,
     })),
   })
 
@@ -140,6 +146,23 @@ async function main() {
     for (const [i, r] of parsed.results.entries()) {
       const row = rows[i]
       console.log(`${(row?.name ?? r.fileId).padEnd(55)} ${row?.isDuplicate ? "dup" : "   "} ${String(r.parseResult.pageType).padEnd(11)} ${JSON.stringify(r.parseResult.title)}`)
+    }
+  }
+
+  // `--parsed <regex>`: every instrument entry the parser read per page (before
+  // analysis picks one), with key, voice and flex part, for pages where one
+  // matches. Shows cue names ("Flute" inside a trumpet part) that stop the
+  // page-level "Part N in Bb" key from being applied (`attachPartKey`).
+  const parsedAt = process.argv.indexOf("--parsed")
+  if (parsedAt !== -1) {
+    const match = new RegExp(process.argv[parsedAt + 1] ?? ".", "i")
+    const parsed = await executeParseStage({ files: rows.map((r) => ({ ...r, rawLines: r.rawLines ?? undefined })) })
+    console.log("\n== parsed instruments per page ==")
+    for (const [i, r] of parsed.results.entries()) {
+      const entries = r.parseResult.instruments.map((e) => `${e.name}${e.key ? `(${e.key})` : ""} v${e.voice}`)
+      if (!entries.some((e) => match.test(e))) continue
+      const row = rows[i]
+      console.log(`${(row?.name ?? r.fileId).padEnd(55)} ${row?.isDuplicate ? "dup" : "   "} part ${r.parseResult.flexPart ?? "-"}  ${entries.join(", ")}`)
     }
   }
 

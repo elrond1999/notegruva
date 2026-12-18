@@ -27,7 +27,6 @@ import {
   ignoreFile,
   unignoreFile,
   setPageVerdict,
-  rerunVisionOcr,
   rerunAnalysis,
   applyImageEdit,
   storeImageEdit,
@@ -36,10 +35,14 @@ import {
 } from "@/app/notesett/[id]/actions";
 import { errorMessage } from "@/lib/error-message";
 import { isSelectKey, SELECT_KEY_LABEL, selectedCountText, type LightboxSelection } from "./lightbox-selection";
-import { editableImageUrl, fileImageUrl } from "@/lib/file-image";
+import { editableImageUrl, fallBackToImageRoute, fileImageUrl, pageImageSrc } from "@/lib/file-image";
+import { DISPLAY_WIDTH } from "@/lib/image-edit-geometry";
 import type { VoiceHeadingParts } from "@/lib/voice-heading";
 import { LightboxTitle, type VoiceRename } from "@/app/_components/voice-name-editor";
 import { useRouter } from "next/navigation";
+import { useVerdictHandoff } from "@/app/_components/pending-verdicts";
+import { useBackgroundSavesContext } from "@/app/notesett/[id]/_components/use-background-saves";
+import { setCover, setPageCategory, unlinkPage } from "@/app/notesett/[id]/_components/set-view-patches";
 import { ImageEditor } from "@/app/_components/image-editor";
 import type { ImageEdit } from "@/lib/image-edit-geometry";
 import type { RenderFailure, RenderedEdit } from "@/lib/image-edit-render";
@@ -68,6 +71,7 @@ import {
   nextVerdict,
   pageVerdict,
   reviewDone,
+  reviewProgress,
   versionVerdict,
   withPageVerdict,
   type PageVerdict,
@@ -80,9 +84,11 @@ import {
 } from "@/app/_components/use-proximity-preload";
 import { useLightboxLayout } from "@/app/_components/use-lightbox-layout";
 import {
+  containSize,
   nameMarkPlace,
   nextPageEdgeInset,
   pageEdgeInset,
+  type Box,
   type Rect,
 } from "@/app/_components/page-edge-model";
 import { nameSide, printedNameMark, type PrintedNameMark } from "@/lib/printed-name";
@@ -92,6 +98,13 @@ import {
   type SwipeTargets,
 } from "@/app/_components/page-gesture-stage";
 import { keyDirection } from "@/app/_components/direction-keys";
+import { TextGatherMarks } from "@/app/_components/text-gather-marks";
+import { tappedLine } from "@/app/_components/text-gather-model";
+import { TextGatherPanel } from "@/app/_components/text-gather-panel";
+import { useTextGather, type TextGather } from "@/app/_components/use-text-gather";
+
+/** How far from a line of text a finger may land, in pixels. */
+const FINGER_REACH_PX = 14;
 
 /** How many other pages to load ahead on a touch screen. */
 const TOUCH_PRELOAD_PAGES = 8;
@@ -258,87 +271,6 @@ function VoiceCarousel({
       <div
         style={{
           width: "100%",
-          height: LABEL_BAND_H,
-          overflow: "hidden",
-          position: "relative",
-          marginBottom: LABEL_BAND_GAP,
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: trackOffset,
-          }}
-        >
-          {groups.map((g) => {
-            const span = g.endIdx - g.startIdx;
-            const left = g.startIdx * (THUMB_W + THUMB_GAP_H);
-            const width = (span + 1) * THUMB_W + span * THUMB_GAP_H;
-            const lineColor = g.containsActive
-              ? "var(--accent-9)"
-              : "rgba(255, 240, 220, 0.35)";
-            const textColor = g.containsActive
-              ? "rgba(255, 240, 220, 0.95)"
-              : "rgba(255, 240, 220, 0.6)";
-            return (
-              <div
-                key={g.startIdx}
-                style={{
-                  position: "absolute",
-                  left,
-                  width,
-                  top: 0,
-                  bottom: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "flex-end",
-                  padding: touch ? 0 : "0 2px",
-                  boxSizing: "border-box",
-                }}
-              >
-                <span
-                  style={{
-                    color: textColor,
-                    fontSize: 10,
-                    lineHeight: 1.15,
-                    fontWeight: g.containsActive ? 600 : 500,
-                    letterSpacing: "0.02em",
-                    // One thumb is narrow on touch: cut the name, never break a word.
-                    whiteSpace: touch ? "nowrap" : "normal",
-                    wordBreak: touch ? "normal" : "break-word",
-                    overflow: touch ? "hidden" : undefined,
-                    textOverflow: touch ? "ellipsis" : undefined,
-                    textAlign: "center",
-                    textShadow: "0 1px 2px rgba(0,0,0,0.6)",
-                    paddingBottom: 2,
-                    maxWidth: "100%",
-                  }}
-                >
-                  {g.label}
-                </span>
-                <div
-                  style={{
-                    width: "100%",
-                    height: 5,
-                    borderTop: `1px solid ${lineColor}`,
-                    borderLeft: `1px solid ${lineColor}`,
-                    borderRight: `1px solid ${lineColor}`,
-                    borderTopLeftRadius: 3,
-                    borderTopRightRadius: 3,
-                  }}
-                />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div
-        style={{
-          width: "100%",
           height: CAROUSEL_H,
           overflow: "hidden",
           position: "relative",
@@ -404,7 +336,6 @@ function VoiceCarousel({
                         height={THUMB_H}
                         page={v}
                         isActive={isActiveGroup && vi === cellVariantIdx}
-                        isPrimary={v.id === logicalPrimaryId}
                         verdict={versionVerdict(
                           verdictOf(v),
                           verdictOf(item.page),
@@ -420,6 +351,27 @@ function VoiceCarousel({
                       />
                     ))}
                   </div>
+                  {/* How many versions the stack holds, on the stack itself:
+                      a swipe up or down (W/S) moves through them. */}
+                  <span
+                    aria-label={`Versjon ${cellVariantIdx + 1} av ${stackVariants.length}`}
+                    style={{
+                      position: "absolute",
+                      top: 2,
+                      right: 2,
+                      padding: "0 3px",
+                      borderRadius: 3,
+                      background: "rgba(20, 16, 12, 0.8)",
+                      color: "rgba(255, 240, 220, 0.95)",
+                      fontSize: 9,
+                      fontWeight: 600,
+                      lineHeight: "13px",
+                      fontVariantNumeric: "tabular-nums",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    {cellVariantIdx + 1}/{stackVariants.length}
+                  </span>
                 </div>
               );
             }
@@ -430,7 +382,6 @@ function VoiceCarousel({
                 height={THUMB_H}
                 page={item.page}
                 isActive={isActiveGroup}
-                isPrimary={false}
                 verdict={verdictOf(item.page)}
                 selected={isSelected?.(item.page.id) ?? false}
                 onClick={() => {
@@ -441,7 +392,127 @@ function VoiceCarousel({
           })}
         </div>
       </div>
+
+      <div
+        style={{
+          width: "100%",
+          height: LABEL_BAND_H,
+          overflow: "hidden",
+          position: "relative",
+          marginTop: LABEL_BAND_GAP,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: trackOffset,
+          }}
+        >
+          {groups.map((g) => {
+            const span = g.endIdx - g.startIdx;
+            const left = g.startIdx * (THUMB_W + THUMB_GAP_H);
+            const width = (span + 1) * THUMB_W + span * THUMB_GAP_H;
+            const lineColor = g.containsActive
+              ? "var(--accent-9)"
+              : "rgba(255, 240, 220, 0.35)";
+            const textColor = g.containsActive
+              ? "rgba(255, 240, 220, 0.95)"
+              : "rgba(255, 240, 220, 0.6)";
+            return (
+              <div
+                key={g.startIdx}
+                style={{
+                  position: "absolute",
+                  left,
+                  width,
+                  top: 0,
+                  bottom: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "flex-start",
+                  padding: touch ? 0 : "0 2px",
+                  boxSizing: "border-box",
+                }}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    height: 5,
+                    borderBottom: `1px solid ${lineColor}`,
+                    borderLeft: `1px solid ${lineColor}`,
+                    borderRight: `1px solid ${lineColor}`,
+                    borderBottomLeftRadius: 3,
+                    borderBottomRightRadius: 3,
+                  }}
+                />
+                <span
+                  style={{
+                    color: textColor,
+                    fontSize: 10,
+                    lineHeight: 1.15,
+                    fontWeight: g.containsActive ? 600 : 500,
+                    letterSpacing: "0.02em",
+                    // One thumb is narrow on touch: cut the name, never break a word.
+                    whiteSpace: touch ? "nowrap" : "normal",
+                    wordBreak: touch ? "normal" : "break-word",
+                    overflow: touch ? "hidden" : undefined,
+                    textOverflow: touch ? "ellipsis" : undefined,
+                    textAlign: "center",
+                    textShadow: "0 1px 2px rgba(0,0,0,0.6)",
+                    paddingTop: 2,
+                    maxWidth: "100%",
+                  }}
+                >
+                  {g.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
+    </div>
+  );
+}
+
+/** How far the set's page review has come, as a thin strip along the top
+ *  edge: green for approved pages, orange for pages waiting for a new scan.
+ *  Out of the way, but always in view, so a reviewer on a phone knows how
+ *  much is left. */
+function ReviewProgressStrip({
+  approved,
+  rescan,
+  total,
+}: {
+  approved: number;
+  rescan: number;
+  total: number;
+}) {
+  const pct = (n: number) => `${(100 * n) / total}%`;
+  return (
+    <div
+      role="progressbar"
+      aria-label={`${approved} av ${total} sider godkjent`}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={approved}
+      title={`${approved} av ${total} sider godkjent`}
+      style={{
+        position: "absolute",
+        top: "env(safe-area-inset-top, 0px)",
+        left: 0,
+        right: 0,
+        height: 3,
+        display: "flex",
+        background: "rgba(255, 240, 220, 0.12)",
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ width: pct(approved), background: "var(--green-9)", transition: "width 200ms ease" }} />
+      <div style={{ width: pct(rescan), background: "var(--orange-9)", transition: "width 200ms ease" }} />
     </div>
   );
 }
@@ -466,7 +537,6 @@ function Thumb({
   height,
   page,
   isActive,
-  isPrimary,
   verdict,
   selected = false,
   onClick,
@@ -475,18 +545,17 @@ function Thumb({
   height: number;
   page: PageEntry;
   isActive: boolean;
-  isPrimary: boolean;
   verdict: PageVerdict | null;
   /** Ticked in the host's selection: a ✓ in the top corner. */
   selected?: boolean;
   onClick: () => void;
 }) {
   const edited = useContext(EditedImagesContext).get(page.id);
+  // The version the set uses is the one on top of its stack: it needs no
+  // colour of its own, and green means approved everywhere else.
   const border = isActive
     ? "2px solid var(--accent-9)"
-    : isPrimary
-      ? "2px solid var(--green-9)"
-      : "2px solid rgba(255, 240, 220, 0.15)";
+    : "2px solid rgba(255, 240, 220, 0.15)";
   return (
     <button
       onClick={onClick}
@@ -509,7 +578,8 @@ function Thumb({
     >
       <img
         loading="lazy"
-        src={edited?.url ?? fileImageUrl(page.id, "preview", page.updatedAt)}
+        src={edited?.url ?? pageImageSrc(page, "preview")}
+        onError={edited?.url ? undefined : fallBackToImageRoute(page.id, "preview", page.updatedAt)}
         alt=""
         draggable={false}
         style={{
@@ -670,10 +740,29 @@ function MoreActionsMenu({
 }: MoreActionsMenuProps) {
   const router = useRouter();
   const [running, setRunning] = useState(false);
-  const showVisionOcr = variant.extract?.symbolSource !== "vision";
   const isCover = coverFileId === variant.id;
   const isOverview = variant.pageCategory === "overview";
   const isScore = variant.pageCategory === "score";
+  const saves = useBackgroundSavesContext();
+  // "Merk som oversikt" / "Merk som partitur": shown at once and saved
+  // behind on the set's page. A change to the overview starts a new
+  // analysis, which the page follows once the save is in.
+  const setCategory = (category: "overview" | "score" | null) => {
+    const pageId = variant.id;
+    const afterSave = (result: { reanalysisTriggered: boolean }) => {
+      if (result.reanalysisTriggered) onPipelineRestart?.();
+    };
+    if (saves) {
+      saves.save({
+        failText: "Kunne ikke endre sidetypen.",
+        patch: setPageCategory(pageId, category),
+        run: () => updatePageCategory(pageId, category),
+        onSaved: afterSave,
+      });
+      return;
+    }
+    void updatePageCategory(pageId, category).then(afterSave);
+  };
   const { touch, short, narrow } = useLightboxLayout();
   // The row's fourth button: a thumb's height, and only "⋯" where words don't fit.
   const iconOnly = narrow && !short;
@@ -705,17 +794,6 @@ function MoreActionsMenu({
       // The route only queues the pages for the workers and answers at
       // once; the page follows their progress by polling.
       if (!response.ok) return;
-      router.refresh();
-    } finally {
-      setRunning(false);
-    }
-  }
-
-  async function handleVisionOcr() {
-    setRunning(true);
-    onPipelineRestart?.();
-    try {
-      await rerunVisionOcr(variant.id);
       router.refresh();
     } finally {
       setRunning(false);
@@ -782,35 +860,30 @@ function MoreActionsMenu({
         {noteSetId && (
           <>
             <DropdownMenu.Item
-              onSelect={() =>
-                updateCoverFile(noteSetId, isCover ? null : variant.id)
-              }
+              onSelect={() => {
+                const cover = isCover ? null : variant.id;
+                // Shown at once and saved behind on the set's page
+                // (use-background-saves.ts).
+                if (saves) {
+                  saves.save({
+                    failText: "Kunne ikke endre forsiden.",
+                    patch: setCover(cover),
+                    run: () => updateCoverFile(noteSetId, cover),
+                  });
+                } else {
+                  void updateCoverFile(noteSetId, cover);
+                }
+              }}
             >
               {isCover ? "Fjern som forside" : "Merk som forside"}
             </DropdownMenu.Item>
             <DropdownMenu.Item
-              onSelect={async () => {
-                const result = await updatePageCategory(
-                  variant.id,
-                  isOverview ? null : "overview",
-                );
-                if (result.reanalysisTriggered) {
-                  onPipelineRestart?.();
-                }
-              }}
+              onSelect={() => setCategory(isOverview ? null : "overview")}
             >
               {isOverview ? "Fjern oversikt" : "Merk som oversikt"}
             </DropdownMenu.Item>
             <DropdownMenu.Item
-              onSelect={async () => {
-                const result = await updatePageCategory(
-                  variant.id,
-                  isScore ? null : "score",
-                );
-                if (result.reanalysisTriggered) {
-                  onPipelineRestart?.();
-                }
-              }}
+              onSelect={() => setCategory(isScore ? null : "score")}
             >
               {isScore ? "Fjern partitur" : "Merk som partitur"}
             </DropdownMenu.Item>
@@ -869,11 +942,6 @@ function MoreActionsMenu({
                 <DropdownMenu.Item onSelect={handleReprocess}>
                   OCR + Analyse
                 </DropdownMenu.Item>
-                {showVisionOcr && (
-                  <DropdownMenu.Item onSelect={handleVisionOcr}>
-                    Kjør AI OCR
-                  </DropdownMenu.Item>
-                )}
               </DropdownMenu.SubContent>
             </DropdownMenu.Sub>
           </>
@@ -897,12 +965,13 @@ const isDev = process.env.NODE_ENV !== "production";
 /** The big image's sources for one page. Shared by `PageCard` and the
  *  proximity preloader so both ask for the exact same URLs. `placeholder` is
  *  the small preview shown until the full image loads (cleaned pages only;
- *  the raw view has no matching preview). */
+ *  the raw view has no matching preview). `zoomSrc` is the full-size image a
+ *  zoomed page swaps to. */
 function pageImageSources(
   page: PageEntry,
   showRaw: boolean,
   editedImages: EditedImages,
-): PreloadImage & { placeholder?: string } {
+): PreloadImage & { placeholder?: string; zoomSrc?: string; routeSrc?: string; routeZoomSrc?: string } {
   const v = page.updatedAt;
   const edited = editedImages.get(page.id);
   if (edited?.url && !showRaw) return { src: edited.url };
@@ -911,16 +980,25 @@ function pageImageSources(
   if (showRaw && page.hasOriginal) return { src: fileImageUrl(page.id, "original", v) };
   if (showRaw && isDev) return { src: fileImageUrl(page.id, "raw-full", v) };
   if (page.cleanStatus !== "done") {
-    return { src: fileImageUrl(page.id, "raw", v) };
+    return { src: pageImageSrc(page, "raw"), routeSrc: fileImageUrl(page.id, "raw", v) };
   }
-  const preview = fileImageUrl(page.id, "preview", v);
-  const cleaned = fileImageUrl(page.id, "cleaned", v);
+  // Signed links straight to the bucket when the page data has them
+  // (docs/spec/architecture.md, *Page images*); the image route otherwise,
+  // and as the fallback when a link fails.
+  const preview = pageImageSrc(page, "preview");
+  const display = pageImageSrc(page, "display");
   return {
-    src: cleaned,
-    srcSet: `${preview} 600w, ${cleaned} 2000w`,
-    // On a phone or small tablet the page fills the width.
-    sizes: "(max-width: 900px) 100vw, 45vw",
+    routeSrc: fileImageUrl(page.id, "display", v),
+    routeZoomSrc: fileImageUrl(page.id, "cleaned", v),
+    // The screen-size copy, never the full scan: that is several MB and, on a
+    // tablet, about 64 MB once decoded (docs/spec/architecture.md, *Page images*).
+    src: display,
+    srcSet: `${preview} 600w, ${display} ${DISPLAY_WIDTH}w`,
+    // On a phone or small tablet the page fills the width; on a larger
+    // screen its frame is at most 900 px wide.
+    sizes: "(max-width: 900px) 100vw, 900px",
     placeholder: preview,
+    zoomSrc: pageImageSrc(page, "cleaned"),
   };
 }
 
@@ -934,6 +1012,7 @@ function PageImage({
   imgRef,
   onLoaded,
   nameMark,
+  overlay,
 }: {
   sources: ReturnType<typeof pageImageSources>;
   alt: string;
@@ -945,12 +1024,20 @@ function PageImage({
   /** Where the page prints its part's name: an arrowhead points at it from
    *  the margin. It is drawn in here, so it follows the page when zoomed. */
   nameMark?: PrintedNameMark | null;
+  /** Drawn over the page itself and zoomed with it. */
+  overlay?: React.ReactNode;
 }) {
-  const { src, srcSet, sizes, placeholder } = sources;
+  const { srcSet, sizes } = sources;
+  // Zoomed: the full-size image, whatever the screen would pick, with the
+  // screen-size one (already in) behind it until it arrives.
+  const zooming = sharpest === true && sources.zoomSrc !== undefined;
+  const src = zooming ? (sources.zoomSrc ?? sources.src) : sources.src;
+  const placeholder = zooming ? sources.src : sources.placeholder;
   // Drop the placeholder once the full image is in, so it can never peek out
   // around an image that renders smaller than its box.
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const showPlaceholder = placeholder && loadedSrc !== src;
+  const [loaded, setLoaded] = useState<{ src: string; natural: Box } | null>(null);
+  const isLoaded = loaded?.src === src;
+  const showPlaceholder = placeholder && !isLoaded;
 
   // The page as drawn inside this box, for placing the mark. Layout sizes,
   // which a zoom (a transform further out) does not change.
@@ -978,15 +1065,31 @@ function PageImage({
       boxWidth: root.offsetWidth,
     });
   }, []);
-  const marked = nameMark != null;
+  const marked = nameMark != null || overlay != null;
+  // The box the page is drawn in. Layout size, which a zoom does not change.
+  const [box, setBox] = useState<Box | null>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!marked || !root) return;
-    readDrawn();
-    const observer = new ResizeObserver(readDrawn);
+    if (!root) return;
+    const read = () => setBox({ width: root.clientWidth, height: root.clientHeight });
+    read();
+    const observer = new ResizeObserver(read);
     observer.observe(root);
     return () => observer.disconnect();
-  }, [marked, readDrawn]);
+  }, []);
+  // The full image fills the box, as the preview before it does (a background
+  // that is `contain`): drawn at its own pixels, it is often smaller than the
+  // box, and the page shrank the moment it arrived. The img is sized to the
+  // page itself, not the box: its box is the page that a tap, the name's
+  // arrowhead and the title's inset measure.
+  const fit = isLoaded && loaded && box ? containSize(box, loaded.natural) : null;
+  // Measure the drawn page once it has its size: after the render that sizes
+  // it, not in onLoad, where the img still has its own pixels' size.
+  useLayoutEffect(() => {
+    if (!isLoaded) return;
+    if (marked) readDrawn();
+    onLoaded?.();
+  }, [isLoaded, fit?.width, fit?.height, marked, readDrawn, onLoaded]);
   // Not before this image is in: until then the box shows the last one, or nothing.
   // The side comes from the drawn image's shape: the stored OCR does not
   // know the page's width.
@@ -995,7 +1098,7 @@ function PageImage({
       ? nameSide(nameMark, drawn.sheet.width / drawn.sheet.height)
       : "left";
   const markPlace =
-    nameMark && drawn && loadedSrc === src
+    nameMark && drawn && isLoaded
       ? nameMarkPlace(drawn.sheet, drawn.boxWidth, { yFrac: nameMark.yFrac, side: markSide })
       : null;
 
@@ -1022,10 +1125,22 @@ function PageImage({
         // placeholder instead of the previous page's pixels.
         key={src}
         ref={setImg}
-        onLoad={() => {
-          setLoadedSrc(src);
-          if (marked) readDrawn();
-          onLoaded?.();
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          setLoaded({
+            src,
+            natural: { width: img.naturalWidth, height: img.naturalHeight },
+          });
+        }}
+        onError={(event) => {
+          // A signed link that failed (expired in a tab open for a day): load
+          // the same image once through the org-gated route instead.
+          const img = event.currentTarget;
+          const route = zooming ? sources.routeZoomSrc : sources.routeSrc;
+          if (!route || img.dataset.routeFallback === "1") return;
+          img.dataset.routeFallback = "1";
+          img.removeAttribute("srcset");
+          img.src = route;
         }}
         src={src}
         srcSet={sharpest ? undefined : srcSet}
@@ -1033,10 +1148,14 @@ function PageImage({
         alt={alt}
         draggable={false}
         style={{
-          maxWidth: "100%",
-          maxHeight: "100%",
+          ...(fit
+            ? { width: fit.width, height: fit.height }
+            : { maxWidth: "100%", maxHeight: "100%" }),
           objectFit: "contain",
           display: "block",
+          // Not shown until it has its size: for a frame between the load and
+          // the render that sizes it, it would be drawn at its own pixels.
+          visibility: isLoaded ? "visible" : "hidden",
         }}
       />
       {nameMark && markPlace && (
@@ -1052,6 +1171,9 @@ function PageImage({
         >
           <PrintedNameMarker side={markSide} />
         </div>
+      )}
+      {overlay && drawn && isLoaded && (
+        <div style={{ position: "absolute", ...drawn.sheet }}>{overlay}</div>
       )}
     </div>
   );
@@ -1099,6 +1221,8 @@ interface PageCardProps {
   /** Pages whose image was edited in this lightbox: what OCR read on them
    *  was read off the old image, so its places no longer hold. */
   editedHere: ReadonlySet<string>;
+  /** The lines of text that can be tapped, when they can be. */
+  gather: TextGather | null;
 }
 
 /** The one page the lightbox shows: the voice's name above its top left
@@ -1132,6 +1256,7 @@ function PageCard({
   titleInset,
   onTitleInset,
   editedHere,
+  gather,
 }: PageCardProps) {
   const { touch, short } = useLightboxLayout();
   // Where the page's left edge is, for the title above it. The image is drawn
@@ -1319,11 +1444,12 @@ function PageCard({
     >
       {touch ? (
         // Not while the voice list covers the lower part of a phone: the
-        // top of the page, with the part's name, gets the room.
-        !short && !voicePickerOpen && (banner || versionLine) && (
+        // top of the page, with the part's name, gets the room. The version
+        // count is on the strip's stack, next to the versions themselves
+        // (sideways the strip is gone, so the panel beside the page has it).
+        !short && !voicePickerOpen && banner && (
           <Flex align="center" justify="center" gap="3">
             {banner}
-            {versionLine}
           </Flex>
         )
       ) : (
@@ -1386,6 +1512,21 @@ function PageCard({
             targets={swipeTargets}
             resetKey={activeVariant.id}
             onZoomed={() => setZoomed(true)}
+            onTap={({ clientX, clientY, touch: finger }) => {
+              // The drawn page's box on screen, so a zoomed page fits too.
+              const sheet = imgRef.current?.getBoundingClientRect();
+              if (!gather || !sheet?.width || !sheet.height) return;
+              const line = tappedLine(
+                gather.lines.map((l) => l.box),
+                {
+                  x: (clientX - sheet.left) / sheet.width,
+                  y: (clientY - sheet.top) / sheet.height,
+                },
+                sheet.width / sheet.height,
+                finger ? FINGER_REACH_PX / sheet.height : 0,
+              );
+              if (line !== null) gather.toggleLine(line);
+            }}
           >
             <PageImage
               sources={imageSources}
@@ -1394,6 +1535,11 @@ function PageCard({
               imgRef={imgRef}
               onLoaded={readPageEdge}
               nameMark={nameMark}
+              overlay={
+                gather && gather.lines.length > 0 ? (
+                  <TextGatherMarks lines={gather.lines} picks={gather.picks} />
+                ) : null
+              }
             />
           </PageGestureStage>
         </div>
@@ -1460,6 +1606,7 @@ function isShortcutBlocked(e: KeyboardEvent): boolean {
     el.tagName === "SELECT" ||
     el.closest('[role="menu"]') !== null ||
     el.closest('[role="dialog"]') !== null ||
+    el.closest('[role="alertdialog"]') !== null ||
     el.closest("[data-voice-picker]") !== null ||
     // Its buttons take Enter themselves.
     el.closest("[data-voice-name-editor]") !== null
@@ -1531,6 +1678,70 @@ function SelectControls({
         {!touch && <Kbd>{SELECT_KEY_LABEL}</Kbd>}
       </Text>
     </>
+  );
+}
+
+/** What stands beside the page: on the right, or a sheet on a phone held
+ *  upright. Light, like the app's dialogs: this lightbox's own Theme is dark. */
+function SidePanel({
+  atSide,
+  short,
+  height,
+  maxHeight,
+  children,
+}: {
+  atSide: boolean;
+  short: boolean;
+  /** Of the sheet. */
+  height?: string;
+  maxHeight?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Theme
+      asChild
+      accentColor="bronze"
+      grayColor="sand"
+      radius="small"
+      panelBackground="translucent"
+      appearance="light"
+      hasBackground={false}
+    >
+      <aside
+        className="voice-panel"
+        style={{
+          background: "var(--color-panel-solid)",
+          color: "var(--gray-12)",
+          boxSizing: "border-box",
+          ...(atSide
+            ? {
+                flexShrink: 0,
+                width: short ? 300 : 370,
+                maxWidth: "50%",
+                height: "100%",
+                padding: short ? "var(--space-3)" : "var(--space-5)",
+                boxShadow: "-12px 0 40px rgba(0, 0, 0, 0.35)",
+                animation: "voice-panel-side 180ms ease-out",
+              }
+            : {
+                position: "absolute" as const,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height,
+                maxHeight,
+                overflowY: maxHeight ? ("auto" as const) : undefined,
+                padding:
+                  "var(--space-4) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom))",
+                borderRadius: "22px 22px 0 0",
+                boxShadow: "0 -12px 40px rgba(0, 0, 0, 0.4)",
+                animation: "voice-panel-sheet 200ms ease-out",
+              }),
+        }}
+      >
+        {children}
+      </aside>
+    </Theme>
   );
 }
 
@@ -1723,6 +1934,14 @@ export function Lightbox({
     Map<string, PageVerdict | null>
   >(new Map());
   const [verdictError, setVerdictError] = useState<string | null>(null);
+  // Verdict saves since the lightbox opened. `setPageVerdict` does not
+  // re-render the set's page (a render per Enter used up the web vCPU), so
+  // closing hands the verdicts to the set's page, which shows them at once
+  // (pending-verdicts.ts), and refreshes it once, after the saves are in.
+  const verdictSavesRef = useRef<
+    Array<{ ids: string[]; save: Promise<unknown> }>
+  >([]);
+  const handOffVerdicts = useVerdictHandoff();
   const verdictOf = useCallback(
     (page: PageEntry): PageVerdict | null =>
       verdictOverrides.has(page.id)
@@ -1939,20 +2158,19 @@ export function Lightbox({
   // last page without one, a pill says so for a moment. This holds the pill's
   // key: asked for at every verdict, and dropped at once while a page is left.
   const [doneToast, setDoneToast] = useState<number | null>(null);
-  const pageLeft =
-    doneToast !== null &&
-    !reviewDone(
-      items.map((it) => {
-        const used = usedVersion(
-          it,
-          pendingPrimaryByGroup.get(it.groupId),
-          verdictOf,
-        );
-        return used.cleanStatus !== "done"
-          ? "not-ready"
-          : versionVerdict(verdictOf(used), verdictOf(it.page), true);
-      }),
+  /** Each page's verdict, on the version the set uses. */
+  const pageVerdicts = items.map((it) => {
+    const used = usedVersion(
+      it,
+      pendingPrimaryByGroup.get(it.groupId),
+      verdictOf,
     );
+    return used.cleanStatus !== "done"
+      ? ("not-ready" as const)
+      : versionVerdict(verdictOf(used), verdictOf(it.page), true);
+  });
+  const pageLeft = doneToast !== null && !reviewDone(pageVerdicts);
+  const progress = reviewProgress(pageVerdicts);
   useEffect(() => {
     if (pageLeft) setDoneToast(null);
   }, [pageLeft]);
@@ -1998,6 +2216,12 @@ export function Lightbox({
         : verdict === "ignored"
           ? ignoreFile(variant.id)
           : unignoreFile(variant.id);
+      if (noteSetId) {
+        verdictSavesRef.current.push({
+          ids: [variant.id, ...dropped.map(([id]) => id)],
+          save,
+        });
+      }
       save.catch((err: unknown) => {
         setVerdictOverrides((prev) => {
           const next = new Map(prev).set(variant.id, before);
@@ -2113,25 +2337,46 @@ export function Lightbox({
     ],
   );
 
+  const saves = useBackgroundSavesContext();
+  // "Vis som egen side": on the set's page the version shows as a page of
+  // its own at once and is saved behind.
   const handleUnlink = useCallback(async (dupId: string) => {
+    if (saves) {
+      saves.save({ failText: "Kunne ikke skille ut versjonen.", patch: unlinkPage(dupId), run: () => unlinkDuplicate(dupId) });
+      return;
+    }
     await unlinkDuplicate(dupId);
-  }, []);
+  }, [saves]);
 
   const handleClose = useCallback(() => {
     // Fire off any pending preference swaps. Each call covers one group:
     // serverPrimary is the file to demote and intendedPrimary the one to
-    // promote. Fire-and-forget so closing feels instant; the parent's
-    // revalidatePath picks up the new state.
-    for (const [serverPrimary, intendedPrimary] of pendingPrimaryByGroup) {
-      void swapDuplicatePrimary(intendedPrimary, serverPrimary).catch(
-        (err) => {
-          console.error("Deferred duplicate swap failed:", err);
-        },
+    // promote. Fire-and-forget so closing feels instant. The swap does not
+    // revalidate the set page: six swaps on one close re-rendered it six
+    // times and held the web machine for over 10 s on 2026-12-17. The one
+    // refresh below, after every save and swap is in, shows the new state.
+    const swaps = [...pendingPrimaryByGroup].map(([serverPrimary, intendedPrimary]) =>
+      swapDuplicatePrimary(intendedPrimary, serverPrimary).catch((err) => {
+        console.error("Deferred duplicate swap failed:", err);
+      }),
+    );
+    setPendingPrimaryByGroup(new Map());
+    const verdictSaves = verdictSavesRef.current;
+    verdictSavesRef.current = [];
+    if (verdictSaves.length > 0) {
+      handOffVerdicts?.({ verdicts: verdictOverrides, saves: verdictSaves });
+    }
+    if (saves) {
+      // The set page's queue counts them in "Lagrer …" and refreshes the
+      // page once when the last one is in.
+      for (const swap of swaps) saves.track("Kunne ikke bytte versjon.", swap);
+    } else if (verdictSaves.length > 0 || swaps.length > 0) {
+      void Promise.allSettled([...verdictSaves.map((s) => s.save), ...swaps]).then(() =>
+        router.refresh(),
       );
     }
-    setPendingPrimaryByGroup(new Map());
     onClose();
-  }, [onClose, pendingPrimaryByGroup]);
+  }, [onClose, pendingPrimaryByGroup, router, handOffVerdicts, verdictOverrides, saves]);
 
   // The voice list beside the page, for the handlers below. The host builds
   // the `voicePicker` object anew on every render, so they read the flag and
@@ -2139,6 +2384,24 @@ export function Lightbox({
   const voiceListOpen = voicePicker?.open === true;
   const closeVoiceList = useRef(() => {});
   closeVoiceList.current = () => voicePicker?.onOpenChange(false);
+
+  // Tapping a line of text to gather pages. Only on the image OCR read, as for
+  // the arrowhead in PageCard, and not while a voice is being chosen.
+  const gatherable =
+    focusedActiveVariant?.cleanStatus === "done" &&
+    !showRaw &&
+    !voiceListOpen &&
+    !editingVariant &&
+    !editedImages.has(focusedActiveVariant.id) &&
+    !editedHere.has(focusedActiveVariant.id);
+  const gather = useTextGather(
+    gatherable ? focusedActiveVariant.id : null,
+    handleClose,
+  );
+  const gatherOpen = gather.picks.length > 0;
+  const closeGather = gather.close;
+  /** A panel beside the page: it takes the letters and the first Escape. */
+  const panelOpen = voiceListOpen || gatherOpen;
 
   // The back gesture and button step out of the editor, then close the lightbox.
   useBackCloses(() => {
@@ -2149,6 +2412,10 @@ export function Lightbox({
     // The voice list is a step inside the view too.
     if (voiceListOpen) {
       closeVoiceList.current();
+      return false;
+    }
+    if (gatherOpen) {
+      closeGather();
       return false;
     }
     handleClose();
@@ -2176,6 +2443,8 @@ export function Lightbox({
           setEditingVariant(null);
         } else if (voiceListOpen) {
           closeVoiceList.current();
+        } else if (gatherOpen) {
+          closeGather();
         } else {
           handleClose();
         }
@@ -2184,7 +2453,7 @@ export function Lightbox({
       if (editingVariant || isShortcutBlocked(e)) return;
 
       if (selection && isSelectKey(e)) {
-        if (voiceListOpen) return;
+        if (panelOpen) return;
         // Space would also press the focused button, or scroll.
         e.preventDefault();
         if (e.repeat) return;
@@ -2203,8 +2472,9 @@ export function Lightbox({
       if (verdictKey) {
         // No verdicts while the voice list is open, wherever the focus is: the
         // person is choosing a voice, and a letter meant for the list's search
-        // must never mark the page ("n" for a new scan, "i" to ignore).
-        if (voiceListOpen) return;
+        // must never mark the page ("n" for a new scan, "i" to ignore). The same
+        // holds while a line of text is picked.
+        if (panelOpen) return;
         // Also keeps Enter from pressing whichever button has focus.
         e.preventDefault();
         // A key held down repeats. The page stays after a verdict, so a
@@ -2218,7 +2488,7 @@ export function Lightbox({
 
       // The arrows, and W A S D like them. For the same reason as above the
       // letters are off while the voice list is open; the arrows still move.
-      const move = keyDirection(e, { letters: !voiceListOpen });
+      const move = keyDirection(e, { letters: !panelOpen });
       if (move === "left" && prevPageIdx !== null) {
         navigate(prevPageIdx);
       } else if (move === "right" && nextPageIdx !== null) {
@@ -2252,6 +2522,9 @@ export function Lightbox({
       setFocusedVariantIdx,
       handleVerdictKey,
       voiceListOpen,
+      gatherOpen,
+      closeGather,
+      panelOpen,
       selection,
       focusedPage,
     ],
@@ -2412,53 +2685,20 @@ export function Lightbox({
   const voicePickerOpen = voiceListOpen && focusedItem != null && !editingVariant;
   const voicePanelAtSide = !touch || short;
   const voicePanel = voicePickerOpen && voicePicker && focusedItem && (
-    // Light, like the app's dialogs: this lightbox's own Theme is dark.
-    <Theme
-      asChild
-      accentColor="bronze"
-      grayColor="sand"
-      radius="small"
-      panelBackground="translucent"
-      appearance="light"
-      hasBackground={false}
-    >
-      <aside
-        className="voice-panel"
-        style={{
-          background: "var(--color-panel-solid)",
-          color: "var(--gray-12)",
-          boxSizing: "border-box",
-          ...(voicePanelAtSide
-            ? {
-                flexShrink: 0,
-                width: short ? 300 : 370,
-                maxWidth: "50%",
-                height: "100%",
-                padding: short ? "var(--space-3)" : "var(--space-5)",
-                boxShadow: "-12px 0 40px rgba(0, 0, 0, 0.35)",
-                animation: "voice-panel-side 180ms ease-out",
-              }
-            : {
-                position: "absolute" as const,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: "min(70%, 600px)",
-                padding:
-                  "var(--space-4) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom))",
-                borderRadius: "22px 22px 0 0",
-                boxShadow: "0 -12px 40px rgba(0, 0, 0, 0.4)",
-                animation: "voice-panel-sheet 200ms ease-out",
-              }),
-        }}
-      >
-        {voicePicker.render(
-          focusedActiveVariant
-            ? voicePickTarget(focusedItem, focusedActiveVariant, focusedActiveIsLogicalPrimary)
-            : focusedItem.page,
-        )}
-      </aside>
-    </Theme>
+    <SidePanel atSide={voicePanelAtSide} short={short} height="min(70%, 600px)">
+      {voicePicker.render(
+        focusedActiveVariant
+          ? voicePickTarget(focusedItem, focusedActiveVariant, focusedActiveIsLogicalPrimary)
+          : focusedItem.page,
+      )}
+    </SidePanel>
+  );
+  // "Hent sider med samme tekst", in the same place. Its sheet is only as high
+  // as it needs, so more lines can be tapped on the page above it.
+  const gatherPanel = gatherOpen && gatherable && (
+    <SidePanel atSide={voicePanelAtSide} short={short} maxHeight="60%">
+      <TextGatherPanel gather={gather} touch={touch} />
+    </SidePanel>
   );
 
   const title = (
@@ -2541,6 +2781,13 @@ export function Lightbox({
             onClick={(e) => e.stopPropagation()}
             style={{ position: "relative", width: "100%", height: "100%" }}
           >
+          {noteSetId && progress.total > 0 && (
+            <ReviewProgressStrip
+              approved={progress.approved}
+              rescan={progress.rescan}
+              total={progress.total}
+            />
+          )}
           <Flex
             direction="column"
             style={{
@@ -2673,6 +2920,7 @@ export function Lightbox({
                   titleInset={titleInset}
                   onTitleInset={handleTitleInset}
                   editedHere={editedHere}
+                  gather={gatherable ? gather : null}
                   selectable={selection !== undefined}
                 />
               )}
@@ -2693,6 +2941,7 @@ export function Lightbox({
             )}
           </Flex>
           {voicePanel}
+          {gatherPanel}
           </Flex>
         )}
       </div>

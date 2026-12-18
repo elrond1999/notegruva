@@ -16,6 +16,7 @@ import { logger } from "@/lib/log"
 import { getAppUrl, sendMail } from "@/lib/mail"
 import { BODY_FONT, MAIL_COLORS, escapeHtml, mailParagraph, renderMailLayout } from "@/lib/mail-layout"
 import { countBatchScanCut } from "@/lib/scan-cut-counts"
+import { FILES_HREF } from "@/lib/staging-href"
 import { detectScanCut, type ScanCut } from "@notegruva/core/clean"
 import { and, eq, isNull } from "drizzle-orm"
 
@@ -63,7 +64,7 @@ export function composeScanCutEmail(
     "",
     outro,
     "",
-    `${appUrl}/filer`,
+    `${appUrl}${FILES_HREF}`,
     "",
     `Du får denne e-posten fordi du er medlem av ${orgName} i Notegruva.`,
   ].join("\n")
@@ -80,7 +81,7 @@ export function composeScanCutEmail(
     preheader: intro,
     heading: subject,
     bodyHtml,
-    action: { label: "Se skanningen i Notegruva", url: `${appUrl}/filer` },
+    action: { label: "Se skanningen i Notegruva", url: `${appUrl}${FILES_HREF}` },
     appUrl,
     orgName,
   })

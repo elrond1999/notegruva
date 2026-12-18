@@ -6,6 +6,7 @@ import { IMAGE_EDIT_FIELDS } from "./image-edit-geometry"
 const rendered: RenderedEdit = {
   cleaned: new Blob([new Uint8Array([1])], { type: "image/png" }),
   preview: new Blob([new Uint8Array([2])], { type: "image/webp" }),
+  display: new Blob([new Uint8Array([9])], { type: "image/webp" }),
   size: { width: 1, height: 1 },
 }
 

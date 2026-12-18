@@ -18,6 +18,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { importHeadAndNow, prodJson } from "./head-copy.mjs"
+import { readBlob } from "./blob-read.mts"
 
 type Extract = typeof import("../../../packages/core/src/pipeline/stages/extract-stage.js")
 interface Line {
@@ -78,9 +79,8 @@ const count = { pages: 0, storedMatchesHead: 0, lost: 0, lostRestored: 0, otherT
 try {
   for (const p of pages.slice(0, maxPages)) {
     if (!p.raw || !p.ph) continue
-    const res = await fetch(p.url)
-    if (!res.ok) continue
-    const buf = Buffer.from(await res.arrayBuffer())
+    const buf = await readBlob(p.url).catch(() => null)
+    if (!buf) continue
     const [before, after] = await Promise.all([head.detectMusicRegions(buf), now.detectMusicRegions(buf)])
     const oldText = ocrFrom(p.raw, p.ph, before)
     const newText = ocrFrom(p.raw, p.ph, after)

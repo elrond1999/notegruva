@@ -7,7 +7,9 @@ const imageOps = vi.hoisted(() => ({
 }))
 vi.mock("@notegruva/image", () => ({ getImageOps: () => imageOps }))
 
-const provider = createOpenAiVlmProvider()
+import { runWithAi } from "./ai-policy.js"
+const provider = createOpenAiVlmProvider("studio")
+const read = () => runWithAi(true, () => provider.transcribe(request))
 const fetchMock = vi.fn<typeof fetch>()
 const request = { image: Buffer.from("test image"), prompt: "Read the title", maxTokens: 256 }
 const output = [{
@@ -22,7 +24,8 @@ const usage = { input_tokens: 500, input_tokens_details: { cached_tokens: 200, c
 
 beforeEach(() => {
   vi.stubEnv("OPENAI_API_KEY", "fake-key")
-  vi.stubEnv("OPENAI_VLM_SERVICE_TIER", undefined)
+  vi.stubEnv("FLY_APP_NAME", "notegruva-elrond1999")
+  vi.stubEnv("NOTESTUDIO_ENABLED", "true")
   vi.stubGlobal("fetch", fetchMock)
 })
 
@@ -35,12 +38,12 @@ afterEach(() => {
 describe("OpenAI vision provider", () => {
   it("sends one bounded Standard Responses request and records the billed token breakdown", async () => {
     fetchMock.mockResolvedValue(Response.json({
-      status: "completed", output, usage, model: "gpt-6-luna-snapshot", service_tier: "default",
+      status: "completed", output, usage, model: "gpt-6.2-sol-snapshot", service_tier: "default",
     }))
 
-    expect(await provider.transcribe(request)).toEqual({
+    expect(await read()).toEqual({
       text: "Trumpet\nTest score",
-      model: "gpt-6-luna-snapshot",
+      model: "gpt-6.2-sol-snapshot",
       serviceTier: "default",
       usage: { inputTokens: 250, outputTokens: 40, cacheReadTokens: 200, cacheWriteTokens: 50 },
     })
@@ -57,11 +60,11 @@ describe("OpenAI vision provider", () => {
     })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
     expect(JSON.parse(String(init?.body))).toEqual({
-      model: "gpt-6-luna",
+      model: "gpt-6.2-sol",
       service_tier: "default",
       store: false,
       prompt_cache_options: { mode: "explicit" },
-      reasoning: { effort: "none" },
+      reasoning: { effort: "medium" },
       max_output_tokens: 256,
       instructions: "Read the title",
       input: [{
@@ -71,31 +74,16 @@ describe("OpenAI vision provider", () => {
     })
   })
 
-  it("requests Flex when selected and records the actual response tier", async () => {
-    vi.stubEnv("OPENAI_VLM_SERVICE_TIER", "flex")
-    fetchMock.mockResolvedValue(Response.json({ status: "completed", output, service_tier: "default" }))
-
-    expect((await provider.transcribe(request)).serviceTier).toBe("default")
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).service_tier).toBe("flex")
-  })
-
-  it("does not retry or upgrade a rejected Flex request", async () => {
-    vi.stubEnv("OPENAI_VLM_SERVICE_TIER", "flex")
+  it("does not retry a rejected request", async () => {
     fetchMock.mockResolvedValue(new Response("private provider error body", { status: 429 }))
-
-    await expect(provider.transcribe(request)).rejects.toThrow(/^OpenAI vision request failed \(HTTP 429\)$/)
+    await expect(read()).rejects.toThrow(/^OpenAI vision request failed \(HTTP 429\)$/)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it.each([
-    { OPENAI_API_KEY: undefined, OPENAI_VLM_SERVICE_TIER: "standard" },
-    { OPENAI_API_KEY: "fake-key", OPENAI_VLM_SERVICE_TIER: "typo" },
-  ])("does not call the API with a missing key or invalid tier %#", async (env) => {
-    vi.stubEnv("OPENAI_API_KEY", env.OPENAI_API_KEY)
-    vi.stubEnv("OPENAI_VLM_SERVICE_TIER", env.OPENAI_VLM_SERVICE_TIER)
-
+  it.each(["OPENAI_API_KEY", "FLY_APP_NAME", "NOTESTUDIO_ENABLED"])("blocks orders without %s", async name => {
+    vi.stubEnv(name, undefined)
     expect(provider.available()).toBe(false)
-    expect(await provider.transcribe(request)).toEqual({ text: null })
+    expect(await read()).toEqual({ text: null })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -108,7 +96,7 @@ describe("OpenAI vision provider", () => {
   ])("keeps usage but drops text when the response is unusable %#", async (result) => {
     fetchMock.mockResolvedValue(Response.json({ ...result, usage }))
 
-    expect(await provider.transcribe(request)).toMatchObject({
+    expect(await read()).toMatchObject({
       text: null,
       usage: { inputTokens: 250, outputTokens: 40, cacheReadTokens: 200, cacheWriteTokens: 50 },
     })
@@ -116,7 +104,6 @@ describe("OpenAI vision provider", () => {
 })
 
 it("only sends studio pages with permission and disables response storage", async () => {
-  const { runWithAi } = await import("./ai-policy.js")
   const studio = createOpenAiVlmProvider("studio")
   await runWithAi(false, () => studio.transcribe(request))
   expect(fetchMock).not.toHaveBeenCalled()

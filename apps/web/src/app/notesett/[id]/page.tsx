@@ -1,16 +1,20 @@
 import { db } from "@/db/index"
 import { setTitleForDisplay } from "@/lib/set-title"
+import { pageImageLinks } from "@/lib/page-image-links"
 import { noteSets, files, stageRuns, externalSessions } from "@/db/schema"
 import { and, eq, asc, inArray } from "drizzle-orm"
+import { extractForBrowser } from "@/lib/stored-extract"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { NoteSetDetail } from "./_components/note-set-detail"
 import { UnsortedSuggestionSlot } from "./_components/unsorted-suggestion-slot"
+import { GatheredSlot } from "./_components/gathered-slot"
 import type { IngestError, IngestWarning } from "./_components/use-external-ingest"
 import type { ExtractMetadata } from "@/app/_components/types"
 import type { SyncProgressState } from "@/app/_components/sync-steps"
 import { kickSyncQueue } from "@/lib/external/sync-queue"
 import { getOrgId } from "@/lib/auth"
+import { orgHasFeature } from "@/lib/org-features"
 import { listPickableSets } from "@/lib/pickable-sets"
 import { loadUsualVoices } from "@/lib/usual-voices-load"
 import { hasLiveOriginal } from "@/lib/original-scan"
@@ -44,6 +48,9 @@ export default async function NoteSetPage({
       status: files.status,
       fileSize: files.fileSize,
       cleanedBlobUrl: files.cleanedBlobUrl,
+      previewBlobUrl: files.previewBlobUrl,
+      displayBlobUrl: files.displayBlobUrl,
+      rawBlobUrl: files.rawBlobUrl,
       cleanAnalysis: files.cleanAnalysis,
       duplicateOfId: files.duplicateOfId,
       ignoredAt: files.ignoredAt,
@@ -91,7 +98,7 @@ export default async function NoteSetPage({
   const extractRuns =
     fileIds.length > 0
       ? await db
-          .select({ fileId: stageRuns.fileId, result: stageRuns.result })
+          .select({ fileId: stageRuns.fileId, result: extractForBrowser })
           .from(stageRuns)
           .where(
             and(
@@ -112,8 +119,14 @@ export default async function NoteSetPage({
   // The client stamps the new "last opened" once mounted (markNoteSetOpened),
   // so this read sees the previous visit, which is the one that matters.
   const previousOpened = noteSet.lastOpenedAt
-  const initialFiles = fileRows.map(({ createdAt, originalExpiresAt, imageEditedAt, ...f }) => ({
+  // Signed links to each page's images (lib/page-image-links.ts): the browser
+  // loads them straight from the private bucket, not through the web machine.
+  const imageLinks = await Promise.all(
+    fileRows.map((f) => pageImageLinks(f, f.updatedAt?.getTime())),
+  )
+  const initialFiles = fileRows.map(({ createdAt, originalExpiresAt, imageEditedAt, previewBlobUrl, displayBlobUrl, rawBlobUrl, ...f }, i) => ({
     ...f,
+    images: imageLinks[i],
     hasOriginal: hasLiveOriginal(originalExpiresAt),
     fileSize: f.fileSize,
     ignoredAt: f.ignoredAt?.toISOString() ?? null,
@@ -122,7 +135,7 @@ export default async function NoteSetPage({
     updatedAt: f.updatedAt?.getTime() ?? null,
     activeStage: stageMap.get(f.id) ?? null,
     extract: extractMap.get(f.id) ?? null,
-    assignedInstrument: f.assignedInstrument as { name: string; key: string; voice: number; clef?: string; group?: string; pageIndex?: number } | null,
+    assignedInstrument: f.assignedInstrument as { name: string; key: string; voice: number; clef?: string; part?: string; group?: string; pageIndex?: number } | null,
     isNew: previousOpened != null && createdAt > previousOpened,
   }))
 
@@ -154,6 +167,8 @@ export default async function NoteSetPage({
   const pickableSets = await listPickableSets(orgId)
   // The voices the band usually has, for "Andre stemmer" in the voice list.
   const usualVoices = await loadUsualVoices(orgId)
+  // A tap on a line of text gathers pages (docs/use-cases.md, UC-6c).
+  const canGather = await orgHasFeature(orgId, "gather")
 
   // A sync whose machine died is taken up again (lib/external/sync-queue.ts).
   if (noteSet.externalIngestStatus === "queued" || noteSet.externalIngestStatus === "running") {
@@ -179,7 +194,7 @@ export default async function NoteSetPage({
         // A voice merged into another one ("Flytt sidene dit") is not a
         // voice of the set, even if the overview lists it.
         expectedInstruments: dropMergedVoices(
-          noteSet.expectedInstruments as Array<{ name: string; key: string; voice: number; clef?: string; raw?: string; label?: string; group?: string; source?: "overview" | "overview-variant" | "scan-only" | "manual" }> | null,
+          noteSet.expectedInstruments as Array<{ name: string; key: string; voice: number; clef?: string; part?: string; raw?: string; label?: string; group?: string; source?: "overview" | "overview-variant" | "scan-only" | "manual" }> | null,
           readMergedVoices(noteSet.mergedVoices),
         ),
         voiceNames: readVoiceNames(noteSet.voiceNames),
@@ -204,16 +219,17 @@ export default async function NoteSetPage({
         latestPageAt: latestPageAt?.toISOString() ?? null,
         pendingImageEdits: fileRows.filter((f) => f.imageEditedAt != null && f.ignoredAt == null).length,
       }}
-      approval={
-        noteSet.approvedAt
-          ? { approvedAt: noteSet.approvedAt.toISOString(), approvedBy: noteSet.approvedBy }
-          : null
-      }
       initialFiles={initialFiles}
       sessionCapturedAt={session?.capturedAt?.toISOString() ?? null}
       review={review}
       pickableSets={pickableSets}
       usualVoices={usualVoices}
+      canGather={canGather}
+      gathered={
+        <Suspense fallback={null}>
+          <GatheredSlot orgId={orgId} noteSetId={noteSet.id} />
+        </Suspense>
+      }
       newPagesAfterSync={newPagesAfterSync}
       // Offered until the director splits the set or dismisses the idea
       // (docs/use-cases.md, UC-6b).

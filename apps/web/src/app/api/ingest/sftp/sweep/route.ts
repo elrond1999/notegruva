@@ -13,6 +13,7 @@ import { rejectUnlessGateway } from "@/lib/sftp-gateway-auth"
 import { sweepBatches } from "@/lib/ingest-batch"
 import { hasRecentIngestWork, sweepUnfinished } from "@/lib/ingest-recovery"
 import { sweepExpiredOriginals } from "@/lib/original-scan"
+import { sweepExports } from "@/lib/download-worker"
 import { checkWorkerHours } from "@/lib/cost-alerts"
 import { snapshotStorage } from "@/lib/metrics/storage-usage"
 import { sweepMusicPass } from "@/lib/music-pass"
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
   const batches = await sweepBatches()
   const unfinished = await sweepUnfinished()
   await sweepExpiredOriginals()
+  await sweepExports().catch(() => log.warn("could not sweep expired downloads"))
   // Only in production: a local run may share its database but not its bucket prefix.
   if (process.env.FLY_APP_NAME) await snapshotStorage()
   // A failed check must not stop the sweep; it says so, and runs again next tick.

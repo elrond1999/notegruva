@@ -5,7 +5,8 @@
  * browser and the tests agree on every number and word.
  *
  * The paper facts are for fun and say so in their detail line: they count
- * every scanned page as one A4 sheet of plain office paper.
+ * every scanned page as one A4 sheet of plain office paper. The time saved is
+ * an estimate and says so too: a fixed number of minutes per scanned page.
  */
 
 /** The two numbers everything is derived from (lib/note-set-count.ts). */
@@ -18,7 +19,7 @@ export interface HeaderStats {
 
 export const NO_HEADER_STATS: HeaderStats = { published: 0, pages: 0 }
 
-export type HeaderFactId = "published" | "pages" | "weight" | "stack" | "length"
+export type HeaderFactId = "published" | "pages" | "saved" | "weight" | "stack" | "length"
 
 export interface HeaderFact {
   id: HeaderFactId
@@ -33,6 +34,9 @@ export interface HeaderFact {
 /** How long one fact stays in the top bar before the next. */
 export const ROTATE_MS = 10_000
 
+/** Sorting, naming and filing one page by hand (owner, 2026-12-14). */
+const MINUTES_PER_PAGE = 2
+
 /** One A4 sheet of 80 g/m² paper weighs 4.99 g. */
 const SHEET_GRAMS = 5
 /** The same sheet is about a tenth of a millimetre thick. */
@@ -45,6 +49,13 @@ const oneDecimal = (n: number) =>
   n.toLocaleString("nb-NO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 /** One decimal while the number is small enough for it to matter. */
 const short = (n: number) => (n < 10 ? oneDecimal(n) : int(n))
+
+/** A duration: minutes under an hour, then hours ("277 timer"). */
+export function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${int(minutes)} min`
+  const hours = minutes / 60
+  return `${short(hours)} timer`
+}
 
 export function formatWeight(grams: number): string {
   if (grams < 1000) return `${int(grams)} g`
@@ -88,22 +99,28 @@ export function headerFacts({ published, pages }: HeaderStats): HeaderFact[] {
         detail: "Alle sider som er skannet inn, også kopier og sider som er lagt til side.",
       },
       {
+        id: "saved",
+        value: formatDuration(pages * MINUTES_PER_PAGE),
+        label: "spart",
+        detail: `Et anslag: ${MINUTES_PER_PAGE} minutter per side med sortering, navngiving og arkivering for hånd.`,
+      },
+      {
         id: "weight",
         value: formatWeight(pages * SHEET_GRAMS),
         label: "papir",
-        detail: "Vekten av sidene, om hver side var ett A4-ark på 5 gram.",
+        detail: "Vekten av alle de skannede sidene, om hver side var ett A4-ark på 5 gram.",
       },
       {
         id: "stack",
         value: formatHeight(pages * SHEET_MM),
         label: "høy bunke",
-        detail: "Så høy blir bunken om alle sidene legges oppå hverandre.",
+        detail: "Så høy blir bunken om alle de skannede sidene legges oppå hverandre.",
       },
       {
         id: "length",
         value: formatDistance(pages * SHEET_METRES),
         label: "på rekke",
-        detail: "Så langt rekker sidene om de legges etter hverandre på langs.",
+        detail: "Så langt rekker alle de skannede sidene om de legges etter hverandre på langs.",
       },
     )
   }

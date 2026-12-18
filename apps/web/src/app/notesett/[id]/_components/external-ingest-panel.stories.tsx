@@ -13,9 +13,9 @@ const base = {
   changes: null,
   match: null,
   upToDate: false,
+  waiting: false,
   pipelineDone: true,
   hasTitle: true,
-  approved: true,
   onCancel: () => {},
   onLoginDone: () => {},
   onConfirmVoices: (keys: string[], targets: EntryTargets) => console.log("confirm", keys, targets),
@@ -39,9 +39,15 @@ const warnings: IngestWarning[] = [
 
 const changes: SyncChanges = {
   added: ["horn F 3"],
-  changed: ["clarinet Bb 2", "cover"],
+  changed: ["percussion 1", "clarinet Bb 2", "trumpet Bb 1"],
   unchanged: 22,
   held: [],
+  names: { "horn F 3": "Horn 3", "percussion 1": "Slagverk", "clarinet Bb 2": "Klarinett 2", "trumpet Bb 1": "Trompet 1" },
+  why: {
+    "percussion 1": { reordered: true, swapped: [2, 3] },
+    "clarinet Bb 2": { edited: [2], added: [4] },
+    "trumpet Bb 1": { unknown: true },
+  },
 }
 
 const entry = (externalId: string, title: string, extra: Partial<ArchiveEntry> = {}): ArchiveEntry => ({
@@ -101,6 +107,39 @@ export const ConfirmResync: StoryFn = () => (
   <ExternalIngestStatusRow {...base} phase="confirm" changes={changes} />
 )
 
+/** Many voices replaced for the same reason share one line. */
+export const ConfirmResyncReordered: StoryFn = () => (
+  <ExternalIngestStatusRow
+    {...base}
+    phase="confirm"
+    changes={{
+      added: [],
+      changed: ["Fløyte 1", "Fløyte 2", "Obo", "Klarinett 1", "Klarinett 2", "Altsaksofon 1", "Trompet 1", "Tuba"],
+      unchanged: 16,
+      held: [],
+      why: {
+        "Fløyte 1": { reordered: true, swapped: [1, 2] },
+        "Fløyte 2": { reordered: true, swapped: [1, 2] },
+        Obo: { reordered: true, swapped: [1, 2] },
+        "Klarinett 1": { reordered: true, swapped: [1, 2] },
+        "Klarinett 2": { reordered: true },
+        "Altsaksofon 1": { reordered: true, swapped: [1, 2] },
+        "Trompet 1": { reordered: true, swapped: [2, 3] },
+        Tuba: { reordered: true, swapped: [1, 2] },
+      },
+    }}
+  />
+)
+
+/** A check stored before the reasons were recorded: the replaced voices are only counted. */
+export const ConfirmResyncCountOnly: StoryFn = () => (
+  <ExternalIngestStatusRow
+    {...base}
+    phase="confirm"
+    changes={{ added: ["horn F 3"], changed: ["clarinet Bb 2"], unchanged: 22, held: [] }}
+  />
+)
+
 export const ConfirmResyncWithVoices: StoryFn = () => (
   <ExternalIngestStatusRow
     {...base}
@@ -137,6 +176,11 @@ export const DoneWithOldFileKept: StoryFn = () => (
 
 export const CheckingVoices: StoryFn = () => (
   <ExternalIngestStatusRow {...base} phase="checking-voices" />
+)
+
+/** Another Styreportalen job runs first, so the check has not started. */
+export const CheckWaiting: StoryFn = () => (
+  <ExternalIngestStatusRow {...base} phase="checking-voices" waiting />
 )
 
 export const ConfirmVoices: StoryFn = () => (
@@ -198,6 +242,24 @@ export const ConfirmApprovedOnly: StoryFn = () => (
       held: ["clarinet Bb 2", "horn F 2"],
       trimmed: { "flute 1": { sent: 2, total: 3 } },
       names: { "clarinet Bb 1": "Clarinet 1", "clarinet Bb 2": "Clarinet 2", "horn F 1": "Horn in F 1", "horn F 2": "Horn in F 2" },
+    }}
+  />
+)
+
+/** Only approved pages on a re-sync: a voice already in the archive is held so its longer file stays. */
+export const ConfirmApprovedOnlyResync: StoryFn = () => (
+  <ExternalIngestStatusRow
+    {...base}
+    phase="confirm"
+    changes={{
+      added: ["horn F 3"],
+      changed: ["clarinet Bb 2"],
+      unchanged: 18,
+      held: ["clarinet Bb 1"],
+      heldInArchive: ["clarinet Bb 1"],
+      trimmed: {},
+      names: { "clarinet Bb 1": "Clarinet 1", "clarinet Bb 2": "Clarinet 2", "horn F 3": "Horn in F 3" },
+      why: { "clarinet Bb 2": { rescanned: [1] } },
     }}
   />
 )

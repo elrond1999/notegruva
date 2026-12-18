@@ -2,9 +2,11 @@ import type { ParseResult, ConfidenceDetail, Clef, InstrumentEntry } from "./typ
 import { extractCredits } from "./credits.js"
 import { matchInstruments, findPartTranspositionKey, hasVariableClef, type LineGeometry } from "./instruments.js"
 import { classifyPage } from "./classify.js"
-import { readScoreLayout } from "./score.js"
+import { FLEX_SERIES_LINE, readScoreLayout } from "./score.js"
+import { readFlexPart } from "./flex.js"
 import { getInstrumentGroup } from "./groups.js"
 import { isMovementTitle } from "./movement.js"
+import { turnedStaffLabels } from "./turned.js"
 
 // Cover pages often render the target-ensemble or series label much larger
 // than the actual song title (a big "Concert Band" banner above a modest
@@ -12,6 +14,9 @@ import { isMovementTitle } from "./movement.js"
 // title candidates so the height-based selector can't latch onto them.
 const ENSEMBLE_DESIGNATION_PATTERN =
   /^\s*(?:for\s+)?(?:concert|symphonic|wind|brass|marching|fanfare|school|military|jazz|big|stage|string|youth)[\s-]*(?:band|ensemble|orchestra|choir|korps)\s*$|^\s*(?:janitsjar(?:orkester)?|brassband|musikkorps|skolekorps|korps|partitur|orchestra|orkester|full\s*score|conductor(?:'?s)?\s*score|grade\s*\d+(?:[.,]\d+)?)\s*$/i
+
+/** The bare name of a flex series ("FLEX-7", "Flex 4"), as the whole line. */
+const FLEX_SERIES_NAME = /^\W*flex(?:ible|ibel)?[\s-]*(?:\d|band)?\W*$/iu
 
 const TITLE_SIZE_RATIO = 1.5
 
@@ -129,6 +134,9 @@ export interface InstrumentSource {
   /** Line positions (page pixels), parallel to the lines of `text`, so
    *  multi-column instrument lists are read column by column. */
   geometry?: LineGeometry
+  /** The lines OCR read with the page turned (`TurnedLine`): staff labels
+   *  printed on their side, among noise. */
+  turnedLines?: readonly string[]
 }
 
 /**
@@ -148,6 +156,12 @@ const HEADER_LABEL_MAX_Y = 0.15
  *  cue, never how a part page names itself in its header. */
 const ABBREVIATED_NAME = /\b[a-z]{1,5}\.(?![a-z])/i
 
+/** Initials in brackets after a label: "(B.B.)" (brass band, treble clef),
+ *  "(T.C.)", "(B.C.)". A clef note on a written-out label, no abbreviated name. */
+const BRACKETED_INITIALS = /\(\s*(?:[a-z]\.\s*){1,3}\)/gi
+
+const isAbbreviated = (raw: string): boolean => ABBREVIATED_NAME.test(raw.replace(BRACKETED_INITIALS, ""))
+
 const nameParts = (entry: InstrumentEntry): string[] => entry.name.split("+")
 
 /**
@@ -165,7 +179,7 @@ function isHeaderLabel(
   // it was read as a credit in the header text, Pie Jesu 2026-11-30).
   if (filtered.entries.length === 0 || filtered.distinctNames === 0 || !yPositions) return false
   const inHeader = [...filtered.matchedIndices].every((i) => (yPositions[i] ?? 1) <= HEADER_LABEL_MAX_Y)
-  return inHeader && filtered.entries.every((e) => !ABBREVIATED_NAME.test(e.raw))
+  return inHeader && filtered.entries.every((e) => !isAbbreviated(e.raw))
 }
 
 /**
@@ -255,6 +269,7 @@ export function parse(
     geometryAt(originalIndices, lineGeometry),
     filteredYPositions,
   )
+  let flexPart = readFlexPart(lines, filteredYPositions)
 
   if (instrumentSource) {
     const rawAllLines = instrumentSource.text.split("\n").map((l) => l.trim())
@@ -280,6 +295,7 @@ export function parse(
       geometryAt(rawOriginalIndices, instrumentSource.geometry),
       rawYPositions,
     )
+    flexPart = readFlexPart(rawLines, rawYPositions)
 
     // Use the source that found more distinct instruments. A shared part or
     // a folded percussion label counts by every instrument its label names,
@@ -293,11 +309,27 @@ export function parse(
     }
   }
 
+  // A score that prints its staff labels on their side: the page's OCR read
+  // none of them, the turned passes did. They make the page a score, as
+  // labels down the left margin do, and their instruments join the page's.
+  const turned = turnedStaffLabels(instrumentSource?.turnedLines ?? [])
+  if (turned.length > 0 && !layout.instrumentList) {
+    layout = { ...layout, staffLabels: true }
+    const named = new Set(instruments.map((e) => e.name))
+    for (const entry of turned) {
+      if (named.has(entry.name)) continue
+      named.add(entry.name)
+      instruments = [...instruments, entry]
+    }
+  }
+
   // A flex score's staves are parts that several instruments may play ("3 in
   // C", "PART 3"). What it names beside them ("Fl./Ob.", "J.B.", a misread
   // sign) is not the list of the set's voices: read as one, it made voices
   // that no part page fills.
-  if (layout.partStaves && !layout.instrumentList) instruments = []
+  // The info sheet of a flex series names who may play each part, which is no
+  // list of the set's voices either.
+  if (layout.seriesSheet || (layout.partStaves && !layout.instrumentList)) instruments = []
 
   // Apply the page-clef hint (from template matching against the actual staff
   // system) as a fallback for entries with no clef from OCR. Only fires when
@@ -358,7 +390,12 @@ export function parse(
     }
   }
   if (titleIndex !== undefined) titleIndex = bookTitle(lines, bookCandidates, titleIndex, heightOf) ?? titleIndex
-  const title = titleIndex === undefined ? "" : lines[titleIndex]
+  const picked = titleIndex === undefined ? "" : lines[titleIndex]
+  // The sheet's largest line is often the name of the series, or a paragraph
+  // about it that OCR read as one tall line. Taking the next largest would
+  // name a song after a line of prose.
+  const namesSeries = FLEX_SERIES_NAME.test(picked) || FLEX_SERIES_LINE.test(picked)
+  const title = layout.seriesSheet && namesSeries ? "" : picked
 
   // Phase 4: Confidence
   const titleScore = title ? 1 : 0
@@ -388,6 +425,8 @@ export function parse(
     confidence,
     pageType,
     raw,
+    ...(flexPart ? { flexPart } : {}),
+    ...(layout.partCount ? { flexPartCount: layout.partCount } : {}),
   }
 }
 
@@ -397,10 +436,12 @@ export function parse(
  * other instrument has a fixed clef implied by its family; stamping a
  * template-detected clef on those just risks overwriting the implicit answer
  * with a stray glyph misread (e.g. a flute page picking up "bass" from a
- * decorative element).
+ * decorative element). The editions are treble and bass only, so a "c" or
+ * "percussion" reading is a misread that would split one part in two (page 2
+ * of a euphonium part filed apart from its B.C. page 1).
  */
 function attachPageClef(entries: InstrumentEntry[], pageClef: Clef | undefined): InstrumentEntry[] {
-  if (!pageClef || entries.length === 0) return entries
+  if ((pageClef !== "treble" && pageClef !== "bass") || entries.length === 0) return entries
   const distinctNames = new Set(entries.map((e) => e.name))
   if (distinctNames.size !== 1) return entries
   const [name] = distinctNames

@@ -63,6 +63,33 @@ function fitBand(gray: Uint8Array, w: number, h: number, center: number) {
   return (x: number) => x * (intercept + slope * x / 2)
 }
 
+/** On a faint scan, at most this share of the ink is dark (below 70). */
+const FAINT_DARK_SHARE = 0.08
+
+/**
+ * Shrunk to the analysis width, the thin black lines of a high-resolution
+ * scanner page average out to grey, so a crisp page can pass the faint test in
+ * `scanCorrection`. Count the dark ink at full size too, over the same middle
+ * of the page. On the private fixtures (2026-12-18) five crisp scanner pages,
+ * 3268 to 5098 px wide, passed at 800 px with 36 to 62 % of their ink dark at
+ * full size; the faint path then kept a strip of the neighbouring page that
+ * the usual bleed trim removes.
+ */
+export async function faintAtFullSize(input: string | Buffer, width: number, height: number): Promise<boolean> {
+  if (width <= ANALYSIS_WIDTH) return true
+  const top = Math.floor(height * 0.14), bottom = Math.floor(height * 0.89)
+  const left = Math.floor(width * 0.1)
+  const data = await sharp(input)
+    .extract({ left, top, width: width - 2 * left, height: bottom - top })
+    .grayscale().raw().toBuffer()
+  let dark = 0, ink = 0
+  for (const v of data) {
+    if (v < 70) dark++
+    if (v < 200) ink++
+  }
+  return ink > 0 && dark <= ink * FAINT_DARK_SHARE
+}
+
 /** Restrict to faint scans on white paper, with repeated horizontal structure. */
 export function scanCorrection(gray: Uint8Array, w: number, h: number) {
   if (w !== ANALYSIS_WIDTH || h < 600 || h > 1600) return null
@@ -77,11 +104,34 @@ export function scanCorrection(gray: Uint8Array, w: number, h: number) {
     }
   }
   const area = (end - start) * (w - 160)
-  if (paper < area * 0.7 || ink < area * 0.008 || dark > ink * 0.08) return null
+  if (paper < area * 0.7 || ink < area * 0.008 || dark > ink * FAINT_DARK_SHARE) return null
 
   const bands = [0.25, 0.5, 0.75].map(y => fitBand(gray, w, h, y))
   if (bands.filter(Boolean).length < 2) return null
+  // Correlation alone also accepts ruled paper. Look for a repeated
+  // five-line rhythm in a narrow strip, where curvature is negligible.
+  // A stem or a barline can obscure the pattern in any single strip.
+  if (![0.3, 0.5, 0.7].some(pos => hasStaves(gray, w, pos * w - STEP / 2, start, end))) return null
   return bands
+}
+
+function hasStaves(gray: Uint8Array, w: number, x: number, start: number, end: number) {
+  const middle = profile(gray, w, x, start, end)
+  const peaks: number[] = []
+  for (let y = 1; y < middle.length - 1; y++) {
+    if (middle[y] > 12 && middle[y] >= middle[y - 1] && middle[y] > middle[y + 1]) peaks.push(y)
+  }
+  let systems = 0
+  for (let i = 0; i + 4 < peaks.length; i++) {
+    const pitch = (peaks[i + 4] - peaks[i]) / 4
+    if (pitch < 3 || pitch > 16) continue
+    if ([1, 2, 3].every(j => Math.abs(peaks[i + j] - peaks[i] - j * pitch) <= 1)
+      && (i + 5 === peaks.length || peaks[i + 5] - peaks[i + 4] > 1.5 * pitch)) {
+      systems++
+      i += 4
+    }
+  }
+  return systems >= 2
 }
 
 type Bands = NonNullable<ReturnType<typeof scanCorrection>>

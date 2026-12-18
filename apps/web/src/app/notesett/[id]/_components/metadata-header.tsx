@@ -2,6 +2,8 @@
 
 import { cleanCreditNames } from '@notegruva/core/credit-names';
 import { displayTitle } from '@/lib/display-title';
+import { BackgroundSavesIndicator } from "./background-saves-indicator";
+import { useBackgroundSavesContext } from "./use-background-saves";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Flex, Text } from '@radix-ui/themes';
 import { updateNoteSetMetadata, type NoteSetMetadataUpdate } from '../actions';
@@ -62,6 +64,7 @@ export function MetadataHeader({
   initialRecordingArtist,
   initialMetadata,
 }: MetadataHeaderProps) {
+  const saves = useBackgroundSavesContext();
   const [title, setTitle] = useState(initialTitle ?? '');
   const [credits, setCredits] = useState<Record<CreditField, string>>({
     composer: arrayToString(initialComposer),
@@ -129,9 +132,11 @@ export function MetadataHeader({
   const flush = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!Object.keys(pending.current).length) return;
-    void updateNoteSetMetadata(noteSetId, pending.current);
+    const saving = updateNoteSetMetadata(noteSetId, pending.current);
+    if (saves) saves.track("Kunne ikke lagre teksten.", saving);
+    else void saving.catch(() => undefined);
     pending.current = {};
-  }, [noteSetId]);
+  }, [noteSetId, saves]);
 
   const save = useCallback(
     (data: NoteSetMetadataUpdate) => {
@@ -157,7 +162,13 @@ export function MetadataHeader({
     : [];
 
   return (
-    <Flex direction="column" gap="3" className="set-hero-meta" style={{ flex: 1, minWidth: 0 }}>
+    <Flex direction="column" gap="3" className="set-hero-meta" style={{ flex: 1, minWidth: 0, position: "relative" }}>
+      {saves && (
+        // On the eyebrow line, to the right: it covers nothing and moves nothing.
+        <div style={{ position: "absolute", top: 0, right: 0 }}>
+          <BackgroundSavesIndicator running={saves.running} error={saves.error} onDismiss={saves.dismissError} />
+        </div>
+      )}
       <Flex asChild direction="column" gap="1" className="set-hero-title">
         <div>
           <span className="editorial-eyebrow set-hero-title-eyebrow">Tittel</span>

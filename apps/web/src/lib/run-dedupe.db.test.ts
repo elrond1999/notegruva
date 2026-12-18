@@ -207,6 +207,55 @@ describe.skipIf(!hasTestDb)("a re-run and a member's ignore", () => {
     })
   })
 
+  it("uses the copy with no pencil marks, whichever id sorts first", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const [first, second] = [await seedPage(noteSetId), await seedPage(noteSetId)].sort()
+    for (const [marked, clean] of [
+      [first, second],
+      [second, first],
+    ]) {
+      await patch(marked, { pencilMarks: 661 })
+      await patch(clean, { pencilMarks: 0 })
+
+      await rerun(noteSetId)
+
+      expect(await read(marked)).toMatchObject({ duplicateOfId: clean })
+      expect(await read(clean)).toMatchObject({ duplicateOfId: null })
+    }
+  })
+
+  it("moves a voice set by hand on a written-on page to the clean copy that replaces it", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const marked = await seedPage(noteSetId)
+    const clean = await seedPage(noteSetId)
+    await patch(marked, { pencilMarks: 2049, assignedInstrument: TRUMPET, assignedInstrumentSource: "manual", sortOrder: 3 })
+    await patch(clean, { pencilMarks: 0, sortOrder: 9 })
+
+    await rerun(noteSetId)
+
+    expect(await read(clean)).toMatchObject({
+      duplicateOfId: null,
+      assignedInstrument: TRUMPET,
+      assignedInstrumentSource: "manual",
+      sortOrder: 3,
+    })
+  })
+
+  it("keeps a whole copy with pencil over a clean one the scanner cut, and a member's pick over both", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const marked = await seedPage(noteSetId)
+    const clean = await seedPage(noteSetId)
+    await patch(marked, { pencilMarks: 2049 })
+    await patch(clean, { pencilMarks: 0, scanCut: { edge: "bottom", gap: 0.004 } })
+    await rerun(noteSetId)
+    expect(await read(clean)).toMatchObject({ duplicateOfId: marked })
+
+    await patch(clean, { scanCut: null, duplicateOfId: null })
+    await patch(marked, { pageApprovedAt: new Date() })
+    await rerun(noteSetId)
+    expect(await read(clean)).toMatchObject({ duplicateOfId: marked })
+  })
+
   it("keeps the voice of an ignored page, so it stays at its place", async () => {
     const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
     const page = await seedPage(noteSetId)

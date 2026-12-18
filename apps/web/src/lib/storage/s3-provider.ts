@@ -1,13 +1,15 @@
 import {
   S3Client,
-  S3ServiceException,
-  GetObjectCommand,
   PutObjectCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
   DeleteObjectsCommand,
+  NoSuchKey,
 } from "@aws-sdk/client-s3"
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import type { BlobStorage, BlobCategory, StorageMode } from "./types"
 import { BLOB_CATEGORY_META } from "./types"
+import { signingWindow, SIGNED_LINK_TTL_S } from "./signed-link"
 
 export class S3BlobStorage implements BlobStorage {
   readonly mode: StorageMode
@@ -54,14 +56,6 @@ export class S3BlobStorage implements BlobStorage {
     return path ? `${this.prefix}/${path}` : undefined
   }
 
-  private getObject(key: string, timeoutMs: number, range?: string) {
-    return this.s3.send(new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-      Range: range,
-    }), { abortSignal: AbortSignal.timeout(timeoutMs) })
-  }
-
   async upload(fileId: string, category: BlobCategory, buffer: Buffer): Promise<string> {
     const k = this.key(fileId, category)
     const { contentType } = BLOB_CATEGORY_META[category]
@@ -71,36 +65,83 @@ export class S3BlobStorage implements BlobStorage {
         Key: k,
         Body: buffer,
         ContentType: contentType,
+        ...(category === "download" ? { CacheControl: "private, no-store" } : {}),
       }),
     )
     return this.getUrl(fileId, category)
   }
 
   async readHead(fileId: string, category: BlobCategory, bytes: number): Promise<Buffer> {
-    if (this.mode === "local") {
-      const { Body } = await this.getObject(this.key(fileId, category), 10_000, `bytes=0-${bytes - 1}`)
-      if (!Body) throw new Error("Empty response from private blob storage")
-      return Buffer.from(await Body.transformToByteArray()).subarray(0, bytes)
-    }
-    const resp = await fetch(this.getUrl(fileId, category), {
-      headers: { Range: `bytes=0-${bytes - 1}` },
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!resp.ok) throw new Error(`S3 fetch failed: ${resp.status}`)
-    // 206 with the range; a 200 (no range support) sends it all, cut it here.
-    return Buffer.from(await resp.arrayBuffer()).subarray(0, bytes)
+    return this.getObject(this.key(fileId, category), {
+      range: `bytes=0-${bytes - 1}`,
+      timeoutMs: 10_000,
+    }).then((b) => b.subarray(0, bytes))
   }
 
   async read(fileId: string, category: BlobCategory, timeoutMs = 30_000): Promise<Buffer> {
+    return this.getObject(this.key(fileId, category), { timeoutMs })
+  }
+
+  /**
+   * Read a blob by the address stored in the DB (`files.*_blob_url`). The
+   * bucket is private, so a plain fetch of that address answers 403: scripts
+   * and tools that hold an address read it here, with the app's credentials.
+   */
+  async readBlobUrl(url: string, timeoutMs = 30_000): Promise<Buffer> {
+    return this.getObject(this.keyFromUrl(url), { timeoutMs })
+  }
+
+  private async getObject(
+    key: string,
+    { range, timeoutMs }: { range?: string; timeoutMs: number },
+  ): Promise<Buffer> {
+    const res = await this.s3.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key, Range: range }),
+      { abortSignal: AbortSignal.timeout(timeoutMs) },
+    )
+    if (!res.Body) throw new Error(`S3 read of ${key} returned no body`)
+    return Buffer.from(await res.Body.transformToByteArray())
+  }
+
+  private keyFromUrl(url: string): string {
     if (this.mode === "local") {
-      const { Body } = await this.getObject(this.key(fileId, category), timeoutMs)
-      if (!Body) throw new Error("Empty response from private blob storage")
-      return Buffer.from(await Body.transformToByteArray())
+      const key = this.keyFromLocalUrl(url)
+      if (!key) throw new Error("Invalid local blob reference")
+      return key
     }
-    const url = this.getUrl(fileId, category)
-    const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
-    if (!resp.ok) throw new Error(`S3 fetch failed: ${resp.status}`)
-    return Buffer.from(await resp.arrayBuffer())
+    const urlPrefix = `https://${this.bucket}.s3.${this.region}.amazonaws.com/`
+    if (!url.startsWith(urlPrefix)) throw new Error(`Not an address in this bucket: ${url}`)
+    return url.slice(urlPrefix.length).split("?")[0]
+  }
+
+  /**
+   * A link a browser may load for a limited time: a presigned `GetObject`.
+   * It is signed for the fixed window the current time falls in, so every
+   * link for one object made in the same window is the same and the browser
+   * cache keeps working; it stays valid for `SIGNED_LINK_TTL_S`. The cache-bust
+   * `version` is signed in as a `v` query parameter (S3 ignores it), so an
+   * edited page gets a new link. docs/spec/storage-and-database.md, *S3 provider*.
+   */
+  async signedUrl(url: string, version?: string | null, now = new Date()): Promise<string> {
+    const command = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: this.keyFromUrl(url),
+      ResponseCacheControl: "private, max-age=86400",
+    })
+    if (version) {
+      command.middlewareStack.add(
+        (next) => (args) => {
+          const request = args.request as { query?: Record<string, string> }
+          request.query = { ...request.query, v: version }
+          return next(args)
+        },
+        { step: "build", name: "notegruvaVersionParam" },
+      )
+    }
+    return getSignedUrl(this.s3, command, {
+      expiresIn: SIGNED_LINK_TTL_S,
+      signingDate: signingWindow(now),
+    })
   }
 
   getUrl(fileId: string, category: BlobCategory): string {
@@ -214,65 +255,43 @@ export class S3BlobStorage implements BlobStorage {
   }
 
   async serve(url: string, version?: string | null): Promise<Response> {
-    if (this.mode === "local") return this.servePrivate(url, version)
-    // Append the cache-bust token to the S3 object URL so an in-place edit
-    // (same key, new bytes) isn't served from the browser's cache of the old
-    // object. S3 ignores the unknown query param.
-    const target = version
-      ? `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}`
-      : url
-    // Let the browser cache the redirect, so a page seen again (or warmed by
-    // the lightbox preloader) skips the access check + DB read round trip. A
-    // versioned URL changes on every edit, so it can be cached for a day; an
-    // unversioned one only briefly. `private` keeps shared caches out of it,
-    // since the route is org-gated.
+    if (this.mode === "local") return this.serveBytes(url, version)
+    // The bucket is private, so the redirect goes to a signed link. Let the
+    // browser cache the redirect, so a page seen again skips the access check
+    // and DB read. A versioned URL changes on every edit, so it can be cached
+    // for a day (the signed link outlives that); an unversioned one only
+    // briefly. `private` keeps shared caches out of it, since the route is
+    // org-gated.
     return new Response(null, {
       status: 302,
       headers: {
-        Location: target,
+        Location: await this.signedUrl(url, version),
         "Cache-Control": version
-          ? "private, max-age=86400"
+          ? "private, max-age=43200"
           : "private, max-age=300",
       },
     })
   }
 
   async serveBytes(url: string, version?: string | null): Promise<Response> {
-    if (this.mode === "local") return this.servePrivate(url, version)
-    const resp = await fetch(url, { signal: AbortSignal.timeout(30_000) })
-    if (!resp.ok || !resp.body) {
-      // A missing object on a public bucket answers 403, not 404.
-      const missing = resp.status === 404 || resp.status === 403
-      return Response.json({ error: "File not found" }, { status: missing ? 404 : 502 })
+    let res
+    try {
+      res = await this.s3.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: this.keyFromUrl(url) }),
+        { abortSignal: AbortSignal.timeout(30_000) },
+      )
+    } catch (err) {
+      if (err instanceof NoSuchKey) return Response.json({ error: "File not found" }, { status: 404 })
+      return Response.json({ error: "Could not read the image" }, { status: 502 })
     }
+    if (!res.Body) return Response.json({ error: "File not found" }, { status: 404 })
     // Streamed through, never held whole. Cached like `serve`'s redirect: a
     // versioned URL changes on every edit.
     const headers = new Headers({
-      "Content-Type": resp.headers.get("Content-Type") ?? "application/octet-stream",
+      "Content-Type": res.ContentType ?? "application/octet-stream",
       "Cache-Control": version ? "private, max-age=86400" : "private, no-cache",
     })
-    const length = resp.headers.get("Content-Length")
-    if (length) headers.set("Content-Length", length)
-    return new Response(resp.body, { headers })
-  }
-
-  private async servePrivate(url: string, version?: string | null): Promise<Response> {
-    const key = this.keyFromLocalUrl(url)
-    if (!key) return Response.json({ error: "File not found" }, { status: 404 })
-    try {
-      const object = await this.getObject(key, 30_000)
-      if (!object.Body) return Response.json({ error: "File unavailable" }, { status: 502 })
-      const headers = new Headers({
-        "Content-Type": object.ContentType ?? "application/octet-stream",
-        "Cache-Control": version ? "private, max-age=86400" : "private, no-cache",
-      })
-      if (object.ContentLength !== undefined) headers.set("Content-Length", String(object.ContentLength))
-      return new Response(object.Body.transformToWebStream(), { headers })
-    } catch (error) {
-      if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) {
-        return Response.json({ error: "File not found" }, { status: 404 })
-      }
-      return Response.json({ error: "File unavailable" }, { status: 502 })
-    }
+    if (res.ContentLength != null) headers.set("Content-Length", String(res.ContentLength))
+    return new Response(res.Body.transformToWebStream(), { headers })
   }
 }

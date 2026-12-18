@@ -69,6 +69,8 @@ export interface IngestView {
   match: SetMatch | null
   /** The last check found nothing to send since the previous sync. */
   upToDate: boolean
+  /** The check waits its turn: the sync machine runs another job first. */
+  waiting: boolean
 }
 
 const NO_VIEW: Omit<IngestView, "phase"> = {
@@ -77,6 +79,7 @@ const NO_VIEW: Omit<IngestView, "phase"> = {
   changes: null,
   match: null,
   upToDate: false,
+  waiting: false,
 }
 
 /**
@@ -92,7 +95,7 @@ export function ingestView(
   if (status === "queued" || status === "running") return { ...NO_VIEW, phase: status }
   switch (check?.state) {
     case "checking":
-      return { ...NO_VIEW, phase: "checking-voices" }
+      return { ...NO_VIEW, phase: "checking-voices", waiting: !check.takenAt }
     case "confirm":
       return { ...NO_VIEW, phase: "confirm", voices: check.voices, changes: check.changes, match: check.match }
     case "failed":
@@ -404,6 +407,7 @@ export function useExternalIngest({
     changes: view.changes,
     match: view.match,
     upToDate: view.upToDate,
+    waiting: view.waiting,
     sessionCapturedAt,
     start,
     confirmVoices,

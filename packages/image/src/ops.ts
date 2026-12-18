@@ -81,7 +81,8 @@ export interface ImageOps {
   toPng(buf: Buffer): Promise<Buffer>
   toJpeg(buf: Buffer, quality: number): Promise<Buffer>
   /** Resize to `width` (without enlargement) and encode WebP at quality 80. */
-  toWebp(buf: Buffer, width: number): Promise<Buffer>
+  /** Resized to at most `width` wide (never enlarged), WebP at `quality` (default 80). */
+  toWebp(buf: Buffer, width: number, quality?: number): Promise<Buffer>
   stats(buf: Buffer): Promise<{ stdev: number }>
   /** Composite overlays onto the base image and encode PNG. */
   composite(buf: Buffer, overlays: CompositeOverlay[]): Promise<Buffer>
@@ -158,10 +159,10 @@ export const SharpImageOps: ImageOps = {
     return sharp(buf).jpeg({ quality }).toBuffer()
   },
 
-  async toWebp(buf, width) {
+  async toWebp(buf, width, quality = 80) {
     return sharp(buf)
       .resize({ width, withoutEnlargement: true })
-      .webp({ quality: 80 })
+      .webp({ quality })
       .toBuffer()
   },
 

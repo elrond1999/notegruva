@@ -64,7 +64,8 @@ describe("firstClaimRow", () => {
 
   it("maps a re-run mode, and nothing else, to rerunMode", () => {
     expect(firstClaimRow({ rows: [{ ...row, rerun_mode: "raw" }] })?.rerunMode).toBe("raw")
-    expect(firstClaimRow({ rows: [{ ...row, rerun_mode: "vision" }] })?.rerunMode).toBe("vision")
+    // The mode of the removed "Kjør AI OCR": the page is read on the usual path.
+    expect(firstClaimRow({ rows: [{ ...row, rerun_mode: "vision" }] })?.rerunMode).toBeNull()
     expect(firstClaimRow({ rows: [{ ...row, rerun_mode: "other" }] })?.rerunMode).toBeNull()
   })
 

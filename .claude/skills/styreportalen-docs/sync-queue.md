@@ -81,7 +81,16 @@ fly logs -a notegruva --no-tail | grep -E "sync-queue|external-sync|external-ing
 - The sync machine restarting right after that log line means the restart policy is not
   `on-failure` for `sync` (fly.toml `[[restart]]`).
 - `/api/external/sync/kick` and `/api/ingest/claim` share `INGEST_CLAIM_TOKEN`. When the
-  secret is unset, both routes accept any caller.
+  secret is unset, both routes accept any caller. `/api/external/login/run` checks it too
+  when set; on Fly it answers only on the sync machine, which has no public address.
+  The secret was not set in production on 2026-12-13.
+- Since 2026-12-13 the sync machine also runs the check before an upload and the portal
+  login, so no Chromium runs on `web` (`launchChromium` throws there). A check waits as
+  `checking` with no `takenAt` until the sync machine takes it
+  (`lib/external/check-queue.ts`); a check that stays untaken means the kick did not
+  arrive (see the forward failure above). It reads as stopped after 10 min untaken, or
+  3 min after it was taken. Checks and logins have their own browser slot, so they never
+  wait for an upload.
 
 ## "Vi oppdaterer Notegruva" (seen 2026-10-28, before the move)
 
@@ -90,4 +99,5 @@ navigation over 3 s or any 5xx, and after two quick retries parks on a "try agai
 (now "Notegruva svarer tregt akkurat nå …"; it used to say "Vi oppdaterer …"). While the
 sync ran on the single `shared-cpu-1x` web machine, the Chromium pushed page renders over
 3 s and users got that text with no deploy running. `/api/health` still answered in ~0.4 s.
-If it comes back, look for what else is loading `web` the same way.
+If it comes back, look for what else is loading `web` the same way. It did on 2026-12-13:
+the check before an upload still ran its Chromium on `web` (fixed the same day, see above).

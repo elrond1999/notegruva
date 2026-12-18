@@ -66,6 +66,13 @@ describe("pageDifference: part lines", () => {
     expect(difference(["Aspirant Solo 2 in Eb", "Altsax"], ["Aspirant Solo 2 in C"])).toBe("part-lines")
   })
 
+  it("keeps two cut labels of different instruments apart (Highlights From GREASE)", () => {
+    const first = (label: string) => ["Highlights From GREASE", label, "Arranged by PAUL MURTHA", "5 Fast Rock"]
+    expect(difference(first("ARITONE SAXOPHONE"), first("ENOR SAXOPHONE"))).toBe("part-lines")
+    // Two scans of one page, cut a letter apart.
+    expect(difference(first("ARITONE SAXOPHONE"), first("RITONE SAXOPHONE"))).toBeUndefined()
+  })
+
   it("keeps PART 3 and PART 4 of one instrument apart", () => {
     const part = (n: number) => ["IT'S BEGINNING TO LOOK", "LIKE CHRISTMAS", `PART ${n}`, "F Horn", "Arranged by MICHAEL BROWN"]
     expect(difference(part(4), part(3))).toBe("part-lines")

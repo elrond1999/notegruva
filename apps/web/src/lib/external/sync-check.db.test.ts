@@ -10,13 +10,13 @@ vi.mock("./browser-sink", () => ({
   portalSink: () => ({ readPortal, ingest: vi.fn() }),
 }))
 vi.mock("./ingest-files", () => ({ loadIngestFiles: vi.fn(async () => []) }))
-vi.mock("@/lib/note-set-approval", () => ({ isApprovalCurrent: vi.fn(async () => true) }))
 vi.mock("@/lib/metrics/external", async (original) => ({
   ...(await original<typeof import("@/lib/metrics/external")>()),
   recordExternalVoices: vi.fn(),
 }))
 
 const { runSyncCheck, startSyncCheck } = await import("./sync-check.js")
+const { markChecksWaiting, takeNextCheck } = await import("./check-queue.js")
 const { cancelSyncs, listSyncQueue, queueSyncs, stopSyncQueueTimers } = await import("./sync-queue.js")
 
 const ORG = "org-a"
@@ -31,7 +31,7 @@ const ENTRY = {
 }
 
 async function ready(patch: Partial<typeof noteSets.$inferInsert> = {}): Promise<string> {
-  return seedNoteSet({ orgId: ORG, title: "Loch Lomond", pipelineStatus: "done", approvedAt: new Date(), ...patch })
+  return seedNoteSet({ orgId: ORG, title: "Loch Lomond", pipelineStatus: "done", ...patch })
 }
 
 async function row(id: string) {
@@ -77,6 +77,50 @@ describe.skipIf(!hasTestDb)("stored sync check", () => {
     await vi.waitFor(async () => {
       expect(((await row(a)).externalSyncCheck as SyncCheck).state).toBe("failed")
     })
+  })
+
+  it("lets one machine take a stored check, once", async () => {
+    const a = await ready()
+    await checking(a)
+    const first = await takeNextCheck()
+    expect(first).toMatchObject({ kind: "set", orgId: ORG, noteSetId: a })
+    expect(((await row(a)).externalSyncCheck as SyncCheck & { takenAt?: string }).takenAt).toBeTruthy()
+    expect(await takeNextCheck()).toBeNull()
+  })
+
+  it("does not take a check that was lost long ago", async () => {
+    const a = await ready()
+    const startedAt = new Date(Date.now() - 60 * 60_000).toISOString()
+    await connectTestDb()
+      .update(noteSets)
+      .set({ externalSyncCheck: { state: "checking", id: "old", startedAt, pages: "all" } })
+      .where(eq(noteSets.id, a))
+    expect(await takeNextCheck()).toBeNull()
+  })
+
+  it("keeps a check that waits behind a long job, and shows it as waiting", async () => {
+    const a = await ready()
+    const startedAt = new Date(Date.now() - 60 * 60_000).toISOString()
+    await connectTestDb()
+      .update(noteSets)
+      .set({ externalSyncCheck: { state: "checking", id: "behind", startedAt, pages: "all" } })
+      .where(eq(noteSets.id, a))
+    await markChecksWaiting()
+    // Lost before the mark: the mark does not bring it back.
+    expect(((await row(a)).externalSyncCheck as { waitSeenAt?: string }).waitSeenAt).toBeUndefined()
+
+    await checking(a)
+    await markChecksWaiting(Date.now())
+    // An hour later, still seen by the drain a minute ago: it waits on.
+    const stored = (await row(a)).externalSyncCheck as { waitSeenAt?: string }
+    expect(stored.waitSeenAt).toBeTruthy()
+    expect((await listSyncQueue(ORG)).map((i) => [i.id, i.status, i.waiting])).toEqual([[a, "checking", true]])
+    await connectTestDb()
+      .update(noteSets)
+      .set({ externalSyncCheck: { ...(stored as object), startedAt } })
+      .where(eq(noteSets.id, a))
+    expect(await takeNextCheck()).toMatchObject({ kind: "set", noteSetId: a })
+    expect((await listSyncQueue(ORG)).map((i) => [i.id, i.waiting])).toEqual([[a, false]])
   })
 
   it("does not check a set that is already queued", async () => {

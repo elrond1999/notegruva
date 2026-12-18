@@ -1,3 +1,4 @@
+import { runExport } from "./download-worker"
 import { db } from "@/db/index"
 import { noteSets } from "@/db/schema"
 import { getStorage } from "@/lib/storage"
@@ -161,6 +162,7 @@ export function startWorkerLoop(): void {
       ? async () => (await import("@/lib/studio/queue")).tryHomr()
       : undefined,
     findQueued: () => findQueuedNoteSets(),
+    runExport: () => runExport(),
     busy: busyState,
     shuttingDown: isShuttingDown,
     stop: stopSelf,

@@ -28,6 +28,13 @@ const BARE_CLEF_PATTERN = /\b([bt])\.\s*c\.?(?!\w)/i
 const BARE_CLEF_WORD_PATTERN = /\b(treble|bass)\s+clef\b/i
 
 /**
+ * A bare capital "TC" / "BC" with no periods ("Euphonium (Baritone) TC").
+ * Case-sensitive and read only on T.C./B.C.-variant instruments
+ * (`hasVariableClef`), where nothing else on the label spells it.
+ */
+const BARE_CAPITAL_CLEF_PATTERN = /(?<![A-Za-z.])([TB])C\.?(?![A-Za-z])/
+
+/**
  * The voice number of a solo part ("Solo Clarinet Bb", "Bb Trumpet Solo with
  * Concert Band", "Vocal Solo"). Solo arrangements ship a solo part next to the
  * ordinary 1st/2nd parts of the same instrument, so it needs its own voice:
@@ -82,7 +89,7 @@ const INSTRUMENTS: InstrumentDef[] = [
   { canonical: "bassoon", aliases: ["bassoon", "fagott", "fagot", "bsn."] },
 
   // Woodwinds — clarinets
-  { canonical: "contrabass clarinet", aliases: ["contrabass clarinet", "kontrabassklarinett"] },
+  { canonical: "contrabass clarinet", aliases: ["contrabass clarinet", "contra bass clarinet", "contra-bass clarinet", "kontrabassklarinett", "kontrabass klarinett"] },
   { canonical: "bass clarinet", aliases: ["bass clarinet", "bass clarinct", "bassklarinett", "basklarinet", "bas klarinet", "b. cl.", "b.cl.", "bcl."] },
   { canonical: "alto clarinet", aliases: ["alto clarinet", "altklarinett", "alt klarinet", "altklarinet", "a. cl.", "a.cl."] },
   { canonical: "clarinet", aliases: ["clarinet", "klarinett", "klarinet", "cl."] },
@@ -135,7 +142,7 @@ const INSTRUMENTS: InstrumentDef[] = [
   // Rhythm-section electric bass. The "el. bass" forms are deliberately longer
   // than the bare "bass" tuba alias so they win under longest-first matching —
   // a brass-band "El. Bass/Guitar/Keyboards" part is the rhythm bass, not a tuba.
-  { canonical: "electric bass", aliases: ["electric bass", "bass guitar", "el. bass", "el.bass", "el-bass"] },
+  { canonical: "electric bass", aliases: ["electric bass", "el. bass", "el.bass", "el-bass"] },
   { canonical: "electric guitar", aliases: ["electric guitar", "el-gitar", "el.gitar"] },
 
   // Percussion
@@ -369,7 +376,10 @@ const DOT_ORDINAL = "[1-6]\\.(?=\\s*(?:$|\\p{L}|[-–/&+]\\s*\\d\\.))"
 const COUNT_PREFIX = new RegExp(`^(?!${DOT_ORDINAL})\\d+(?!\\d|${ORDINAL_SUFFIX}\\b)\\s*[-–]?\\s*`, "iu")
 
 /** A lone capital B or E at the end of the text before the instrument name. */
-const DROPPED_FLAT_PREFIX = /(?:^|\s)([BE])$/
+// Also the flat printed apart from its letter: "B b Contrabass Clarinet"
+// (set OaoNLHL0MI5nlZ2jaPsWK, where the Bb part's later pages lost their key
+// and became a third contrabass clarinet part next to the Bb and Eb ones).
+const DROPPED_FLAT_PREFIX = /(?:^|\s)([BE])(?:\s+[b♭])?$/
 
 const ROMAN_MAP: [RegExp, number][] = [
   [/\bIV\b/g, 4],
@@ -483,6 +493,15 @@ function parseVoiceNumbersStrong(text: string): number[] {
  * Bare-digit fallback, capped at 5 — higher numbers are almost certainly
  * measure/rehearsal numbers picked up by OCR from adjacent staff notation.
  */
+/**
+ * Drop a number that counts things: "Auxiliary Percussion: 3 Toms, Vibes,
+ * Shaker" lists three toms, not voice 3. A number followed by a plural word
+ * counts what the word names; a voice number stands alone or before a key.
+ */
+function dropCounts(text: string): string {
+  return text.replace(/\b\d+\s+[a-z]{2,}s\b/gi, " ")
+}
+
 function parseBareDigits(text: string): number[] {
   return [...text.matchAll(/\d+/g)]
     .map((match) => parseInt(match[0], 10))
@@ -843,7 +862,7 @@ function findKeyInText(text: string): { key: string; remaining: string } {
 }
 
 /** Strip all inline symbol tokens from text for plain-text processing. */
-function stripSymbolTokens(text: string): string {
+export function stripSymbolTokens(text: string): string {
   return text.replace(/\[[\w:-]+\]/g, "").replace(/\s{2,}/g, " ").trim()
 }
 
@@ -880,6 +899,16 @@ function expandParts(raw: string, canonical: string, alias: string): InstrumentE
   // clef symbol mis-read by OCR — not a key or voice number. Pull it out
   // so the rest of the line parses as "name + page".
   let glyphPageIndex: number | undefined
+  if (!clef && hasVariableClef(canonical)) {
+    // "Euphonium (Baritone) TC / p. 3": a bare capital TC / BC with no
+    // periods. Only on these instruments, where the two editions are the
+    // whole point of the label; elsewhere "BC"/"TC" can be anything.
+    const bareCapital = BARE_CAPITAL_CLEF_PATTERN.exec(afterClean)
+    if (bareCapital) {
+      clef = bareCapital[1] === "B" ? "bass" : "treble"
+      afterClean = (afterClean.slice(0, bareCapital.index) + afterClean.slice(bareCapital.index + bareCapital[0].length)).trim()
+    }
+  }
   if (!clef && hasVariableClef(canonical)) {
     const result = extractClefGlyph(afterClean)
     if (result.clef) {
@@ -1008,7 +1037,7 @@ function expandParts(raw: string, canonical: string, alias: string): InstrumentE
   } else if (strongBefore.length > 0 || strongAfter.length > 0) {
     nums = [...new Set([...strongBefore, ...strongAfter])].sort((a, b) => a - b)
   } else if (allowBareDigits) {
-    const afterBare = parseBareDigits(afterRemaining)
+    const afterBare = parseBareDigits(dropCounts(afterRemaining))
     nums = afterBare.length > 0 ? afterBare : parseBareDigits(beforeForVoice)
   } else {
     nums = []
@@ -2182,11 +2211,11 @@ export function matchInstruments(
   return { entries, matchedIndices, distinctNames: named.size }
 }
 
-/** A flex part's number, optionally followed by a key ("Part 6 in Eb",
- *  "Part 6, Eb") or clef ("Part 6, B.C."). OCR reads 1 as "l" or "I"
- *  and a flat as "h". A page marker may follow. */
+/** "Part 6 in Eb", "Part 1, Bb", "Part 7a in C", "PART 3", "Part 7 - 2": a flex part's
+ *  number and key with no instrument name. OCR reads the number 1 as "l" or
+ *  "I", and a flat as "h". A page marker may follow. */
 const FLEX_PART_LABEL =
-  /^\s*part\s*([1-9lI])([a-c])?(?:(?:\s*in\s*|\s*,\s*)([A-G](?:b|♭|h)?)|(?:\s*,\s*|\s+)([bt])\.?\s*c\.?)?\s*(?:[-–]\s*(\d{1,2}))?\s*$/i
+  /^\s*part\s*([1-9lI])([a-c])?(?:\s*(?:in|,)\s*([A-G](?:b|♭|h)?))?(?![A-Za-zæøå♭])\s*(?:[-–]\s*(\d{1,2}))?\s*$/i
 
 /**
  * A flex part that prints only its number and key ("Part 6 in Eb") and no
@@ -2213,17 +2242,14 @@ function flexPartLabel(
   const number = m[1].replace(/[lI]/, "1") + (m[2] ?? "").toLowerCase()
   const key = m[3] ? (KEY_PATTERNS.find(({ aliases }) => aliases.includes(m[3].toLowerCase()))?.canonical ?? "") : ""
   if (m[3] && !key) return undefined
-  const clef = m[4] ? (m[4].toLowerCase() === "b" ? "bass" : "treble") : undefined
-  const edition = key ? ` in ${key}` : clef ? ` ${m[4].toUpperCase()}.C.` : ""
   const entry: InstrumentEntry = {
     name: `part ${number}`,
     key,
     voice: 1,
     raw: lines[lineIdx],
-    label: `Part ${number}${edition}`,
-    ...(clef ? { clef } : {}),
+    label: `Part ${number}${key ? ` in ${key}` : ""}`,
     ...(yPositions ? { score: 1.0 - 0.7 * yPositions[lineIdx] } : {}),
-    ...(m[5] ? { pageIndex: Number(m[5]) } : {}),
+    ...(m[4] ? { pageIndex: Number(m[4]) } : {}),
   }
   return { lineIdx, entry }
 }
@@ -2231,6 +2257,10 @@ function flexPartLabel(
 /** A cut label counts only when at least this many letters of the
  *  instrument's name are left: "LARINET" and "LUTE" do, "BOE" and "E" do not. */
 const CUT_LABEL_MIN_LETTERS = 4
+
+/** Letters a cut word in front of a whole family name ("LTO" in "LTO
+ *  SAXOPHONE") must keep. */
+const CUT_WORD_MIN_LETTERS = 3
 
 /** Ends of names that are an instrument's whole name themselves, one the
  *  alias list does not hold: "Althorn" is not a cut "Valthorn", "Guitar" not
@@ -2247,6 +2277,10 @@ export interface CutLabel {
   /** The voice number printed after the name, or undefined when the line
    *  prints none there (a number in front of the name was cut off with it). */
   voice?: number
+  /** The instrument the parser reads in the line on its own, when the cut is
+   *  in a word in front of it: "saxophone" for "ARITONE SAXOPHONE", which is
+   *  a baritone saxophone. Undefined when the cut is in the name itself. */
+  covers?: string
   /** The clef the line prints ("ARITONE T.C."). */
   clef?: Clef
   /** A page marker after the name ("- 2"). */
@@ -2261,7 +2295,9 @@ export interface CutLabel {
  * left edge, so what is left of the name opens the line), at least
  * `CUT_LABEL_MIN_LETTERS` letters of it, and hold nothing after the name but
  * what a label carries: a plural "s", a voice number, a key, a clef, a page
- * marker. A line that names an instrument in full is not a cut label.
+ * marker. A line that names an instrument in full is not a cut label, but
+ * one that names a family in full after a cut word is ("ARITONE SAXOPHONE",
+ * "ENOR SAXOPHONE"): `covers` then holds the family the parser reads.
  *
  * It does not say which instrument: the words in front of the name are gone,
  * so "LARINET" may be a clarinet, an alto or a bass clarinet. The caller
@@ -2271,7 +2307,11 @@ export interface CutLabel {
 export function readCutLabel(line: string): CutLabel | undefined {
   const text = stripSymbolTokens(line)
   const lower = text.toLowerCase()
-  if (findAliasHits(lower).length > 0) return undefined
+  // A line that names an instrument in full is not a cut label, unless the
+  // cut is in a word in front of that name ("ARITONE SAXOPHONE"): the hit
+  // then starts after the line's first letter and the cut name covers it.
+  const hits = findAliasHits(lower)
+  if (hits.some((h) => h.pos === 0)) return undefined
 
   let tail = ""
   let names: string[] = []
@@ -2296,6 +2336,11 @@ export function readCutLabel(line: string): CutLabel | undefined {
     }
   }
   if (names.length === 0) return undefined
+  if (hits.some((h) => h.end > tail.length)) return undefined
+  // What is left of the cut word must say which one it was: "LTO" (alto)
+  // does, a lone "E" does not.
+  if (hits.length > 0 && letterCount(lower.slice(0, hits[0].pos)) < CUT_WORD_MIN_LETTERS) return undefined
+  const covers = hits.length > 0 ? hits[0].canonical : undefined
 
   // Only a label's own details may follow the name. The clef is taken out
   // first, as `expandParts` does: its "B" would read as a key.
@@ -2315,6 +2360,7 @@ export function readCutLabel(line: string): CutLabel | undefined {
   const { clef } = extractClef(line)
   return {
     names,
+    ...(covers ? { covers } : {}),
     ...(voice !== undefined ? { voice } : {}),
     ...(clef ? { clef } : {}),
     ...(pageIndex !== undefined ? { pageIndex } : {}),

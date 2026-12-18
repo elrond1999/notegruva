@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest"
-import { existsSync } from "node:fs"
 import { join } from "node:path"
 import sharp from "sharp"
 import { detectOrientationWithProfiles } from "./detect-orient.js"
@@ -11,7 +10,7 @@ import { trimShadowEdges } from "./detect-shadow.js"
 import { clean } from "./index.js"
 import { splitPdf } from "../pdf/index.js"
 import type { CropBox, EdgeProfiles } from "./types.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 // ---------------------------------------------------------------------------
 // Helpers to generate synthetic grayscale buffers
@@ -526,6 +525,42 @@ describe("detectSkew", () => {
     const skew = detectSkew(gray, w, h, profiles)
     expect(Math.abs(skew.angle)).toBeGreaterThan(1)
     expect(Math.abs(skew.angle)).toBeLessThan(3)
+  })
+
+  it("finds a tilt that falls between two coarse steps", () => {
+    // Half a degree: neither 0° nor 1° looks much better than the other.
+    const w = 1600
+    const h = 1200
+    for (const tilt of [0.4, 0.5, 0.6, -0.5]) {
+      const gray = new Uint8Array(w * h).fill(240)
+      const slope = Math.tan((tilt * Math.PI) / 180)
+      for (let staff = 100; staff < 1100; staff += 120) {
+        for (let line = 0; line < 5; line++) {
+          for (let x = 100; x < 1500; x++) {
+            const y = Math.round(staff + line * 12 + (x - w / 2) * slope)
+            gray[y * w + x] = 20
+            gray[(y + 1) * w + x] = 20
+          }
+        }
+      }
+      const { profiles } = computeCropWithProfiles(gray, w, h)
+      const skew = detectSkew(gray, w, h, profiles)
+      expect(skew.fromVariance).toBe(true)
+      expect(Math.abs(skew.angle - tilt)).toBeLessThanOrEqual(0.1)
+    }
+  })
+
+  it("does not call the end of its range a tilt", () => {
+    // A diagonal band, as in cover art: the sweep keeps climbing towards it.
+    const w = 800
+    const h = 800
+    const gray = new Uint8Array(w * h).fill(240)
+    for (let x = 100; x < 700; x++) {
+      const middle = Math.round(h / 2 + (x - w / 2) * Math.tan((25 * Math.PI) / 180))
+      for (let y = middle - 10; y < middle + 10; y++) gray[y * w + x] = 20
+    }
+    const { profiles } = computeCropWithProfiles(gray, w, h)
+    expect(detectSkew(gray, w, h, profiles).fromVariance).toBe(false)
   })
 
   it("handles solid rectangle without crashing", () => {
@@ -1325,40 +1360,14 @@ describe("trimShadowEdges", () => {
 
 const cleanFixturesDir = privateFixtures(join(import.meta.dirname, "fixtures"))
 const fixturesDir = privateFixtures(join(import.meta.dirname, "../ocr/fixtures"))
-const scrambleDir = join(import.meta.dirname, "../../../../examples/scramble")
 const singlePagePdf = join(fixturesDir, "single-page.pdf")
 const tiltedChristmasJoy = join(cleanFixturesDir, "tilted-christmas-joy.png")
+const bleedFixture1 = join(cleanFixturesDir, "parts-of-another-page-1.png")
+const bleedFixture2 = join(cleanFixturesDir, "parts-of-another-page-2.png")
+const baritoneFixture = join(cleanFixturesDir, "raw-baritone-jingle-bells.png")
 
 describe("clean() integration", () => {
-  it("cleans scramble PDF: valid output, smaller area, valid orientation and skew", async () => {
-    const scramblePdf = join(scrambleDir, "Scanned-image02-23-2026-191434.pdf")
-    if (!existsSync(scramblePdf)) return
-
-    const pages = await splitPdf(scramblePdf)
-    expect(pages.length).toBeGreaterThan(0)
-
-    const originalMeta = await sharp(pages[0]).metadata()
-    const result = await clean(pages[0])
-
-    // Valid output buffer
-    expect(result.outputBuffer).toBeInstanceOf(Buffer)
-    expect(result.outputBuffer.length).toBeGreaterThan(0)
-
-    // Cropped area smaller than A3 original
-    if (!result.analysis.isBlank) {
-      const cleanedMeta = await sharp(result.outputBuffer).metadata()
-      const originalArea =
-        (originalMeta.width ?? 0) * (originalMeta.height ?? 0)
-      const cleanedArea =
-        (cleanedMeta.width ?? 0) * (cleanedMeta.height ?? 0)
-      expect(cleanedArea).toBeLessThan(originalArea * 0.95)
-    }
-
-  }, 60_000)
-
-  it.skipIf(!hasPrivateFixtures)("crops tilted scan without orientation logic", async () => {
-    if (!existsSync(tiltedChristmasJoy)) return
-
+  it.skipIf(!hasFixtures(tiltedChristmasJoy))("crops tilted scan without orientation logic", async () => {
     const result = await clean(tiltedChristmasJoy)
     console.log("tilted-christmas-joy analysis:", JSON.stringify(result.analysis, null, 2))
 
@@ -1368,10 +1377,8 @@ describe("clean() integration", () => {
     expect(result.analysis.crop.height).toBeGreaterThan(0)
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("removes left-edge bleed from adjacent page scan", async () => {
-    const bleedFixture = join(cleanFixturesDir, "parts-of-another-page-1.png")
-    if (!existsSync(bleedFixture)) return
-
+  it.skipIf(!hasFixtures(bleedFixture1))("removes left-edge bleed from adjacent page scan", async () => {
+    const bleedFixture = bleedFixture1
     const result = await clean(bleedFixture)
     const originalMeta = await sharp(bleedFixture).metadata()
     const cleanedMeta = await sharp(result.outputBuffer).metadata()
@@ -1388,10 +1395,8 @@ describe("clean() integration", () => {
 
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("removes right-edge bleed from rotated adjacent page scan", async () => {
-    const bleedFixture = join(cleanFixturesDir, "parts-of-another-page-2.png")
-    if (!existsSync(bleedFixture)) return
-
+  it.skipIf(!hasFixtures(bleedFixture2))("removes right-edge bleed from rotated adjacent page scan", async () => {
+    const bleedFixture = bleedFixture2
     const result = await clean(bleedFixture)
     const originalMeta = await sharp(bleedFixture).metadata()
     const cleanedMeta = await sharp(result.outputBuffer).metadata()
@@ -1408,9 +1413,7 @@ describe("clean() integration", () => {
 
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("single-page PDF passes through without degradation", async () => {
-    if (!existsSync(singlePagePdf)) return
-
+  it.skipIf(!hasFixtures(singlePagePdf))("single-page PDF passes through without degradation", async () => {
     const pages = await splitPdf(singlePagePdf)
     expect(pages.length).toBeGreaterThan(0)
 
@@ -1428,7 +1431,7 @@ describe("clean() integration", () => {
     }
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("preserves the page header on a real Baritone scan", async () => {
+  it.skipIf(!hasFixtures(baritoneFixture))("preserves the page header on a real Baritone scan", async () => {
     // Real-scan regression. The instrument-label header ("Baritone 9: - 2")
     // sits in the top ~8% of the page, separated from the music by a wide
     // white margin. The strip-detection logic in trimShadowEdges has eaten
@@ -1437,9 +1440,6 @@ describe("clean() integration", () => {
     // cleaned image's top edge MUST land above the music — i.e., the first
     // content row in the cleaned output should be the sparse header, not
     // a high-density staff line.
-    const baritoneFixture = join(cleanFixturesDir, "raw-baritone-jingle-bells.png")
-    if (!existsSync(baritoneFixture)) return
-
     const result = await clean(baritoneFixture)
     expect(result.analysis.isBlank).toBe(false)
 

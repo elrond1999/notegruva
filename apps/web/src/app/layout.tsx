@@ -4,9 +4,11 @@ import { withAuth } from "@workos-inc/authkit-nextjs";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fraunces, Inter_Tight } from "next/font/google";
-import { AuthControls } from "./_components/auth-controls";
+import { UserMenu } from "./_components/user-menu";
 import { getApprovedOrganizationId, resolveOrgContext, isDirector } from "../lib/auth";
 import { OrgPicker } from "./_components/org-picker";
+import { InvitationList } from "./_components/invitation-list";
+import { pendingInvitationsOrNone } from "../lib/invitations";
 import { DemoOffer } from "./_components/demo-offer";
 import { DEMO_NOTE_SET_LIMIT, SUPPORT_EMAIL } from "../lib/org-plan";
 import { DevResetButton } from "./_components/dev-reset-button";
@@ -73,6 +75,10 @@ export default async function RootLayout({
   const director = orgCtx?.status === "ok" ? await isDirector() : false;
   const unsorted = orgCtx?.status === "ok" ? await countUnsortedPages(orgCtx.orgId) : 0;
   const headerStats = orgCtx?.status === "ok" ? await readHeaderStats(orgCtx.orgId) : NO_HEADER_STATS;
+  // Before an org is chosen, invitations waiting for the person are listed
+  // above the picker or the demo offer (UC-7b), so someone invited who signed
+  // in without the email's link is not offered only a demo.
+  const invitations = user && orgCtx && orgCtx.status !== "ok" ? await pendingInvitationsOrNone(user) : [];
 
   const tree = (
     <ThemeProvider>
@@ -96,8 +102,8 @@ export default async function RootLayout({
                 once an org is active, so they don't fire org-scoped requests
                 while the user is still picking (or has no org). With an org,
                 the bar is short (owner, 2026-11-28): the activity pill while
-                something runs, Filer and the cog. Sign-out and the org switch
-                live in Innstillinger. */}
+                something runs, Filer, the cog for the org's settings and the
+                user menu for the person's own (sign-out, the org switch). */}
             {user && (
               <Flex align="center" gap="3" style={{ marginLeft: "auto" }}>
                 {orgCtx?.status === "ok" ? (
@@ -113,17 +119,24 @@ export default async function RootLayout({
                         <GearIcon />
                       </Link>
                     </IconButton>
+                    <UserMenu currentOrgId={orgCtx.orgId} />
                     <DevResetButton />
                   </>
                 ) : (
-                  // No settings page without an org: keep sign-out here so
-                  // nobody is trapped on the org picker or the demo offer.
-                  <AuthControls />
+                  // No settings page without an org; the user menu still has
+                  // sign-out, so nobody is trapped on the picker or demo offer.
+                  <UserMenu currentOrgId={null} />
                 )}
               </Flex>
             )}
           </header>
           <main className="main-content">
+            {orgCtx && orgCtx.status !== "ok" && invitations.length > 0 && (
+              <Flex direction="column" align="center" gap="3" pt="6">
+                <Heading size="5">Du er invitert</Heading>
+                <InvitationList invitations={invitations} />
+              </Flex>
+            )}
             {orgCtx?.status === "select" ? (
               <OrgPicker memberships={orgCtx.memberships} />
             ) : orgCtx?.status === "none" ? (

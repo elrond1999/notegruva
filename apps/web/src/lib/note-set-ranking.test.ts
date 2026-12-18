@@ -27,13 +27,13 @@ describe("sortNoteSetIds", () => {
       nearly: set({ voicesFound: 16, voicesTotal: 18, fileCount: 40 }),
       nearlyBigger: set({ voicesFound: 16, voicesTotal: 18, fileCount: 50 }),
       ready: set({
-        status: "voices_complete",
+        status: "in_review",
         voicesFound: 18,
         voicesTotal: 18,
         fileCount: 42,
       }),
       approved: set({
-        status: "approved",
+        status: "reviewed",
         voicesFound: 10,
         voicesTotal: 10,
         fileCount: 10,
@@ -53,23 +53,32 @@ describe("sortNoteSetIds", () => {
     ])
   })
 
-  it("closest: a set with an overview page goes above one without, whatever the stage", () => {
+  it("closest: a set with an overview page goes above one without, whatever the stage, reviewed too", () => {
     const ranks = {
-      readyNoOverview: set({ status: "voices_complete", voicesFound: 12, fileCount: 80 }),
+      readyNoOverview: set({ status: "in_review", voicesFound: 12, fileCount: 80 }),
       missingNoOverview: set({ voicesFound: 5, fileCount: 90 }),
       missing: set({ voicesFound: 2, voicesTotal: 18, fileCount: 4 }),
-      ready: set({ status: "voices_complete", voicesFound: 18, voicesTotal: 18, fileCount: 40 }),
-      approvedNoOverview: set({ status: "approved", voicesFound: 3, fileCount: 6 }),
+      ready: set({ status: "in_review", voicesFound: 18, voicesTotal: 18, fileCount: 40 }),
+      approvedNoOverview: set({ status: "reviewed", voicesFound: 3, fileCount: 6 }),
       failed: set({ status: "failed", voicesFound: 9, voicesTotal: 18, fileCount: 60 }),
     }
     expect(sortNoteSetIds(Object.keys(ranks), ranks, "closest")).toEqual([
-      "approvedNoOverview",
       "ready",
       "missing",
+      "approvedNoOverview",
       "readyNoOverview",
       "missingNoOverview",
       "failed",
     ])
+  })
+
+  it("closest: a reviewed set holding only a cover sits below sets in review with an overview", () => {
+    const ranks = {
+      coverOnly: set({ status: "reviewed", fileCount: 1 }),
+      missing: set({ voicesFound: 2, voicesTotal: 18, fileCount: 4 }),
+      approved: set({ status: "reviewed", voicesFound: 10, voicesTotal: 10, fileCount: 10 }),
+    }
+    expect(sortNoteSetIds(Object.keys(ranks), ranks, "closest")).toEqual(["approved", "missing", "coverOnly"])
   })
 
   it("pages: most pages first", () => {

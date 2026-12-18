@@ -24,6 +24,7 @@
  */
 
 import { isSharedPart, sharedPartNames } from "@notegruva/parser"
+import { voiceNameId } from "@/lib/voice-names"
 
 type Clef = "treble" | "bass" | "c" | "percussion"
 export type ExpectedSource = "overview" | "overview-variant" | "scan-only" | "manual"
@@ -36,6 +37,8 @@ export interface ExpectedInstrument {
   voice: number
   group: string
   clef?: Clef
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string
   raw: string
   /** The printed label of a shared part: its name in the voice table. */
   label?: string
@@ -47,12 +50,11 @@ export interface ScanInstrument {
   key: string
   voice: number
   clef?: Clef
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string
   group: string
   label?: string
 }
-
-const slotKey = (s: { name: string; key: string; voice: number; clef?: string }) =>
-  `${s.name}|${s.key}|${s.voice}|${s.clef ?? ""}`
 
 /**
  * Rebuild the expected-instruments list from (a) the existing list and
@@ -89,12 +91,12 @@ export function computeExpectedWithVariants(
 
   const baseline = hasOverview ? overview : []
   const manual = manualVoices(normalised)
-  const seen = new Set<string>([...baseline, ...manual].map(slotKey))
+  const seen = new Set<string>([...baseline, ...manual].map(voiceNameId))
   const overviewNameVoice = new Set(baseline.map((e) => `${e.name}|${e.voice}`))
 
   const additions: ExpectedInstrument[] = []
   for (const s of scans) {
-    const k = slotKey(s)
+    const k = voiceNameId(s)
     if (seen.has(k)) continue
     seen.add(k)
     // C clef is rare in band repertoire and a frequent template-detector
@@ -139,6 +141,7 @@ export function computeExpectedWithVariants(
       voice: s.voice,
       group: s.group,
       ...(s.clef ? { clef: s.clef } : {}),
+      ...(s.part ? { part: s.part } : {}),
       raw: "",
       ...(s.label ? { label: s.label } : {}),
       source,
@@ -149,13 +152,13 @@ export function computeExpectedWithVariants(
 }
 
 /** The voices a person made by hand, each once. */
-export function manualVoices<T extends { name: string; key: string; voice: number; clef?: string; source?: string }>(
+export function manualVoices<T extends { name: string; key: string; voice: number; clef?: string; part?: string; source?: string }>(
   expected: readonly T[] | null | undefined,
 ): T[] {
   const seen = new Set<string>()
   return (expected ?? []).filter((e) => {
-    if (e.source !== "manual" || seen.has(slotKey(e))) return false
-    seen.add(slotKey(e))
+    if (e.source !== "manual" || seen.has(voiceNameId(e))) return false
+    seen.add(voiceNameId(e))
     return true
   })
 }
@@ -167,19 +170,19 @@ export function manualVoices<T extends { name: string; key: string; voice: numbe
  * an empty one. A manual voice the new list already holds under the same
  * identity is not added twice.
  */
-export function keepManualVoices<T extends { name: string; key: string; voice: number; clef?: string; source?: string }>(
+export function keepManualVoices<T extends { name: string; key: string; voice: number; clef?: string; part?: string; source?: string }>(
   next: readonly T[],
   previous: readonly T[] | null | undefined,
 ): T[] {
-  const seen = new Set(next.map(slotKey))
-  return [...next, ...manualVoices(previous).filter((e) => !seen.has(slotKey(e)))]
+  const seen = new Set(next.map(voiceNameId))
+  return [...next, ...manualVoices(previous).filter((e) => !seen.has(voiceNameId(e)))]
 }
 
 /** `expected` without the hand-made voice `voice`; other sources are kept. */
-export function withoutManualVoice<T extends { name: string; key: string; voice: number; clef?: string; source?: string }>(
+export function withoutManualVoice<T extends { name: string; key: string; voice: number; clef?: string; part?: string; source?: string }>(
   expected: readonly T[],
-  voice: { name: string; key?: string; voice?: number; clef?: string },
+  voice: { name: string; key?: string; voice?: number; clef?: string; part?: string },
 ): T[] {
-  const id = slotKey({ name: voice.name, key: voice.key ?? "", voice: voice.voice ?? 1, clef: voice.clef })
-  return expected.filter((e) => !(e.source === "manual" && slotKey(e) === id))
+  const id = voiceNameId(voice)
+  return expected.filter((e) => !(e.source === "manual" && voiceNameId(e) === id))
 }

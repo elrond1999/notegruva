@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { countPageReview, nextVerdict, pageVerdict, verdictColumns, versionVerdict, reviewDone, withPageVerdict } from "./page-verdict.js"
+import { countPageReview, reviewProgress, nextVerdict, pageVerdict, verdictColumns, versionVerdict, reviewDone, withPageVerdict } from "./page-verdict.js"
 
 const none = {
   ignoredAt: null,
@@ -50,6 +50,15 @@ describe("page verdict", () => {
         {},
       ]),
     ).toEqual({ total: 3, approved: 1, rescan: 1 })
+  })
+
+  it("counts the lightbox's progress: ignored pages out, pages in processing in", () => {
+    expect(reviewProgress(["approved", "rescan", "ignored", null, "not-ready"])).toEqual({
+      total: 4,
+      approved: 1,
+      rescan: 1,
+    })
+    expect(reviewProgress([])).toEqual({ total: 0, approved: 0, rescan: 0 })
   })
 })
 

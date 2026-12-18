@@ -16,6 +16,7 @@ import {
   getInstrumentGroup,
   INSTRUMENT_GROUPS,
   namedPartOf,
+  readFlexPart,
   sharedPartNames,
   type InstrumentGroupKey,
 } from "@notegruva/parser"
@@ -83,6 +84,8 @@ export interface NewVoiceInstrument {
   clef?: string
   label?: string
   group?: string
+  /** The part of a flex set (lib/flex-parts.ts). */
+  part?: string
 }
 
 export type NewVoiceResolution =
@@ -142,20 +145,25 @@ export function resolveNewVoice(input: NewVoiceInput): NewVoiceResolution {
     return { kind: "custom", instrument: { name: named.name, key: "", voice: 1, label: named.label, group } }
   }
 
+  // "Part 3 in F" typed in a flex set is that part, as if it was read.
+  const flexPart = input.voices.some((v) => v.instrument.part) ? readFlexPart([label]) : undefined
+  const part = flexPart ? { part: flexPart } : {}
+
   const forced = input.asTyped === true && !isKnownVoiceName(name)
   const parsed = forced ? null : parseVoiceName(label)
   if (parsed) {
-    const candidates = input.voices.filter((v) => sameVoice(parsed, v.instrument))
-    const exact = candidates.find((v) => voiceNameId(v.instrument) === voiceNameId(parsed))
+    const meant = { ...parsed, ...part }
+    const candidates = input.voices.filter((v) => sameVoice(meant, v.instrument))
+    const exact = candidates.find((v) => voiceNameId(v.instrument) === voiceNameId(meant))
     const match = exact ?? candidates[0]
     if (match) return { kind: "existing", voice: match }
-    return { kind: "known", instrument: knownInstrument(parsed, label) }
+    return { kind: "known", instrument: { ...knownInstrument(parsed, label), ...part } }
   }
 
-  const sameId = input.voices.find((v) => voiceNameId(v.instrument) === voiceNameId({ name }))
+  const sameId = input.voices.find((v) => voiceNameId(v.instrument) === voiceNameId({ name, ...part }))
   if (sameId) return { kind: "existing", voice: sameId }
   if (!isGroupKey(input.group)) return { kind: "invalid", reason: "group" }
-  return { kind: "custom", instrument: { name, key: "", voice: 1, label, group: input.group } }
+  return { kind: "custom", instrument: { name, key: "", voice: 1, label, group: input.group, ...part } }
 }
 
 /** A parsed voice as a page is assigned it. A shared part keeps the typed

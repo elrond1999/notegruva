@@ -4,13 +4,9 @@ import type { VlmProvider, VlmReply, VlmRequest } from "./types.js"
 
 const imageSettings = { size: 2048, quality: 90, detail: "high" } as const
 export const studioReader = { ...imageSettings, model: "gpt-6.2-sol", effort: "medium" } as const
-const ocrReader = { ...imageSettings, model: "gpt-6-luna", effort: "none" } as const
-const TIMEOUT_MS = 30_000
-
-function resolveServiceTier(): "default" | "flex" | undefined {
-  const tier = process.env.OPENAI_VLM_SERVICE_TIER?.trim().toLowerCase()
-  if (!tier || tier === "standard") return "default"
-  if (tier === "flex") return "flex"
+// This fork's explicitly ordered Notestudio reader is never an OCR registry provider.
+export function stagingStudioEnabled() {
+  return process.env.FLY_APP_NAME === "notegruva-elrond1999" && process.env.NOTESTUDIO_ENABLED === "true"
 }
 
 interface ResponsesReply {
@@ -42,20 +38,19 @@ function responseText(response: ResponsesReply): string | null {
     .trim() || null
 }
 
-export function createOpenAiVlmProvider(mode: "ocr" | "studio" = "ocr"): VlmProvider {
-  const reader = mode === "studio" ? studioReader : ocrReader
+export function createOpenAiVlmProvider(mode: "studio"): VlmProvider {
+  const reader = studioReader
   return {
     name: "openai",
 
     available() {
-      return !!(process.env.OPENAI_API_KEY?.trim() && resolveServiceTier())
+      return stagingStudioEnabled() && !!process.env.OPENAI_API_KEY?.trim()
     },
 
     async transcribe({ image, prompt, maxTokens }: VlmRequest): Promise<VlmReply> {
-      if (mode === "studio" && !aiAllowed()) return { text: null }
+      if (mode !== "studio" || !stagingStudioEnabled() || !aiAllowed()) return { text: null }
       const apiKey = process.env.OPENAI_API_KEY?.trim()
-      const serviceTier = resolveServiceTier()
-      if (!apiKey || !serviceTier) return { text: null }
+      if (!apiKey) return { text: null }
 
       const ops = getImageOps()
       const resized = await ops.resize(image, {
@@ -74,7 +69,7 @@ export function createOpenAiVlmProvider(mode: "ocr" | "studio" = "ocr"): VlmProv
         },
         body: JSON.stringify({
           model: reader.model,
-          service_tier: mode === "studio" ? "default" : serviceTier,
+          service_tier: "default",
           store: false,
           // Each scan is a one-shot request with no reusable image prefix.
           prompt_cache_options: { mode: "explicit" },
@@ -91,7 +86,7 @@ export function createOpenAiVlmProvider(mode: "ocr" | "studio" = "ocr"): VlmProv
           }],
         }),
         redirect: "error",
-        signal: AbortSignal.timeout(mode === "studio" ? 180_000 : TIMEOUT_MS),
+        signal: AbortSignal.timeout(180_000),
       })
       if (!response.ok) {
         await response.body?.cancel().catch(() => {})

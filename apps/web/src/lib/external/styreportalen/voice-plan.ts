@@ -5,7 +5,7 @@
  *
  * Pure: the caller reads the band's list (`VoicesPage.list()`) and passes it in.
  */
-import { getInstrumentGroup, isSharedPart, voiceWord } from "@notegruva/parser"
+import { flexPartTitle, getInstrumentGroup, isSharedPart, voiceWord } from "@notegruva/parser"
 import type { AssignedInstrument } from "@/app/_components/types"
 import { voiceGroupOf } from "@/lib/custom-voice"
 import type { IngestFile } from "../types"
@@ -14,6 +14,7 @@ import { mapGruppe } from "./instrument-map"
 import type { StyreportalenGruppe } from "./instrument-map"
 import { clefLabel } from "@/lib/voice-heading"
 import {
+  flexVoiceName,
   formatVoiceLabel,
   hasNoStandardName,
   isHandMade,
@@ -98,7 +99,7 @@ export function proposeMissingVoices(
   const labelOf = voiceLabeler(instruments)
   // Every plain voice of the set, the instruments of its shared parts
   // included: what decides if a voice 1 is the only one of its instrument.
-  const plain = instruments.flatMap((a) => (isSharedPart(a.name) ? sharedMembers(a) : [a]))
+  const plain = instruments.flatMap((a) => (a.part ? [] : isSharedPart(a.name) ? sharedMembers(a) : [a]))
 
   const offer = (key: string, proposal: Omit<ProposedVoice, "key">) => {
     if (takenNames.has(proposal.name.toLowerCase())) return
@@ -118,6 +119,13 @@ export function proposeMissingVoices(
     const key = labelOf(a)
     if (seenKeys.has(key)) continue
     seenKeys.add(key)
+    // A sheet of a flex set goes under its part ("Part 4 in F"), one voice
+    // for all the instruments that have the part in that key.
+    const flexVoice = flexVoiceName(a)
+    if (flexVoice) {
+      if (!matchVoice(flexVoice, names)) offer(key, { name: flexVoice, gruppe: flexGruppe(a) })
+      continue
+    }
     const other = hasNoStandardName(a)
     if (matchVoices({ label: key, members: sharedMemberLabels(a), other }, names).length > 0) continue
 
@@ -153,6 +161,12 @@ export function proposeMissingVoices(
     offerStyled(key, a, key !== formatVoiceLabel(a))
   }
   return proposals
+}
+
+/** The group a flex part that names no instrument gets too, so all the voices of
+ *  flex sets stand together in the band's list. */
+function flexGruppe(a: AssignedInstrument): StyreportalenGruppe {
+  return mapGruppe(getInstrumentGroup(a.part ? flexPartTitle(a.part).toLowerCase() : a.name))
 }
 
 /**
@@ -268,6 +282,10 @@ export function nameChanges(
   const names = portal.map((v) => v.name)
   const labelOf = voiceLabeler(instruments)
   const membersOf = new Map(instruments.map((a) => [labelOf(a), sharedMemberLabels(a)]))
+  const flexOf = new Map(instruments.flatMap((a) => {
+    const voice = flexVoiceName(a)
+    return voice ? [[labelOf(a), voice] as const] : []
+  }))
   const others = new Set(instruments.filter(hasNoStandardName).map(labelOf))
   const named: Record<string, string> = {}
   const rank = new Map<string, number>()
@@ -283,6 +301,15 @@ export function nameChanges(
       named[key] = `${key} (${OTHER_VOICE})`
       const at = names.findIndex((n) => n.toLowerCase() === OTHER_VOICE.toLowerCase())
       rank.set(key, at >= 0 ? at : names.length)
+      continue
+    }
+    // Several sheets can share a flex part's voice, so each reads by its own
+    // name, which starts with the voice.
+    const flexVoice = flexOf.get(key)
+    if (flexVoice) {
+      const voice = matchVoice(flexVoice, names)
+      named[key] = key
+      rank.set(key, voice ? names.indexOf(voice) : names.length)
       continue
     }
     const matches = matchVoices({ label: key, members }, names)

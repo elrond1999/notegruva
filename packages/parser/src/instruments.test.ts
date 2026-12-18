@@ -101,6 +101,12 @@ describe("matchInstruments", () => {
     expect(entries).toEqual([])
   })
 
+  // Goddess of Fire (2026-12-16): "3 Toms" counts drums, it is no voice 3.
+  it("does not read a count of things after the name as a voice", () => {
+    expect(matchInstruments(["Auxiliary Percussion: 3 Toms, Vibes, Shaker"]).entries[0]).toMatchObject({ name: "percussion", voice: 1 })
+    expect(matchInstruments(["Percussion 2"]).entries[0]).toMatchObject({ name: "percussion", voice: 2 })
+  })
+
   it("matches percussion with Norwegian alias slagverk", () => {
     const { entries } = matchInstruments(["Slagverk"])
     expect(entries).toEqual([{ name: "percussion", key: "", voice: 1, raw: "Slagverk" }])
@@ -173,6 +179,21 @@ describe("matchInstruments", () => {
       expect(entries).toEqual([
         { name: "baritone", key: "", voice: 1, raw: "Baritone (T.C.)", clef: "treble" },
       ])
+    })
+
+    // Goddess of Fire (2026-12-16): page 3 had no clef glyph read, so the
+    // bare "TC" was its only clef and it fell into a row of its own.
+    it("reads a bare capital TC / BC as the clef of a euphonium part", () => {
+      const tc = matchInstruments(["Euphonium (Baritone) TC / p. 3"]).entries
+      expect(tc).toMatchObject([{ name: "euphonium", voice: 1, clef: "treble", pageIndex: 3 }])
+      const bc = matchInstruments(["Euphonium (Baritone) BC"]).entries
+      expect(matchInstruments(["Baritone TC."]).entries).toMatchObject([{ name: "baritone", clef: "treble" }])
+      expect(bc).toMatchObject([{ name: "euphonium", voice: 1, clef: "bass" }])
+    })
+
+    it("does not read a bare TC as a clef on a one-clef instrument", () => {
+      const { entries } = matchInstruments(["Trumpet TC"])
+      expect(entries[0]?.clef).toBeUndefined()
     })
 
     it("ignores trailing bare digit when clef came from parens (conductor-score noise)", () => {
@@ -1663,6 +1684,32 @@ describe("glued list lines: two rows of an instrument list read as one line", ()
   })
 })
 
+describe("contrabass clarinet written in two words", () => {
+  it("is not read as the bass clarinet inside it", () => {
+    // Set INYEtGXDfGgNaAMVd95KU prints "Eb Contra Bass Clarinet" and "Bb Contra Bass Clarinet"
+    // next to a "Bb Bass Clarinet" part.
+    for (const label of ["Eb Contra Bass Clarinet", "Bb Contra-Bass Clarinet", "Kontrabass klarinett"]) {
+      expect(matchInstruments([label]).entries.map((e) => e.name)).toEqual(["contrabass clarinet"])
+    }
+    expect(matchInstruments(["Bb Contra Bass Clarinet"]).entries).toMatchObject([
+      { name: "contrabass clarinet", key: "Bb" },
+    ])
+    expect(matchInstruments(["Bb Bass Clarinet"]).entries.map((e) => e.name)).toEqual(["bass clarinet"])
+  })
+
+  it("reads a flat printed apart from its letter as the key", () => {
+    // Set OaoNLHL0MI5nlZ2jaPsWK: "B b Contrabass Clarinet / p. 2" had no key and made
+    // a third contrabass clarinet part beside the Bb and Eb ones.
+    expect(matchInstruments(["B b Contrabass Clarinet / p. 2"]).entries).toMatchObject([
+      { name: "contrabass clarinet", key: "Bb" },
+    ])
+    expect(matchInstruments(["E b Contrabass Clarinet"]).entries).toMatchObject([
+      { name: "contrabass clarinet", key: "Eb" },
+    ])
+    expect(matchInstruments(["B b Bass Clarinet"]).entries).toMatchObject([{ name: "bass clarinet", key: "Bb" }])
+  })
+})
+
 describe("readCutLabel: a label the scanner cut at the left edge", () => {
   it("names every instrument whose name ends the way the line begins", () => {
     // "B♭ CLARINET 3" with its left end cut off (set rgvFSS4Ao0BPPYCjjuIaz).
@@ -1698,9 +1745,21 @@ describe("readCutLabel: a label the scanner cut at the left edge", () => {
     expect(readCutLabel("Theme From SPIDER-MAN")).toBeUndefined()
     // A full name is the parser's to read.
     expect(readCutLabel("B CLARINET 3")).toBeUndefined()
-    expect(readCutLabel("ENOR SAXOPHONE")).toBeUndefined()
+    expect(readCutLabel("CLARINET 2")).toBeUndefined()
+    expect(readCutLabel("TENOR SAXOPHONE")).toBeUndefined()
+    expect(readCutLabel("SAXOPHONE")).toBeUndefined()
     // The number in front belongs to the part that was not cut.
     expect(readCutLabel("2nd ROMBONE")).toBeUndefined()
+  })
+
+  it("reads a cut word in front of a family name the parser reads on its own", () => {
+    // "Highlights From GREASE" (2026-11-22): the parser read both as a plain
+    // saxophone, and the tenor page was hidden behind the baritone one.
+    expect(readCutLabel("ARITONE SAXOPHONE")).toEqual({ names: ["baritone sax"], covers: "saxophone" })
+    expect(readCutLabel("ENOR SAXOPHONE")).toEqual({ names: ["tenor sax"], covers: "saxophone" })
+    expect(readCutLabel("LTO SAXOPHONE 2")).toEqual({ names: ["alto sax"], covers: "saxophone", voice: 2 })
+    // Too little of the cut word left to say which.
+    expect(readCutLabel("E SAXOPHONE")).toBeUndefined()
   })
 
   it("leaves a whole name the alias list does not hold alone", () => {

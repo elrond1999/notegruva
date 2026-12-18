@@ -66,4 +66,10 @@ export interface ParseResult {
   confidence: ConfidenceDetail
   pageType: PageType | null
   raw: string
+  /** The part of a flex arrangement the page prints in its header ("Part 3 in
+   *  F", "Super Part"), read on any page (`readFlexPart`). */
+  flexPart?: string
+  /** How many numbered parts the piece has, from a flex score's staves or the
+   *  info sheet of a flex series. */
+  flexPartCount?: number
 }

@@ -67,20 +67,21 @@ const BAND: HeaderStats = { published: 42, pages: 1432 }
 
 export const Published: StoryFn = () => <TopBar stats={BAND} fixed={0} />
 export const Pages: StoryFn = () => <TopBar stats={BAND} fixed={1} />
-export const Weight: StoryFn = () => <TopBar stats={BAND} fixed={2} />
-export const Stack: StoryFn = () => <TopBar stats={BAND} fixed={3} />
-export const Length: StoryFn = () => <TopBar stats={BAND} fixed={4} />
+export const Saved: StoryFn = () => <TopBar stats={BAND} fixed={2} />
+export const Weight: StoryFn = () => <TopBar stats={BAND} fixed={3} />
+export const Stack: StoryFn = () => <TopBar stats={BAND} fixed={4} />
+export const Length: StoryFn = () => <TopBar stats={BAND} fixed={5} />
 /** The facts turning, faster than in the app. Hover the fact to hold it. */
 export const Turning: StoryFn = () => <TopBar stats={BAND} />
 /** The overview a click opens. */
 export const Overview: StoryFn = () => (
-  <div style={{ minHeight: 420 }}>
+  <div style={{ minHeight: 500 }}>
     <TopBar stats={BAND} fixed={0} startOpen />
   </div>
 )
 /** A big archive: long numbers and the larger units. */
 export const BigArchive: StoryFn = () => (
-  <div style={{ minHeight: 420 }}>
+  <div style={{ minHeight: 500 }}>
     <TopBar stats={{ published: 1342, pages: 48_210 }} fixed={0} startOpen />
   </div>
 )

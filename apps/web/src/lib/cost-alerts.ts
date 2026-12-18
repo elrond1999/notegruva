@@ -24,6 +24,9 @@ import { sql } from "drizzle-orm"
  * hours. That is about 1,700 pages, so it fired on a healthy day of printer
  * scanning (13.2 hours alive, 10 of them on 1,830 pages).
  *
+ * A lifetime counts only for the part of it inside the 24 hours, since its
+ * row holds the whole uptime but is written when the machine stops.
+ *
  * A worker that never stops writes no row; it reports itself instead
  * (lib/worker-loop.ts, uptime alert and cap). A worker killed by the kernel
  * (out of memory) writes no row either, so a crash-heavy day counts low; Fly's
@@ -105,9 +108,20 @@ export async function checkWorkerHours(now = Date.now()): Promise<WorkerHours> {
   // A page's wall time is machine time only when it had the machine alone, so
   // it is divided by how many pages shared the machine (`detail.concurrency`),
   // like the cost report does (scripts/cost-report.mts).
+  //
+  // A lifetime row is written when the machine stops and holds its whole
+  // uptime, while each page row covers only its own page. So only the part of
+  // a lifetime inside the window counts: at most the time from the window
+  // start to the stop. Without that, a 4 hour OMR run that stopped just inside
+  // the window brought 4 hours of alive time whose pages were counted before
+  // it, and that alone read as idle (a false alert on 2026-12-12).
   const result = await db.execute(sql`
     SELECT
-      coalesce(sum(duration_ms) FILTER (WHERE stage = 'machine.life'), 0)::float8 / 3600000 AS hours,
+      coalesce(
+        sum(least(duration_ms, extract(epoch FROM recorded_at - ${sql.param(since, stageTimings.recordedAt)}) * 1000))
+          FILTER (WHERE stage = 'machine.life'),
+        0
+      )::float8 / 3600000 AS hours,
       (count(*) FILTER (WHERE stage = 'machine.life'))::int AS lives,
       coalesce(
         sum(duration_ms / greatest(coalesce((detail->>'concurrency')::float8, 1), 1))

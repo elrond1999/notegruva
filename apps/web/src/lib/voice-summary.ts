@@ -14,7 +14,7 @@
  *
  * through `refreshVoiceSummary`. Both sides use the one function, so the list
  * can never disagree with the page. The summary also counts the pages with
- * no voice (`unplaced`), for the "5 sider uten stemme" warning beside the
+ * no voice (`unplaced`), for the "5 ukategorisert" warning beside the
  * status. Sets analyzed before the column existed, and summaries stored
  * before `unplaced` did, are filled in by `backfillVoiceSummaries` at boot.
  */

@@ -1,3 +1,4 @@
+import { NOTE_SET_STATUS_TEXT, processingStep, stepCountText } from "@/lib/note-set-status"
 import { finishedKey, isActive, pillLabel, queuePill, type SyncQueueItem } from "./sync-queue-model"
 
 /**
@@ -127,16 +128,10 @@ export function intakeLine(item: IntakeItem): { title: string; detail: string; p
   }
 }
 
-/** The popover's line for a set being read. */
+/** The popover's line for a set being read: its step in the words the set's page uses (`processingStep`). */
 export function processingLine(item: ProcessingItem): { title: string; detail: string } {
-  const detail =
-    item.pipelineStatus === "file_processing"
-      ? "Leser sidene"
-      : item.pipelineStatus === "deduping"
-        ? "Ser etter like sider"
-        : item.pipelineStatus === "storing"
-          ? "Lagrer"
-          : "Finner stemmene"
+  const step = processingStep(item.pipelineStatus)
+  const detail = step ? `${step.text}, ${stepCountText(step).toLowerCase()}` : NOTE_SET_STATUS_TEXT.processing.label
   return { title: item.title?.trim() || "Uten tittel", detail }
 }
 

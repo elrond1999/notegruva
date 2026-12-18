@@ -202,7 +202,7 @@ function voiceGroups(scans: PageEntry[]): PickerGroup[] {
   const filler = (key: string, displayName: string, voices: string[]): PickerGroup => ({
     key,
     displayName,
-    voices: voices.map((heading) => ({ rowKey: heading, heading, pageCount: 2, empty: null })),
+    voices: voices.map((heading) => ({ rowKey: heading, heading, pageCount: 2, empty: null, aliases: "", other: null })),
   });
   return [
     filler("floyte", "Fløyte", ["Flute", "Piccolo"]),
@@ -215,7 +215,7 @@ function voiceGroups(scans: PageEntry[]): PickerGroup[] {
         const pageCount = scans.filter(
           (p) => !p.duplicateOfId && p.assignedInstrument?.name === name,
         ).length;
-        return { rowKey: name, heading: name, pageCount, empty: pageCount === 0 ? ("missing" as const) : null };
+        return { rowKey: name, heading: name, pageCount, empty: pageCount === 0 ? ("missing" as const) : null, aliases: "", other: null };
       }),
     },
     filler("slagverk", "Slagverk", ["Timpani", "Percussion I", "Percussion II", "Mallets"]),

@@ -56,7 +56,7 @@ export function HeaderStatsView({ facts, index, open, onOpenChange, onHoldChange
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
               {facts.map((f) => (
                 <li key={f.id}>
-                  <span className="top-bar-count-fact">
+                  <span className="top-bar-count-fact top-bar-count-fact-wrap">
                     <span className="top-bar-count-number top-bar-count-number-large">{f.value}</span>
                     <span className="top-bar-count-label">{f.label}</span>
                   </span>

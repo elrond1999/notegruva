@@ -10,6 +10,23 @@ import type { MarginLine } from "@notegruva/parser"
 const MARGIN_STRIP = 0.06
 
 /**
+ * Where a line of an upright strip stands down the page. Turned clockwise, the
+ * left strip's bottom comes first; turned the other way, the right one's top.
+ */
+function alongEdge(
+  box: number[][] | undefined,
+  side: MarginLine["side"],
+  pageHeight: number,
+): Pick<MarginLine, "centerY" | "height"> {
+  if (!box) return {}
+  const xs = box.map(([x]) => x)
+  const start = Math.min(...xs)
+  const end = Math.max(...xs)
+  const middle = (start + end) / 2
+  return { centerY: side === "left" ? pageHeight - middle : middle, height: end - start }
+}
+
+/**
  * OCR the page's side margins on their own: text printed up the edge, turned
  * 90°, such as the order line a sheet-music store prints on every page it
  * sells ("Ordrenummer 000049457 ..."). Paddle reads none of it on the whole
@@ -38,7 +55,9 @@ export async function readMarginLines(
     sides.map(async ({ side, left, turn }) => {
       const strip = await ops.extract(page, { left, top: 0, width: stripWidth, height })
       const lines = await runOcr(await ops.rotate(strip, turn))
-      return lines.filter((l) => l.text.trim() !== "").map((l): MarginLine => ({ text: l.text, side }))
+      return lines
+        .filter((l) => l.text.trim() !== "")
+        .map((l): MarginLine => ({ text: l.text, side, ...alongEdge(l.box, side, height) }))
     }),
   )
   return read.flat()

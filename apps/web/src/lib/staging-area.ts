@@ -24,12 +24,16 @@ import {
   type SuggestionReason,
 } from "@notegruva/core/pipeline"
 import { and, asc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm"
+import { pageImageLinks } from "@/lib/page-image-links"
+import type { PageImageLinks } from "@/lib/file-image"
 
 export interface StagingPage {
   id: string
   name: string
   status: "pending" | "processing" | "done" | "failed"
   updatedAt: number | null
+  /** Signed links to the page's images (lib/page-image-links.ts). */
+  images?: PageImageLinks
   hasOriginal: boolean
   /** Rows that are the same physical page; they move with it. */
   duplicateIds: string[]
@@ -158,6 +162,10 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
       name: files.originalName,
       status: files.status,
       updatedAt: files.updatedAt,
+      previewBlobUrl: files.previewBlobUrl,
+      displayBlobUrl: files.displayBlobUrl,
+      cleanedBlobUrl: files.cleanedBlobUrl,
+      rawBlobUrl: files.rawBlobUrl,
       originalExpiresAt: files.originalExpiresAt,
       duplicateOfId: files.duplicateOfId,
       scanCut: files.scanCut,
@@ -175,11 +183,18 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
     )
     .orderBy(asc(files.sortOrder))
 
+  // Signed links: the browser loads the thumbnails straight from the bucket.
+  const imageLinks = new Map(
+    await Promise.all(
+      rows.map(async (r) => [r.id, await pageImageLinks(r, r.updatedAt?.getTime())] as const),
+    ),
+  )
   const toPage = (r: (typeof rows)[number], own: typeof rows): StagingPage => ({
     id: r.id,
     name: r.name,
     status: r.status,
     updatedAt: r.updatedAt?.getTime() ?? null,
+    images: imageLinks.get(r.id),
     hasOriginal: hasLiveOriginal(r.originalExpiresAt),
     duplicateIds: own.filter((d) => d.duplicateOfId === r.id).map((d) => d.id),
     scanCut: isScanCut(r.scanCut),

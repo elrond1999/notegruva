@@ -17,7 +17,7 @@ const base: NoteSetCardViewProps = {
   recordingArtist: null,
   fileCount: 14,
   coverFileId: null,
-  status: "voices_complete",
+  status: "in_review",
   statusDetail: "14 av 14 stemmer",
 }
 
@@ -57,14 +57,14 @@ export const MissingVoices: StoryFn = () => (
 export const UnplacedPages: StoryFn = () => (
   <NoteSetCardView
     {...base}
-    status="voices_complete"
+    status="in_review"
     statusDetail="22 av 22 stemmer"
-    statusWarning="5 sider uten stemme"
+    statusWarning="5 ukategorisert"
     controls={trash}
   />
 )
 
-export const Approved: StoryFn = () => <NoteSetCardView {...base} status="approved" statusDetail={null} controls={trash} />
+export const ReadyToUpload: StoryFn = () => <NoteSetCardView {...base} status="reviewed" statusDetail={null} controls={trash} />
 
 export const Syncing: StoryFn = () => (
   <NoteSetCardView
@@ -187,8 +187,8 @@ export const InContext: StoryFn = () => (
     <NoteSetCardView {...base} title="Finlandia" status="failed" statusDetail={null} controls={trash} />
     <NoteSetCardView {...base} title="Highland Cathedral" status="missing_voices" statusDetail="mangler Tuba, Horn 2" newMarker="set" controls={trash} />
     <NoteSetCardView {...base} controls={trash} />
-    <NoteSetCardView {...base} title="All I Want for Christmas Is You" statusDetail="22 av 22 stemmer" statusWarning="5 sider uten stemme" controls={trash} />
-    <NoteSetCardView {...base} title="Amazing Grace" status="approved" statusDetail={null} controls={trash} />
+    <NoteSetCardView {...base} title="All I Want for Christmas Is You" statusDetail="22 av 22 stemmer" statusWarning="5 ukategorisert" controls={trash} />
+    <NoteSetCardView {...base} title="Amazing Grace" status="reviewed" statusDetail={null} controls={trash} />
     <NoteSetCardView {...base} title="Nessun dorma" status="syncing" statusDetail={null} sync={{ detail: "Kobler til Styreportalen", percent: 2 }} />
     <NoteSetCardView {...base} title="Gabriel's Oboe" status="synced" statusDetail={null} controls={trash} />
     <NoteSetCardView {...base} title="Sing, Sing, Sing" newMarker="pages" pagesAddedAfterSync status="missing_voices" statusDetail="mangler Tuba" controls={trash} />
@@ -200,7 +200,6 @@ const barActions = {
   error: null,
   uploadDisabledReason: null,
   onMerge: () => {},
-  onApprove: () => {},
   onUpload: () => {},
   onCancel: () => {},
 } as const
@@ -218,10 +217,10 @@ export const Selection: StoryFn = () => {
       <div style={grid}>
         <NoteSetCardView {...base} id="a" title="Et lys imot mørketida" fileCount={52} selected controls={controls(true)} />
         <NoteSetCardView {...base} id="b" title="Highland Cathedral" status="missing_voices" statusDetail="mangler Tuba" selected controls={controls(true)} />
-        <NoteSetCardView {...base} id="c" title="Amazing Grace" status="approved" statusDetail={null} selected controls={controls(true)} />
+        <NoteSetCardView {...base} id="c" title="Amazing Grace" status="reviewed" statusDetail={null} selected controls={controls(true)} />
         <NoteSetCardView {...base} id="d" title="Finlandia" controls={controls(false)} />
       </div>
-      <SelectionBarView {...barActions} count={3} approvable={2} uploadable={1} />
+      <SelectionBarView {...barActions} count={3} uploadable={2} />
     </>
   )
 }
@@ -257,30 +256,29 @@ export const SelectionRange: StoryFn = () => {
           />
         ))}
       </div>
-      {selected.size > 0 && <SelectionBarView {...barActions} count={selected.size} approvable={selected.size} uploadable={0} />}
+      {selected.size > 0 && <SelectionBarView {...barActions} count={selected.size} uploadable={0} />}
     </>
   )
 }
 
 /** One ticked: "Slå sammen" needs two. */
 export const SelectionBarOneTicked: StoryFn = () => (
-  <SelectionBarView {...barActions} count={1} approvable={1} uploadable={0} />
+  <SelectionBarView {...barActions} count={1} uploadable={0} />
 )
 
 /** A member: no upload button. */
 export const SelectionBarMember: StoryFn = () => (
-  <SelectionBarView {...barActions} count={2} approvable={2} uploadable={null} />
+  <SelectionBarView {...barActions} count={2} uploadable={null} />
 )
 
-export const SelectionBarApproving: StoryFn = () => (
-  <SelectionBarView {...barActions} count={2} approvable={2} uploadable={0} busy="approve" />
+export const SelectionBarMerging: StoryFn = () => (
+  <SelectionBarView {...barActions} count={2} uploadable={2} busy="merge" />
 )
 
 export const SelectionBarUploadRunning: StoryFn = () => (
   <SelectionBarView
     {...barActions}
     count={2}
-    approvable={0}
     uploadable={2}
     uploadDisabledReason="En opplasting til Styreportalen kjører allerede"
   />
@@ -290,7 +288,6 @@ export const SelectionBarError: StoryFn = () => (
   <SelectionBarView
     {...barActions}
     count={3}
-    approvable={0}
     uploadable={0}
     error="Vent til notesettene er ferdig behandlet"
   />

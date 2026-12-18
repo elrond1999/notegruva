@@ -152,4 +152,15 @@ it("takes Homr before idle exit, after OCR, and never while busy", async () => {
   expect(await workerTick({ ...ocr.deps, tryHomr })).toBe("draining")
   expect(await workerTick({ ...setup({ running: true }).deps, tryHomr })).toBe("busy")
   expect(tryHomr).toHaveBeenCalledOnce()
+  })
+
+it("runs downloads on idle workers after queued pages and before stopping", async () => {
+  const runExport = vi.fn(async () => true)
+  const active = setup({ queued: ["a"] })
+  await workerTick({ ...active.deps, runExport })
+  expect(runExport).not.toHaveBeenCalled()
+  const idle = setup({ busy: { lastPageDone: 0, lastWarm: 0 } })
+  expect(await workerTick({ ...idle.deps, runExport })).toBe("draining")
+  expect(runExport).toHaveBeenCalledOnce()
+  expect(idle.stop).not.toHaveBeenCalled()
 })

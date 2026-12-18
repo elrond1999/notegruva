@@ -21,8 +21,12 @@ interface CheckBase {
 }
 
 export type SyncCheck =
-  /** The server is reading the portal. */
-  | (CheckBase & { state: "checking" })
+  /**
+   * Waiting for the sync machine (no `takenAt`), or the sync machine is
+   * reading the portal (`takenAt`: when it took the check, ISO). While it
+   * waits behind another job, the drain stamps `waitSeenAt` now and then.
+   */
+  | (CheckBase & { state: "checking"; takenAt?: string; waitSeenAt?: string })
   /** The director has to answer before the upload is queued. */
   | (CheckBase & {
       state: "confirm"
@@ -38,8 +42,36 @@ export type SyncCheck =
   /** A re-sync with nothing new to send. */
   | (CheckBase & { state: "unchanged"; endedAt: string })
 
-/** A check still `checking` after this long lost its machine (the route's limit is 120 s). */
+/** A check still `checking` this long after the sync machine took it lost that machine (the read's own limit is 120 s). */
 export const CHECK_STALE_MS = 3 * 60_000
+/**
+ * A check no sync machine took for this long was lost (a kick that never
+ * arrived). Longer than a boot of the sync machine plus a check before it.
+ * Counted from the last `waitSeenAt`, so waiting behind an upload (the drain
+ * runs one job at a time) does not count.
+ */
+export const CHECK_UNTAKEN_MS = 10 * 60_000
+
+const CHECK_STOPPED = { code: "CHECK_STOPPED", message: "Sjekken mot Styreportalen stoppet. Prøv igjen." }
+
+/**
+ * A stored check or bulk run that is still `checking`, as it stands at `now`:
+ * still running (with `takenAt` when a machine took it), or stopped, with
+ * the time it counts as stopped. Shared by the single-set check and the bulk
+ * run (bulk-sync-model.ts).
+ */
+export function readChecking(
+  value: Record<string, unknown>,
+  startedAt: string,
+  now: number,
+): { takenAt?: string } | { stoppedAt: string; error: typeof CHECK_STOPPED } {
+  const takenAt = typeof value.takenAt === "string" ? value.takenAt : undefined
+  const waitSeenAt = typeof value.waitSeenAt === "string" ? value.waitSeenAt : undefined
+  const from = takenAt ? Date.parse(takenAt) : Math.max(Date.parse(startedAt), Date.parse(waitSeenAt ?? startedAt) || 0)
+  const limit = takenAt ? CHECK_STALE_MS : CHECK_UNTAKEN_MS
+  if (now - from < limit) return takenAt ? { takenAt } : {}
+  return { stoppedAt: new Date(from + limit).toISOString(), error: CHECK_STOPPED }
+}
 /** How long an ended check is kept in view: nothing new briefly, a failure for the day. */
 export const CHECK_UNCHANGED_SHOWN_MS = 10 * 60_000
 export const CHECK_FAILED_SHOWN_MS = 24 * 60 * 60_000
@@ -62,14 +94,11 @@ export function readSyncCheck(value: unknown, now: number): SyncCheck | null {
   }
   const endedAt = typeof value.endedAt === "string" ? value.endedAt : base.startedAt
   switch (value.state) {
-    case "checking":
-      if (now - Date.parse(base.startedAt) < CHECK_STALE_MS) return { ...base, state: "checking" }
-      return {
-        ...base,
-        state: "failed",
-        endedAt: new Date(Date.parse(base.startedAt) + CHECK_STALE_MS).toISOString(),
-        error: { code: "CHECK_STOPPED", message: "Sjekken mot Styreportalen stoppet. Prøv igjen." },
-      }
+    case "checking": {
+      const checking = readChecking(value, base.startedAt, now)
+      if (!("stoppedAt" in checking)) return { ...base, state: "checking", ...checking }
+      return { ...base, state: "failed", endedAt: checking.stoppedAt, error: checking.error }
+    }
     case "confirm":
       return {
         ...base,

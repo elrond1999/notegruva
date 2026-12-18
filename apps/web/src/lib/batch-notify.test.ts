@@ -9,7 +9,7 @@ function set(overrides: Partial<ReadySet>): ReadySet {
     title: "Loch Lomond",
     pipelineStatus: "done",
     kind: "new",
-    status: "voices_complete",
+    status: "in_review",
     statusDetail: "14 av 14 stemmer",
     statusWarning: null,
     ...overrides,
@@ -74,9 +74,9 @@ describe("composeBatchEmail", () => {
       APP,
       "Bergen Brass",
     )
-    expect(text).toContain("- Loch Lomond (Klar til godkjenning: 14 av 14 stemmer): https://app.notegruva.no/notesett/s1")
+    expect(text).toContain("- Loch Lomond (Til gjennomgang: 14 av 14 stemmer): https://app.notegruva.no/notesett/s1")
     expect(text).toContain("- Kongesangen (Mangler stemmer: mangler Tuba, Horn 2): https://app.notegruva.no/notesett/s2")
-    expect(html).toContain(">Klar til godkjenning</span>")
+    expect(html).toContain(">Til gjennomgang</span>")
     expect(html).toContain(": 14 av 14 stemmer</span>")
     expect(html).toContain(">Mangler stemmer</span>")
     expect(html).toContain(": mangler Tuba, Horn 2</span>")
@@ -85,24 +85,24 @@ describe("composeBatchEmail", () => {
   it("says after the status that a set has pages with no voice", () => {
     const { subject, text, html } = composeBatchEmail(
       [
-        set({ statusDetail: "22 av 22 stemmer", statusWarning: "5 sider uten stemme" }),
-        set({ id: "s2", title: "Kongesangen", status: "approved", statusDetail: null, statusWarning: "1 side uten stemme" }),
+        set({ statusDetail: "22 av 22 stemmer", statusWarning: "5 ukategorisert" }),
+        set({ id: "s2", title: "Kongesangen", status: "reviewed", statusDetail: null, statusWarning: "1 ukategorisert" }),
       ],
       APP,
       "Bergen Brass",
     )
     // A warning only: the set still counts as ready.
     expect(subject).toBe("2 notesett er klare for gjennomgang")
-    expect(text).toContain("- Loch Lomond (Klar til godkjenning: 22 av 22 stemmer, 5 sider uten stemme): ")
-    expect(text).toContain("- Kongesangen (Godkjent, 1 side uten stemme): ")
-    expect(html).toContain(">5 sider uten stemme</span>")
-    expect(html).toContain(">1 side uten stemme</span>")
+    expect(text).toContain("- Loch Lomond (Til gjennomgang: 22 av 22 stemmer, 5 ukategorisert): ")
+    expect(text).toContain("- Kongesangen (Klar til opplasting, 1 ukategorisert): ")
+    expect(html).toContain(">5 ukategorisert</span>")
+    expect(html).toContain(">1 ukategorisert</span>")
   })
 
   it("leaves the warning out when every page has a voice", () => {
     const { text, html } = composeBatchEmail([set({})], APP, "Bergen Brass")
-    expect(text).not.toContain("uten stemme")
-    expect(html).not.toContain("uten stemme")
+    expect(text).not.toContain("ukategorisert")
+    expect(html).not.toContain("ukategorisert")
   })
 
   it("opens with how many sets stand at each stage", () => {
@@ -116,7 +116,7 @@ describe("composeBatchEmail", () => {
       APP,
       "Bergen Brass",
     )
-    expect(text).toContain("Skanningene er ferdig behandlet: 1 feilet, 2 mangler stemmer, 1 klar til godkjenning.")
+    expect(text).toContain("Skanningene er ferdig behandlet: 1 feilet, 2 mangler stemmer, 1 til gjennomgang.")
   })
 
   it("lists unsorted pages with a link to Filer", () => {

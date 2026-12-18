@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { bulkAnswer, bulkQueueItem, isBulkRunOpen, needsBulkAnswer, readBulkRun, type BulkSyncRun } from "./bulk-sync-model"
 import type { ArchiveEntry, SetMatch } from "./external-sync"
-import { CHECK_FAILED_SHOWN_MS, CHECK_STALE_MS } from "./sync-check-model"
+import { CHECK_FAILED_SHOWN_MS, CHECK_STALE_MS, CHECK_UNTAKEN_MS } from "./sync-check-model"
 import { pillLabel, queuePill, queueRows } from "./sync-queue-model"
 
 const NOW = Date.parse("2026-12-04T12:00:00Z")
@@ -42,8 +42,13 @@ describe("readBulkRun", () => {
   })
 
   it("reads a check that never finished as failed", () => {
-    const run = readBulkRun({ ...base, state: "checking", startedAt: ago(CHECK_STALE_MS + 1) }, NOW)
+    const run = readBulkRun({ ...base, state: "checking", takenAt: ago(CHECK_STALE_MS + 1) }, NOW)
     expect(run?.state === "failed" && run.error.code).toBe("CHECK_STOPPED")
+    const lost = readBulkRun({ ...base, state: "checking", startedAt: ago(CHECK_UNTAKEN_MS + 1) }, NOW)
+    expect(lost?.state === "failed" && lost.error.code).toBe("CHECK_STOPPED")
+    // Not taken yet: it waits for the sync machine to boot.
+    const waiting = readBulkRun({ ...base, state: "checking", startedAt: ago(CHECK_STALE_MS + 1) }, NOW)
+    expect(waiting?.state).toBe("checking")
   })
 
   it("keeps a question for as long as it takes", () => {

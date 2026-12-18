@@ -2,7 +2,7 @@ import { cleanCreditNames } from "../../credit-names.js"
 import Anthropic from "@anthropic-ai/sdk"
 import { recordLlmCall } from "@notegruva/telemetry"
 import { aiAllowed } from "@notegruva/vlm"
-import type { Clef, Credits, PageType, InstrumentGroupKey, InstrumentEntry } from "@notegruva/parser"
+import type { Clef, Credits, PageType, InstrumentGroupKey, InstrumentEntry, TurnedLine } from "@notegruva/parser"
 import {
   barNumberHint,
   footerPageNumber,
@@ -15,6 +15,7 @@ import {
   marginPageNumber,
   readCutLabel,
   sharedPartNames,
+  songNumbers,
 } from "@notegruva/parser"
 import { hammingDistance } from "@notegruva/image"
 import type { ImageType } from "../../clean/types.js"
@@ -22,6 +23,7 @@ import type { InstrumentSummary } from "./validate-stage.js"
 import type { OcrLine } from "./extract-stage.js"
 import { normalizeTitle, titlesMatch } from "../group-pages.js"
 import { sheetBackParts } from "../sheet-backs.js"
+import { applyFlexParts } from "../flex-parts.js"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -45,6 +47,9 @@ export interface AnalyzeFileInput {
   /** Clef detected by template matching; passed through to the parser as a
    *  fallback when the OCR'd header text lacks clef info. */
   detectedClef?: Clef
+  /** Lines OCR read with the page turned (extract stage), where a score's
+   *  staff labels printed on their side are read. */
+  turnedLines?: TurnedLine[]
   /** Where the page sits in the PDF it came from, which tells the two sides of
    *  a sheet. Left out for an image file and for a page cut into several parts. */
   sheet?: { sourceId: string; pageNumber: number }
@@ -78,6 +83,9 @@ export interface PageOrderHints {
   /** The page prints the piece's credits ("Arranged by ...") or a copyright
    *  line in its footer: a part's first page. */
   first?: true
+  /** The song numbers of a song book's headings ("5. Stille Nacht"), lowest
+   *  first (`songNumbers` in the parser). */
+  songs?: number[]
   /** `barNumberHint`: rises from page to page of one part. */
   bar?: number
 }
@@ -98,6 +106,12 @@ export interface AnalyzePageResult {
    *  bass clef vs treble clef). Populated from the parser's OCR clef token
    *  or from the extract stage's template-detected clef. */
   clef?: Clef
+  /** The part of a flex set the sheet plays ("3", "super", "solo 1"): with
+   *  the instrument it makes the voice. Only on the pages of a flex set. */
+  part?: string
+  /** How many numbered parts the piece has, on a page that lists them (a flex
+   *  score, the info sheet of a flex series). Only in a flex set. */
+  partCount?: number
   /** 1-based physical page number within the voice. Undefined = page 1.
    *  Only a number printed with words counts (the label's marker or a running
    *  footer), because two scans with different numbers are never folded. */
@@ -136,6 +150,8 @@ export interface AnalyzeStageOutput {
   instruments: InstrumentSummary[]
   /** Instruments detected on overview pages, preserving the raw OCR text. */
   overviewInstruments: OverviewInstrument[]
+  /** The set is flexible music: its sheets have a `part`. */
+  isFlex: boolean
   source: "llm" | "heuristic"
   /** Where the title came from: most pages' headers agreeing on it, the
    *  LLM, or the heuristic's cover / weak-vote pick. */
@@ -660,39 +676,53 @@ function topLines(file: AnalyzeFileInput): string[] {
  * and not in another clef than the line prints. Two voices that fit, or the
  * same voice in two keys, clefs or editions, leave the page as it is.
  *
- * Only a page that reads no part at all (`pageType` null) is looked at, only
- * the top of it, and never a line that a page with a voice prints too: that
- * is the piece's title or a tempo mark, not a label.
+ * Only a page that reads no part at all (`pageType` null) is looked at, or
+ * one read only as the family a cut word stood in front of ("ARITONE
+ * SAXOPHONE" reads as a plain saxophone: `CutLabel.covers`). Only the top of
+ * it, and never a line that another page with a voice prints too: that is the
+ * piece's title or a tempo mark, not a label.
  */
 export function completeCutLabels(
   pages: AnalyzePageResult[],
   overviewInstruments: OverviewInstrument[],
   files: AnalyzeFileInput[],
 ): AnalyzePageResult[] {
-  const unread = pages.filter((p) => p.pageType === null && !p.instrument)
+  const filesById = new Map(files.map((f) => [f.fileId, f]))
+  /** A page read only as the family its cut label names more closely. */
+  const familyOnly = (p: AnalyzePageResult): boolean => {
+    const file = filesById.get(p.fileId)
+    return !!p.instrument && !!file && topLines(file).some((t) => readCutLabel(t)?.covers === p.instrument)
+  }
+  const unread = pages.filter((p) => (p.pageType === null && !p.instrument) || familyOnly(p))
   if (unread.length === 0) return pages
 
-  const filesById = new Map(files.map((f) => [f.fileId, f]))
   const read = pages.filter((p) => p.pageType === "instrument" && p.instrument)
   const known = [
     ...read.map((p) => ({ name: p.instrument, key: p.key, voice: p.voice, clef: p.clef })),
     ...overviewInstruments.map((o) => ({ name: o.name, key: o.key, voice: o.voice, clef: o.clef })),
   ]
-  const printedElsewhere = new Set(
-    read.flatMap((p) => {
-      const file = filesById.get(p.fileId)
-      return file ? topLines(file).map(lineKey) : []
-    }),
-  )
+  // Which read pages print each top line: a page's own label is no title.
+  const printedOn = new Map<string, Set<string>>()
+  for (const p of read) {
+    const file = filesById.get(p.fileId)
+    for (const line of file ? topLines(file) : []) {
+      const key = lineKey(line)
+      printedOn.set(key, (printedOn.get(key) ?? new Set()).add(p.fileId))
+    }
+  }
+  const printedElsewhere = (line: string, fileId: string): boolean =>
+    [...(printedOn.get(lineKey(line)) ?? [])].some((id) => id !== fileId)
 
   return pages.map((page) => {
     const file = filesById.get(page.fileId)
     if (!file || !unread.includes(page)) return page
 
     const found = topLines(file).flatMap((text) => {
-      if (printedElsewhere.has(lineKey(text))) return []
+      if (printedElsewhere(text, page.fileId)) return []
       const cut = readCutLabel(text)
       if (!cut) return []
+      // A page read as a family is only made more exact by its own family.
+      if (page.instrument && cut.covers !== page.instrument) return []
       const fits = known.filter(
         (v) =>
           cut.names.includes(v.name) &&
@@ -870,6 +900,7 @@ async function runHeuristicClassification(
       rawLines: f.rawLines,
       pageHeight: f.pageHeight,
       detectedClef: f.detectedClef,
+      turnedLines: f.turnedLines,
     })),
   }
 
@@ -936,8 +967,10 @@ async function runHeuristicClassification(
       const credits = r.parseResult.credits
       const printedPage = pageIndex ?? marginPageNumber(rawLines, pageHeight)
       const bar = barNumberHint(rawLines, pageHeight)
+      const songs = songNumbers(rawLines, pageHeight)
       const pageOrder: PageOrderHints = {
         ...(printedPage !== undefined ? { page: printedPage } : {}),
+        ...(songs.length > 0 ? { songs } : {}),
         ...(credits.composers.length + credits.arrangers.length + credits.lyricists.length > 0 ||
         hasCopyrightFooter(rawLines, pageHeight)
           ? { first: true as const }
@@ -1089,12 +1122,13 @@ async function runHeuristicClassification(
   // part page fills, so score pages count only in a set with no list
   // (decided 2026-11-17). They are read like a list then.
   // Only a page the parser itself read as a list: the visual-outlier rule
-  // also makes "overview" of an ambiguous part page, which is no list.
-  const hasInstrumentList = pages.some(
-    (p) =>
-      p.pageType === "overview" &&
-      parseOutput.results.find((r) => r.fileId === p.fileId)?.parseResult.pageType === "overview",
-  )
+  // also makes "overview" of an ambiguous part page, which is no list. And
+  // only one that names instruments: the info sheet of a flex series does not.
+  const hasInstrumentList = pages.some((p) => {
+    if (p.pageType !== "overview") return false
+    const parsed = parseOutput.results.find((r) => r.fileId === p.fileId)?.parseResult
+    return parsed?.pageType === "overview" && parsed.instruments.length > 0
+  })
   const overviewSourceByIdx: Array<"overview" | "cover"> = []
   const overviewFileByIdx: string[] = []
   const overviewInstruments: OverviewInstrument[] = []
@@ -1181,12 +1215,9 @@ async function runHeuristicClassification(
     }
   }
 
-  return {
-    title: mergeOutput.merged.title,
-    titleSource: mergeOutput.titleSource === "headers" ? "headers" : "heuristic",
-    credits: mergeOutput.merged.credits,
-    metadata: {},
-    pages: completeSheetBacks(
+  // After the steps above, so a page they give a voice gets its part too.
+  const flex = applyFlexParts(
+    completeSheetBacks(
       completeCutLabels(pages, overviewInstruments, input.files),
       input.files,
       mergeOutput.merged.title,
@@ -1195,8 +1226,23 @@ async function runHeuristicClassification(
         return { part: pickPageInstrument(read?.instruments ?? []) ?? null, pageType: read?.pageType ?? null }
       },
     ),
+    new Map(
+      parseOutput.results.map((r) => [
+        r.fileId,
+        { part: r.parseResult.flexPart, partCount: r.parseResult.flexPartCount },
+      ]),
+    ),
+  )
+
+  return {
+    title: mergeOutput.merged.title,
+    titleSource: mergeOutput.titleSource === "headers" ? "headers" : "heuristic",
+    credits: mergeOutput.merged.credits,
+    metadata: {},
+    pages: flex.pages,
     instruments: validateOutput.instruments,
     overviewInstruments,
+    isFlex: flex.isFlex,
     source: "heuristic",
     confidence: mergeOutput.merged.confidence,
   }

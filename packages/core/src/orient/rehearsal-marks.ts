@@ -17,20 +17,20 @@
  *     unusable recall; isolating the frame first and OCRing only its
  *     interior is what made local detection work.
  *
- *  2. **VLM fallback (bounded).** Only when the local pass finds zero
- *     letters — a page from a publisher whose framing the local detector
- *     doesn't handle, or a local error — the page goes to the active VLM
- *     (banded for providers that resample server-side). VLM calls are
- *     rate-limited in vlm-tasks; the prior all-VLM design saturated the
- *     org's per-minute token budget on large uploads, and the resulting
- *     429s silently wiped letters from a third of a production run.
+ *  2. **VLM fallback (none installed).** Only when the local pass finds
+ *     zero letters (a page from a publisher whose framing the local
+ *     detector doesn't handle, or a local error), the page goes to the
+ *     active VLM, a vision model on our own machines (banded for one that
+ *     resamples). No such model is installed, so today this step finds
+ *     nothing: a page never goes to a model vendor
+ *     (docs/spec/organizations.md, *Model vendors get text, never a page*).
  *
  * The result distinguishes *absence* from *failure*: `marks: []` is a
  * positive claim that the page has no letters (local analysis ran fine and
  * any VLM fallback agreed or was unavailable); `marks: null` means no
  * detector could analyse the page, so downstream completeness checks must
  * treat the page's letters as unknown rather than missing. Conflating the
- * two is what turned an API outage into false "missing pages" flags.
+ * two is what once turned failed model calls into false "missing pages" flags.
  *
  * Both passes report to the metrics sink (`rehearsal.local` /
  * `rehearsal.vlm` in stage_timings) so partial failures are visible in
@@ -80,8 +80,9 @@ export async function detectRehearsalMarks(
   }
   if (local !== null && local.length > 0) return { marks: local }
 
-  // Local found nothing (or failed). Try the VLM and use the local
-  // observation if there is no usable reply or the call throws.
+  // Local found nothing (or failed) — let the VLM look. `null` means no
+  // provider is installed; its errors throw (and land as a failed
+  // rehearsal.vlm timing row with the real error message).
   try {
     const vlmLetters = await timed(
       {

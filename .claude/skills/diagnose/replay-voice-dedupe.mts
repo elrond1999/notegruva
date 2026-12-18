@@ -9,7 +9,7 @@
  *
  *   npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts sql   # prints the query for the dedupe stage's pairs
  *   .claude/skills/diagnose/prod-sql.sh --csv "<query>" > <dir>/stage-pairs.csv
- *   npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts <dir>/dedupe-pages.csv [--stage <dir>/stage-pairs.csv] [--stored] [noteSetId ...]
+ *   npx tsx .claude/skills/diagnose/replay-voice-dedupe.mts <dir>/dedupe-pages.csv [--stage <dir>/stage-pairs.csv] [--stored] [--pencil <id,pencil csv> | --no-pencil] [noteSetId ...]
  *
  * `dedupe-pages.csv` is the export of `apps/web/scripts/replay-dedupe.mts sql`
  * (one export serves both replays). Put <dir> in the scratchpad: it holds the
@@ -23,6 +23,11 @@
  * (not ignored, not hidden by the dedupe stage, with a voice), in the slot
  * `voiceSlot` gives, with `{ maxPagesPerSlot: 2 }` as `runVoiceDedupe` does.
  * A voice a person set by hand is used as stored.
+ *
+ * The pencil measure (`files.pencil_marks`) is taken from the export;
+ * `--pencil <csv>` sets it per page id (pages measured locally with
+ * `measurePencil`, before the column held them), `--no-pencil` leaves the
+ * pencil rank out, so a diff of the two runs shows what it changes.
  *
  * Not replayed: key consensus (a page whose key was filled from a sibling sits
  * in another slot here), the pieces of a split suggestion, and the pick for a
@@ -56,6 +61,7 @@ import type { VoiceDedupeFileInput } from "../../../packages/core/src/pipeline/s
 import { pageDifference, readPageIdentity } from "../../../packages/core/src/pipeline/page-identity.js"
 import type { PageIdentity } from "../../../packages/core/src/pipeline/page-identity.js"
 import { hasVariableClef } from "../../../packages/parser/src/index.js"
+import { edgeLines } from "../../../packages/core/src/pipeline/clipped-copy.js"
 
 const STAGE_SQL = `select sr.note_set_id, d->>'fileId' as file_id, d->>'duplicateOfId' as prim from stage_runs sr cross join lateral jsonb_array_elements(sr.result->'duplicates') d where sr.stage = 'dedupe' and sr.file_id is null and sr.status = 'done' and sr.created_at = (select max(s2.created_at) from stage_runs s2 where s2.note_set_id = sr.note_set_id and s2.stage = 'dedupe' and s2.file_id is null and s2.status = 'done')`
 
@@ -71,6 +77,7 @@ interface Page {
   ignoredAt: string | null
   isBlank: boolean
   cut: boolean
+  pencil?: number | null
   approvedAt: string | null
   inst: StoredVoice | null
   instSource: "auto" | "manual" | null
@@ -94,6 +101,19 @@ const take = (flag: string): string | undefined => {
   return value
 }
 const stagePath = take("--stage")
+const pencilPath = take("--pencil")
+const noPencil = args.includes("--no-pencil")
+if (noPencil) args.splice(args.indexOf("--no-pencil"), 1)
+const pencilOverride = new Map<string, number>(
+  pencilPath
+    ? readFileSync(pencilPath, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => l.split(","))
+        .filter(([, v]) => v !== undefined && /^\d+$/.test(v))
+        .map(([id, v]) => [id, Number(v)])
+    : [],
+)
 const listStored = args.includes("--stored")
 if (listStored) args.splice(args.indexOf("--stored"), 1)
 const [exportPath, ...onlySets] = args
@@ -207,12 +227,17 @@ for (const [setId, ps] of sets) {
       slot: slotOf(voice),
       ocrText: p.ocrText ?? "",
       scanCut: p.cut,
+      ...(() => {
+        const pencil = pencilOverride.get(p.id) ?? p.pencil ?? undefined
+        return !noPencil && pencil != null ? { pencil } : {}
+      })(),
       ...(p.approvedAt ? { approvedAtMs: new Date(p.approvedAt).getTime() } : {}),
       sortOrder: p.sort,
       createdAtMs: new Date(p.createdAt).getTime(),
       ...(p.imageHash ? { imageHash: p.imageHash } : {}),
       ...(fullText ? { fullText } : {}),
       ...(p.rawLines ? { rawLines: p.rawLines.map((l) => l.text ?? "") } : {}),
+      ...(p.rawLines ? { edgeLines: edgeLines(p.rawLines.map((l) => ({ text: l.text ?? "", centerY: l.centerY })), p.pageHeight ?? undefined) } : {}),
       ...(voice.pageIndex !== undefined ? { pageIndex: voice.pageIndex } : {}),
       ...(pg?.pageOrder?.first ? { firstPage: true } : {}),
       ...(voice.clef ? { clef: voice.clef as never } : {}),

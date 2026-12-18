@@ -9,7 +9,6 @@ vi.mock("./browser-sink", () => ({
   portalSink: () => ({ ingest }),
 }))
 vi.mock("./ingest-files", () => ({ loadIngestFiles: vi.fn(async () => []) }))
-vi.mock("@/lib/note-set-approval", () => ({ isApprovalCurrent: vi.fn(async () => true) }))
 
 const {
   STALE_SECONDS,
@@ -26,7 +25,7 @@ const { IngestAbortedError, SessionExpiredError, UploadFailedError } = await imp
 const REQUEST = { createVoices: [], targetExternalId: null, sameAs: null, pages: "all" as const }
 
 async function ready(orgId: string, title = "Loch Lomond"): Promise<string> {
-  return seedNoteSet({ orgId, title, pipelineStatus: "done", approvedAt: new Date() })
+  return seedNoteSet({ orgId, title, pipelineStatus: "done" })
 }
 
 async function row(id: string) {
@@ -221,14 +220,13 @@ describe.skipIf(!hasTestDb)("sync queue", () => {
     })
   })
 
-  it("a set that lost its approval fails instead of uploading", async () => {
-    const { isApprovalCurrent } = await import("@/lib/note-set-approval")
-    vi.mocked(isApprovalCurrent).mockResolvedValueOnce(false)
+  it("a set that got a review question after it was queued fails instead of uploading", async () => {
     const a = await ready("org-a")
     await queueSyncs("org-a", [{ noteSetId: a, request: REQUEST }])
+    await connectTestDb().update(noteSets).set({ reviewReason: "boundary" }).where(eq(noteSets.id, a))
     await runClaimedSync((await claimNextSync("run-1"))!, "run-1")
     expect(ingest).not.toHaveBeenCalled()
-    expect(((await row(a)).externalIngestError as { code: string }).code).toBe("NOT_APPROVED")
+    expect(((await row(a)).externalIngestError as { code: string }).code).toBe("NOT_READY")
   })
 
   it("a set with image edits not analysed yet fails instead of uploading", async () => {
@@ -299,6 +297,32 @@ describe.skipIf(!hasTestDb)("sync queue kick", () => {
     expect((await row(a)).externalIngestStatus).toBe("queued")
   })
 
+  it("on web, wakes the sync machine for a stored check, and does not run it there", async () => {
+    process.env.FLY_PROCESS_GROUP = "web"
+    process.env.SYNC_URL = "http://notegruva.flycast:8081"
+    const a = await ready("org-a")
+    const check = { state: "checking", id: "check-a", startedAt: new Date().toISOString(), pages: "all" }
+    await connectTestDb().update(noteSets).set({ externalSyncCheck: check }).where(eq(noteSets.id, a))
+
+    kickSyncQueue({ force: true })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await settle()
+    // Not taken on web: the sync machine takes it.
+    expect((await row(a)).externalSyncCheck).toEqual(check)
+  })
+
+  it("on web, does not wake the sync machine for a check that was lost long ago", async () => {
+    process.env.FLY_PROCESS_GROUP = "web"
+    process.env.SYNC_URL = "http://notegruva.flycast:8081"
+    const a = await ready("org-a")
+    const startedAt = new Date(Date.now() - 60 * 60_000).toISOString()
+    const check = { state: "checking", id: "check-a", startedAt, pages: "all" }
+    await connectTestDb().update(noteSets).set({ externalSyncCheck: check }).where(eq(noteSets.id, a))
+    kickSyncQueue({ force: true })
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it("on web, does not wake the sync machine when nothing waits", async () => {
     process.env.FLY_PROCESS_GROUP = "web"
     process.env.SYNC_URL = "http://notegruva.flycast:8081"
@@ -330,6 +354,44 @@ describe.skipIf(!hasTestDb)("sync queue kick", () => {
     await vi.waitFor(async () => expect((await row(a)).externalIngestStatus).toBe("done"))
     expect(fetchMock).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(killMock).toHaveBeenCalledWith(process.pid, "SIGTERM"), { timeout: 3000 })
+  })
+
+  it("on the sync machine, runs one job at a time: a check waits for the upload, then goes before the next one", async () => {
+    process.env.FLY_PROCESS_GROUP = "sync"
+    process.env.SYNC_URL = "http://notegruva.flycast:8081"
+    const a = await ready("org-a", "First")
+    const b = await ready("org-a", "Checked")
+    const c = await ready("org-a", "Second")
+    await queueSyncs("org-a", [
+      { noteSetId: a, request: REQUEST },
+      { noteSetId: c, request: REQUEST },
+    ])
+    const checkOf = async (id: string) => (await row(id)).externalSyncCheck as { state?: string; takenAt?: string } | null
+    let finishFirst: () => void = () => {}
+    const checkWhenSecondStarted: Array<{ state?: string; takenAt?: string } | null> = []
+    const result = { externalId: "abcdefghij12", externalUrl: "u", ingestedAt: new Date(), warnings: [] }
+    ingest
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = () => resolve(result))))
+      .mockImplementationOnce(async () => {
+        checkWhenSecondStarted.push(await checkOf(b))
+        return result
+      })
+
+    kickSyncQueue({ force: true })
+    await vi.waitFor(() => expect(ingest).toHaveBeenCalledTimes(1))
+    // A check comes in while the first upload runs: it waits, it does not run beside it.
+    const check = { state: "checking", id: "check-b", startedAt: new Date().toISOString(), pages: "all" }
+    await connectTestDb().update(noteSets).set({ externalSyncCheck: check }).where(eq(noteSets.id, b))
+    kickSyncQueue({ force: true })
+    await settle()
+    expect((await checkOf(b))?.takenAt).toBeUndefined()
+    expect((await listSyncQueue("org-a")).find((i) => i.id === b)).toMatchObject({ status: "checking", waiting: true })
+
+    finishFirst()
+    await vi.waitFor(async () => expect((await row(c)).externalIngestStatus).toBe("done"))
+    // The check ran before the second upload started.
+    expect(checkWhenSecondStarted).toHaveLength(1)
+    expect(checkWhenSecondStarted[0]?.state === "checking" && !checkWhenSecondStarted[0]?.takenAt).toBe(false)
   })
 
   it("on the sync machine, stops when it cannot read the queue", async () => {

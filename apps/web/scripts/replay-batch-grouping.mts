@@ -21,7 +21,7 @@
 import { groupPages, hasAnyCredit, runningTitles, type DocumentEvidence } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import { executeParseStage } from "@notegruva/core/pipeline/stages/parse-stage"
-import { footerFingerprints, marginFingerprints, type Clef, type MarginLine } from "@notegruva/parser"
+import { footerFingerprints, marginFingerprints, type Clef, type MarginLine, type TurnedLine } from "@notegruva/parser"
 
 import { readFileSync, writeFileSync } from "node:fs"
 
@@ -105,9 +105,9 @@ for (const doc of documents) {
           )
   const parsed = await executeParseStage({
     files: runs.flatMap((run) => {
-      const r = run.result as { ocrText?: string; lines?: OcrLine[]; rawLines?: OcrLine[]; pageHeight?: number; detectedClef?: Clef } | null
+      const r = run.result as { ocrText?: string; lines?: OcrLine[]; rawLines?: OcrLine[]; pageHeight?: number; detectedClef?: Clef; turnedLines?: TurnedLine[] } | null
       return run.fileId && r
-        ? [{ fileId: run.fileId, ocrText: r.ocrText ?? "", lines: r.lines ?? [], rawLines: r.rawLines, pageHeight: r.pageHeight ?? 0, detectedClef: r.detectedClef }]
+        ? [{ fileId: run.fileId, ocrText: r.ocrText ?? "", lines: r.lines ?? [], rawLines: r.rawLines, pageHeight: r.pageHeight ?? 0, detectedClef: r.detectedClef, turnedLines: r.turnedLines }]
         : []
     }),
   })

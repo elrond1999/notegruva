@@ -68,7 +68,6 @@ const { issueSftpPassword, verifySftpLogin } = await import("./sftp-account.js")
 const { refreshVoiceSummary, backfillVoiceSummaries } = await import("./voice-summary.js")
 const { parseVoiceSummary } = await import("./note-set-status.js")
 const { countNoteSetsUsed, recordNoteSetsCreated } = await import("./org-usage.js")
-const { latestPageAt, isApprovalCurrent } = await import("./note-set-approval.js")
 
 const noStorage = {
   read: async () => Buffer.alloc(0),
@@ -1530,35 +1529,6 @@ describe.skipIf(!hasTestDb)("pull queue (DB integration)", () => {
       expect(await read(never)).toMatchObject({ unplaced: 0 })
       expect(await read(running)).toEqual(old)
       expect(await backfillVoiceSummaries()).toBe(0)
-    })
-
-    it("finds the newest page that is not ignored", async () => {
-      const db = connectTestDb()
-      const noteSetId = await seedNoteSet()
-      expect(await latestPageAt(noteSetId)).toBeNull()
-      const a = await seedFile({ noteSetId })
-      const b = await seedFile({ noteSetId })
-      await db.update(files).set({ createdAt: at(1) }).where(eq(files.id, a))
-      await db.update(files).set({ createdAt: at(5), ignoredAt: new Date() }).where(eq(files.id, b))
-      expect(await latestPageAt(noteSetId)).toEqual(at(1))
-      await db.update(files).set({ ignoredAt: null }).where(eq(files.id, b))
-      expect(await latestPageAt(noteSetId)).toEqual(at(5))
-    })
-
-    it("treats an approval as current until a page arrives after it", async () => {
-      const db = connectTestDb()
-      const noteSetId = await seedNoteSet()
-      const a = await seedFile({ noteSetId })
-      await db.update(files).set({ createdAt: at(1) }).where(eq(files.id, a))
-      const set = { id: noteSetId, approvedAt: at(3), pagesAddedAt: null }
-      expect(await isApprovalCurrent({ ...set, approvedAt: null })).toBe(false)
-      expect(await isApprovalCurrent(set)).toBe(true)
-      // Sorted in after the sign-off.
-      expect(await isApprovalCurrent({ ...set, pagesAddedAt: at(4) })).toBe(false)
-      // Dropped straight onto the set after the sign-off.
-      const b = await seedFile({ noteSetId })
-      await db.update(files).set({ createdAt: at(6) }).where(eq(files.id, b))
-      expect(await isApprovalCurrent(set)).toBe(false)
     })
   })
 })

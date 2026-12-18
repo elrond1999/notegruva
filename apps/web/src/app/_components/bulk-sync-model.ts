@@ -1,11 +1,10 @@
 import type { EntryTargets, IngestError, ProposedVoice, QueueSet, SetMatch, SyncPages } from "./external-sync"
 import { needsEntryChoice } from "./external-sync"
-import { CHECK_FAILED_SHOWN_MS, CHECK_STALE_MS } from "./sync-check-model"
+import { CHECK_FAILED_SHOWN_MS, readChecking } from "./sync-check-model"
 import type { SyncQueueItem } from "./sync-queue-model"
 
 /**
- * A bulk upload to Styreportalen ("Last opp alle godkjente", or the ticked
- * sets) before its sets are in the sync queue, as it is stored for the org
+ * A bulk upload to Styreportalen (the ticked sets on the home page) before its sets are in the sync queue, as it is stored for the org
  * (`external_bulk_syncs.run`) and shown on `/notesett` and in the header's
  * activity pill. One check and one question cover every set of the run, so
  * the run is stored by itself and not on a set. The server runs the check
@@ -33,8 +32,11 @@ interface RunBase {
 }
 
 export type BulkSyncRun =
-  /** The server is reading the portal, once for all the sets. */
-  | (RunBase & { state: "checking" })
+  /**
+   * Waiting for the sync machine (no `takenAt`), or it is reading the portal,
+   * once for all the sets (`takenAt`: when it took the run, ISO).
+   */
+  | (RunBase & { state: "checking"; takenAt?: string })
   /** The director has to answer before the sets are queued. */
   | (RunBase & {
       state: "confirm"
@@ -68,14 +70,11 @@ export function readBulkRun(value: unknown, now: number): BulkSyncRun | null {
     sets,
   }
   switch (value.state) {
-    case "checking":
-      if (now - Date.parse(base.startedAt) < CHECK_STALE_MS) return { ...base, state: "checking" }
-      return {
-        ...base,
-        state: "failed",
-        endedAt: new Date(Date.parse(base.startedAt) + CHECK_STALE_MS).toISOString(),
-        error: { code: "CHECK_STOPPED", message: "Sjekken mot Styreportalen stoppet. Prøv igjen." },
-      }
+    case "checking": {
+      const checking = readChecking(value, base.startedAt, now)
+      if (!("stoppedAt" in checking)) return { ...base, state: "checking", ...checking }
+      return { ...base, state: "failed", endedAt: checking.stoppedAt, error: checking.error }
+    }
     case "confirm":
       return {
         ...base,
@@ -156,7 +155,7 @@ export function bulkQueueItem(run: BulkSyncRun): SyncQueueItem {
   }
   switch (run.state) {
     case "checking":
-      return { ...base, status: "checking", error: null, finishedAt: null }
+      return { ...base, status: "checking", waiting: !run.takenAt, error: null, finishedAt: null }
     case "confirm":
       return {
         ...base,

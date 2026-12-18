@@ -27,7 +27,7 @@ import type {
   NoteSetSink,
   SessionStatus,
 } from "./types"
-import { recordPart } from "./styreportalen/notefil-plan"
+import { recordPart, sentPagesOf } from "./styreportalen/notefil-plan"
 import { planUpload, saveSyncState } from "./styreportalen/portal-sink"
 
 const PORTAL = "styreportalen"
@@ -118,6 +118,7 @@ export class FakePortalSink implements NoteSetSink {
         fingerprint: plan.fingerprint,
         uploadedAt: new Date().toISOString(),
         pages: plan.files.length,
+        sent: sentPagesOf(plan),
       })
       await saveSyncState(payload, { externalParts: parts })
     }

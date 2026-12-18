@@ -3,7 +3,7 @@ import { join, resolve } from "node:path"
 import type { BlobStorage, BlobCategory } from "./types"
 import { BLOB_CATEGORY_META } from "./types"
 
-const ALL_CATEGORIES: BlobCategory[] = ["raw", "original", "raw-preview", "cleaned", "preview", "source", "bars"]
+const ALL_CATEGORIES: BlobCategory[] = ["raw", "original", "raw-preview", "cleaned", "preview", "display", "source", "bars"]
 
 export class LocalBlobStorage implements BlobStorage {
   readonly mode = "local" as const
@@ -116,6 +116,16 @@ export class LocalBlobStorage implements BlobStorage {
         "Cache-Control": "public, max-age=31536000, immutable",
       },
     })
+  }
+
+  async readBlobUrl(url: string): Promise<Buffer> {
+    const { category, fileId } = this.parseUrl(url)
+    return readFile(this.filePath(fileId, category))
+  }
+
+  // No public address for a file on disk: the browser uses the image route.
+  async signedUrl(): Promise<null> {
+    return null
   }
 
   // `serve` already sends the bytes from this origin.

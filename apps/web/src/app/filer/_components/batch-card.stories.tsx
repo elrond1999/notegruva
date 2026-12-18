@@ -31,7 +31,7 @@ function set(id: string, title: string | null, extra: Partial<BatchSetSummary> =
     reviewReason: null,
     reviewCandidates: [],
     pipelineStatus: "done",
-    status: "voices_complete",
+    status: "in_review",
     statusDetail: null,
     statusWarning: null,
     newMarker: "set",
@@ -67,7 +67,7 @@ const base: BatchSummary = {
       statusDetail: "mangler Tuba",
     }),
     // Ready, with pages that got no voice.
-    set("b", "Amazing Grace", { statusDetail: "22 av 22 stemmer", statusWarning: "5 sider uten stemme" }),
+    set("b", "Amazing Grace", { statusDetail: "22 av 22 stemmer", statusWarning: "5 ukategorisert" }),
     // Already opened: the kind badge takes over from the marker.
     set("d", "Highland Cathedral", { kind: "added", newMarker: null }),
     set("c", null, { kind: "review", reviewReason: "no-title", reviewCandidates: [] }),

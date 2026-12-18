@@ -85,6 +85,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Sheet music is licensed: a page never goes to an AI model vendor
+      # (docs/spec/organizations.md, *Model vendors get text, never a page*).
+      # This test reads the source of every package, app and script as text,
+      # so it runs on every run of this workflow, not only when turbo counts
+      # `packages/vlm` as affected. It needs no build.
+      - name: Check that no code reaches a model vendor
+        run: pnpm --filter @notegruva/vlm exec vitest run src/vendor-sdk-imports.test.ts
+
       # Decide which test tasks to run. A change to this workflow runs every
       # test, since turbo does not see it as a change to any package.
       #

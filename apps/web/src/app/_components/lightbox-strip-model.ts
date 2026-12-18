@@ -4,8 +4,9 @@
  * imports server actions, so vitest can prove it.
  */
 import type { PageEntry } from "./types";
-import { comparePagesInPart } from "@/lib/page-order";
+import { sortPagesInPart } from "@/lib/page-order";
 import { sharedVoiceHeading } from "@/lib/voice-heading";
+import { voiceNameId } from "@/lib/voice-names";
 import { duplicateRoot, type PageVerdict } from "@/lib/page-verdict";
 
 /** One thumbnail in the strip: a page, or a page with its duplicates. */
@@ -92,7 +93,7 @@ export function pageVoiceKey(p: PageEntry): { key: string; label: string } | nul
   if (p.assignedInstrument) {
     const ai = p.assignedInstrument;
     return {
-      key: `inst|${ai.name}|${ai.key}|${ai.voice}|${ai.clef ?? ""}`,
+      key: `inst|${voiceNameId(ai)}`,
       label: sharedVoiceHeading(ai),
     };
   }
@@ -138,10 +139,6 @@ export function usedVersion(
   return versions.find((v) => verdictOf(v) !== "ignored") ?? logical;
 }
 
-function comesAfter(a: PageEntry, b: PageEntry): boolean {
-  return comparePagesInPart(a, b) > 0;
-}
-
 /**
  * Every page of a set, in the order the lightbox walks it: cover, overview,
  * the score, the voices as the voice table lists them, then pages in no voice. An ignored page
@@ -183,16 +180,27 @@ export function orderSetPages(
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
     .forEach(add);
 
-  const ignored = primaries
-    .filter((p) => p.ignoredAt)
-    .sort((a, b) => (comesAfter(a, b) ? 1 : comesAfter(b, a) ? -1 : 0));
-  for (const p of ignored) {
-    const key = pageVoiceKey(p)?.key;
-    const inRun = (o: PageEntry) => key != null && pageVoiceKey(o)?.key === key;
-    const after = ordered.findIndex((o) => inRun(o) && comesAfter(o, p));
-    const lastInRun = ordered.map(inRun).lastIndexOf(true);
-    const at = after >= 0 ? after : lastInRun >= 0 ? lastInRun + 1 : ordered.length;
-    ordered.splice(at, 0, p);
+  // An ignored page goes where its voice's order puts it: the voice is sorted
+  // again with its ignored pages, and each goes in right after the page before
+  // it. A voice with no page left in use goes last.
+  const ignoredByVoice = new Map<string | null, PageEntry[]>();
+  for (const p of primaries.filter((p) => p.ignoredAt)) {
+    const key = pageVoiceKey(p)?.key ?? null;
+    ignoredByVoice.set(key, [...(ignoredByVoice.get(key) ?? []), p]);
+  }
+  for (const [key, ignored] of ignoredByVoice) {
+    const run = ordered.filter((o) => key != null && pageVoiceKey(o)?.key === key);
+    if (run.length === 0) {
+      ordered.push(...sortPagesInPart(ignored));
+      continue;
+    }
+    const voice = sortPagesInPart([...run, ...ignored]);
+    voice.forEach((p, i) => {
+      if (!p.ignoredAt) return;
+      const before = voice[i - 1];
+      const at = before ? ordered.indexOf(before) + 1 : ordered.indexOf(run[0]);
+      ordered.splice(at, 0, p);
+    });
   }
 
   const versionsOf = new Map<string, PageEntry[]>();

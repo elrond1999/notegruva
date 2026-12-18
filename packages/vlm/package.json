@@ -24,8 +24,6 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.79.0",
-    "@google/genai": "^2.8.0",
     "@notegruva/image": "workspace:*"
   }
 }

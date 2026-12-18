@@ -6,6 +6,7 @@ import { Button, Callout, Flex, Separator, Text } from "@radix-ui/themes";
 import Link from "next/link";
 import { SCAN_GUIDE_HREF } from "@/app/_components/scan-guide";
 import { FileDropzone, UPLOAD_ACCEPT, UPLOAD_TYPES_TEXT } from "./file-dropzone";
+import { TextGatherProvider } from "@/app/_components/text-gather-host";
 import { ReviewBannerItem } from "@/app/notesett/_components/review-banner-item";
 import {
   NoteSetPicker,
@@ -22,19 +23,18 @@ import {
   movePagesToStaging,
   rerunAnalysis,
   type MovePagesTarget,
-  type NoteSetApproval,
 } from "../actions";
 import { PageSelectionBar } from "./page-selection-bar";
 import { SplitSuggestionBanner } from "./split-suggestion-banner";
 import { PendingEditsBanner } from "./pending-edits-banner";
-import { ApprovalControls } from "./approval-controls";
 import { StatusLine } from "./status-line";
+import type { ProcessingProgress } from "./processing-progress";
 import {
   PENDING_IMAGE_EDITS_REASON,
-  approvalIsCurrent,
   noteSetStatus,
   noteSetStatusDetail,
   noteSetStatusWarning,
+  processingStep,
   summarizeVoices,
   type NoteSetStatusInput,
 } from "@/lib/note-set-status";
@@ -62,6 +62,18 @@ import { confirmedScanCut, isScanCut } from "@/lib/scan-cut-rules";
 import { FeedbackButton } from "./feedback-button";
 import { xhrUpload } from "@/app/_components/sse";
 import { useNoteSetState } from "./use-note-set-state";
+import { applySaves } from "./background-saves";
+import { markRescanPages, withoutPages } from "./set-view-patches";
+import { BackgroundSavesContext, useBackgroundSaves, type SetView } from "./use-background-saves";
+import {
+  PendingVerdictsContext,
+  addPendingVerdicts,
+  applyPendingVerdicts,
+  prunePendingVerdicts,
+  settlePendingVerdicts,
+  type PendingVerdicts,
+  type VerdictHandoff,
+} from "@/app/_components/pending-verdicts";
 import type {
   PageEntry,
   FileStageName,
@@ -72,8 +84,9 @@ import type {
 } from "@/app/_components/types";
 import type { PipelineStatus } from "./use-note-set-state";
 import { takePendingFiles } from "@/lib/pending-files";
-import { countPageReview } from "@/lib/page-verdict";
+import { countPageReview, reviewFacts } from "@/lib/page-verdict";
 import { STAGING_HREF } from "@/lib/staging-href";
+import type { PageImageLinks } from "@/lib/file-image";
 
 // Shown if the user tries to leave / reload while an upload is still in
 // flight (file bytes not yet fully on the server, or a PDF still splitting).
@@ -104,6 +117,7 @@ interface NoteSetDetailProps {
       key: string;
       voice: number;
       clef?: string;
+      part?: string;
       raw?: string;
       label?: string;
       group?: string;
@@ -129,8 +143,6 @@ interface NoteSetDetailProps {
     /** Pages whose image was edited since the last analysis (lib/image-edits.ts). */
     pendingImageEdits: number;
   };
-  /** The sign-off as the server saw it; null when never approved. */
-  approval: NoteSetApproval | null;
   sessionCapturedAt: string | null;
   /** Set while batch sorting is unsure where these pages belong. */
   review: {
@@ -152,11 +164,16 @@ interface NoteSetDetailProps {
   /** The banner of unsorted pages that may belong here, streamed from the
    *  server (unsorted-suggestion-slot.tsx); renders nothing when none do. */
   unsortedSuggestion?: ReactNode;
+  /** The org has the `gather` flag: lines of text on a page can be tapped. */
+  canGather?: boolean;
+  /** "Angre" for the last gathered pages, streamed (gathered-slot.tsx). */
+  gathered?: ReactNode;
   initialFiles: {
     id: string;
     originalName: string;
     status: "pending" | "processing" | "done" | "failed";
     cleanedBlobUrl: string | null;
+    images?: PageImageLinks;
     cleanAnalysis: unknown;
     duplicateOfId: string | null;
     ignoredAt: string | null;
@@ -193,7 +210,6 @@ function ToolbarActions({ children }: { children: ReactNode }) {
 
 export function NoteSetDetail({
   noteSet,
-  approval: serverApproval,
   initialFiles,
   sessionCapturedAt,
   review,
@@ -202,6 +218,8 @@ export function NoteSetDetail({
   newPagesAfterSync,
   splitSuggestion,
   unsortedSuggestion,
+  canGather = false,
+  gathered,
 }: NoteSetDetailProps) {
   const router = useRouter();
   const refreshPage = useCallback(() => router.refresh(), [router]);
@@ -211,7 +229,6 @@ export function NoteSetDetail({
   const [splitHidden, setSplitHidden] = useState(false);
   // Which voices the voice table shows (the chips above it, voice-filter.ts).
   const [voiceFilter, setVoiceFilter] = useState<VoiceFilter>("all");
-  const [splitBusy, setSplitBusy] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const [splitError, setSplitError] = useState<string | null>(null);
@@ -234,17 +251,6 @@ export function NoteSetDetail({
     isNew: boolean;
   } | null>(null);
 
-  // The sign-off: set optimistically by the approve control, and re-seeded
-  // from the server whenever a refresh brings a newer value.
-  const [approval, setApproval] = useState<NoteSetApproval | null>(serverApproval);
-  const serverApprovedAt = serverApproval?.approvedAt ?? null;
-  // Keyed on the timestamp, not the object: the page hands over a fresh
-  // object every render, and re-seeding on each would undo the optimistic
-  // value before the refresh lands.
-  useEffect(() => {
-    setApproval(serverApproval);
-  }, [serverApprovedAt]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Someone looked at this set: clears its "Ny" marker (lib/new-marker.ts).
   // Done from the client so a link prefetch never counts as a visit.
   useEffect(() => {
@@ -256,6 +262,7 @@ export function NoteSetDetail({
     id: f.id,
     name: f.originalName,
     jobId: "",
+    images: f.images,
     cleanStatus:
       f.status === "done"
         ? ("done" as const)
@@ -308,7 +315,32 @@ export function NoteSetDetail({
     initialPages,
     noteSet.pipelineStatus as PipelineStatus,
     refreshPage,
+    refreshPage,
   );
+
+  // Verdicts given in the lightbox show here the moment it closes, before
+  // the saves are in and the page is rendered again (pending-verdicts.ts).
+  const [pendingVerdicts, setPendingVerdicts] = useState<PendingVerdicts>(new Map());
+  useEffect(() => {
+    setPendingVerdicts((prev) => prunePendingVerdicts(prev, initialFiles));
+  }, [initialFiles]);
+  // The queue of small changes saved in the background (use-background-saves.ts).
+  const { api: backgroundSaves, saves: pendingSaves } = useBackgroundSaves(initialFiles);
+  const trackSave = backgroundSaves.track;
+
+  const takeVerdicts = useCallback((handoff: VerdictHandoff) => {
+    setPendingVerdicts((prev) => addPendingVerdicts(prev, handoff.verdicts));
+    for (const { ids, save } of handoff.saves) {
+      // Counted in "Lagrer …"; the lightbox itself says when a verdict failed.
+      trackSave("", save.catch(() => undefined));
+      // A failed save goes at once (the lightbox showed its error); a saved
+      // one stays until the render that follows has it.
+      save.then(
+        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, false)),
+        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, true)),
+      );
+    }
+  }, [trackSave]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<{ jobId: string; file: File }[]>([]);
@@ -429,23 +461,6 @@ export function NoteSetDetail({
     ],
   );
 
-  // Recovery re-kick only. Processing is normally started server-side by the
-  // upload route the moment pages land as `pending`, so the client doesn't
-  // drive the happy path. This fallback re-pokes the server-side kick when we
-  // return to an unfinished set whose drain may have died (see the resume loop
-  // below). It's fire-and-observe: per-file progress comes from the DB poll in
-  // useNoteSetState, never from this call.
-  const reKickProcessing = useCallback(async () => {
-    try {
-      await fetch("/api/ingest/process", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteSetId: noteSet.id }),
-      });
-    } catch {
-      // A failed re-kick is recovered by the next resume tick / stale sweep.
-    }
-  }, [noteSet.id]);
 
   const processQueue = useCallback(async () => {
     if (processingRef.current) return;
@@ -507,6 +522,7 @@ export function NoteSetDetail({
       id: f.id,
       name: f.originalName,
       jobId: "",
+      images: f.images,
       cleanStatus:
         f.status === "done"
           ? ("done" as const)
@@ -537,7 +553,19 @@ export function NoteSetDetail({
   // Merge server + client pages. Group duplicates under their primary for
   // category/lightbox use, but also keep a flat list for the all-files gallery
   // so every scan is visible there.
-  const merged = flattenDuplicateChains([...serverPages, ...pages]);
+  // Small changes not yet in a server render show over it
+  // (use-background-saves.ts): a page on its new voice, pages gone after a
+  // move, a new cover. The voice table, the gallery and every lightbox read
+  // from this.
+  const shown = applySaves<SetView>(
+    {
+      pages: applyPendingVerdicts(flattenDuplicateChains([...serverPages, ...pages]), pendingVerdicts),
+      coverFileId: noteSet.coverFileId,
+      expectedInstruments: noteSet.expectedInstruments,
+    },
+    pendingSaves,
+  );
+  const merged = shown.pages;
   const duplicateMap = new Map<string, PageEntry[]>();
   const topLevel: PageEntry[] = [];
 
@@ -650,80 +678,6 @@ export function NoteSetDetail({
     };
   }, [uploadInFlight, noteSet.id]);
 
-  // Recovery watch for an unfinished set with no live upload session in this
-  // tab — i.e. you returned to it, or refreshed mid-upload. Normally the upload
-  // route self-kicks the drain server-side, but the original kick's workers may
-  // have died, or an in-flight PDF split may still be inserting `pending` files,
-  // and the per-page poll only re-checks files it already knows about. So while
-  // the set is in file processing: every few seconds refresh the server data
-  // (surfacing newly-split files) and, once there are files, re-kick the
-  // server-side drain as a fallback (idempotent, single in flight).
-  //
-  // A brand-new empty set ("New Note Set") is indistinguishable from one whose
-  // upload hasn't produced its first page yet (both: 0 files, file_processing),
-  // so we never render a "processing" state for 0 files — just the dropzone —
-  // and only refresh a handful of times to catch a genuine in-flight upload's
-  // first page before giving up. Once files exist we drive normally and stop on
-  // a stable all-done window (or when Phase 2 moves the status onward).
-  const allPagesCountRef = useRef(allPages.length);
-  allPagesCountRef.current = allPages.length;
-  const allFilesDoneRef = useRef(allFilesDone);
-  allFilesDoneRef.current = allFilesDone;
-  const resumeDrainingRef = useRef(false);
-  useEffect(() => {
-    if (
-      jobs.length > 0 ||
-      processingRef.current ||
-      effectiveStatus !== "file_processing"
-    ) {
-      return;
-    }
-
-    let cancelled = false;
-    let emptyTicks = 0;
-    let doneTicks = 0;
-    const stop = () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-    const kickDrain = async () => {
-      if (cancelled || resumeDrainingRef.current) return;
-      resumeDrainingRef.current = true;
-      try {
-        await reKickProcessing();
-      } finally {
-        resumeDrainingRef.current = false;
-      }
-    };
-    const interval = setInterval(() => {
-      if (cancelled || processingRef.current) return;
-      if (allPagesCountRef.current === 0) {
-        // No files yet — refresh a few times to catch an in-flight upload's
-        // first page, then give up so an empty set doesn't poll forever.
-        if (++emptyTicks > 6) return stop();
-        refreshPage();
-        return;
-      }
-      emptyTicks = 0;
-      // Stop once the known files have stayed all-done for a few ticks with no
-      // new ones arriving — the split finished and everything drained. New
-      // pages mid-split reset this, so we never quit while work is streaming in.
-      if (allFilesDoneRef.current) {
-        if (++doneTicks > 3) return stop();
-      } else {
-        doneTicks = 0;
-      }
-      refreshPage();
-      void kickDrain();
-    }, 3000);
-    // Drive immediately when we already have files to work on.
-    if (allPagesCountRef.current > 0) void kickDrain();
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [effectiveStatus, jobs.length, refreshPage, reKickProcessing]);
 
   const ingest = useExternalIngest({
     noteSetId: noteSet.id,
@@ -752,7 +706,7 @@ export function NoteSetDetail({
 
   const validationSummary =
     effectiveStatus === "done" && activePages.length > 0
-      ? computeVoiceValidationSummary(noteSet.expectedInstruments, activePages)
+      ? computeVoiceValidationSummary(shown.expectedInstruments, activePages)
       : null;
   // Page review over the pages that become files (the score and the voices):
   // the bar above the voice table, and the note under "Last opp alle stemmer".
@@ -808,18 +762,16 @@ export function NoteSetDetail({
   );
   const scanCutToMark = scanCutPages.filter((p) => !p.rescanRequestedAt);
   const showScanCut = scanCut !== null && scanCutToMark.length > 0;
-  const [scanCutMarking, startScanCutMark] = useTransition();
   const [scanCutError, setScanCutError] = useState<string | null>(null);
-  const markScanCutPages = () =>
-    startScanCutMark(async () => {
-      try {
-        await markRescan(noteSet.id, scanCutToMark.map((p) => p.id), true);
-        setScanCutError(null);
-        refreshPage();
-      } catch (err) {
-        setScanCutError(errorMessage(err, "Noe gikk galt"));
-      }
+  const markScanCutPages = () => {
+    const ids = scanCutToMark.map((p) => p.id);
+    setScanCutError(null);
+    backgroundSaves.save({
+      failText: "Kunne ikke merke sidene for ny skann.",
+      patch: markRescanPages(ids, true),
+      run: () => markRescan(noteSet.id, ids, true),
     });
+  };
 
   const pipelineActive =
     effectiveStatus != null &&
@@ -828,13 +780,15 @@ export function NoteSetDetail({
 
   // Where the set stands (lib/note-set-status.ts), from what this tab knows:
   // the live voice validation rather than the stored summary, the sync as
-  // the ingest hook sees it, and the sign-off as just set or as served.
+  // the ingest hook sees it, and the page verdicts as served.
+  const reviewCounts = reviewFacts(merged);
   const statusInput: NoteSetStatusInput = {
     pipelineStatus: effectiveStatus ?? noteSet.pipelineStatus,
     fileCount: activePages.length,
     collecting: uploadInFlight,
     voiceSummary: validationSummary ? summarizeVoices(validationSummary) : null,
-    approvedAt: approval ? new Date(approval.approvedAt) : null,
+    unreviewedPages: reviewCounts.unreviewedPages,
+    latestApprovalAt: reviewCounts.latestApprovalAt,
     pagesAddedAt: noteSet.pagesAddedAt ? new Date(noteSet.pagesAddedAt) : null,
     latestPageAt: noteSet.latestPageAt ? new Date(noteSet.latestPageAt) : null,
     externalIngestStatus:
@@ -857,31 +811,35 @@ export function NoteSetDetail({
     validationSummary != null && (validationSummary.orderedRows.length > 0 || overviewPages.length > 0);
   const statusDetail = noteSetStatusDetail(statusInput, status, { voiceListShown: voiceBarShown });
   const statusWarning = noteSetStatusWarning(statusInput, status);
-  const approved = approvalIsCurrent(statusInput);
+  // How far a set being processed has come: the status line is the page's one
+  // progress view (docs/use-cases.md, *Workflow* → *2. Upload files*).
+  const step = status === "processing" ? processingStep(effectiveStatus) : null;
+  const processingProgress: ProcessingProgress | null = step
+    ? {
+        step,
+        pages: {
+          done: allPages.filter((p) => p.cleanStatus === "done" || p.cleanStatus === "failed").length,
+          total: allPages.length,
+        },
+      }
+    : null;
 
   // Image edits do not re-analyse the set by themselves (lib/image-edits.ts):
-  // the banner offers it, and approval and sync wait for it.
+  // the banner offers it, and the upload waits for it.
   const editsPending = pipelineDone && noteSet.pendingImageEdits > 0;
-  const ingestTooltip = !pipelineDone
-    ? "Notesettet er ikke ferdig prosessert ennå"
-    : // Pages still coming in or being processed again while the set's own
-      // status says done: the whole upload waits, the menu included.
-      uploadInFlight || !allFilesDone
-      ? "Vent til notesettet er ferdig behandlet"
-      : editsPending
+  // Pages still coming in, being read or analysed (also again, while the set's
+  // own status says done): the upload button is left out, since the status
+  // line already says the set is not ready.
+  const stillProcessing = !pipelineDone || uploadInFlight || !allFilesDone;
+  const ingestTooltip = stillProcessing
+    ? "Vent til notesettet er ferdig behandlet"
+    : editsPending
       ? PENDING_IMAGE_EDITS_REASON
       : !hasTitle
         ? "Notesettet trenger en tittel før det kan lastes opp"
-        : !approved
-          ? "Godkjenn notesettet først"
+        : review
+          ? "Avgjør først hvor sidene hører hjemme"
           : null;
-  const approveDisabledReason = review
-    ? "Avgjør først hvor sidene hører hjemme"
-    : pipelineActive || uploadInFlight
-      ? "Vent til notesettet er ferdig behandlet"
-      : editsPending
-        ? PENDING_IMAGE_EDITS_REASON
-        : null;
 
   // Pages move only between settled sets: the move itself re-runs analysis
   // on both, and a run in flight would be torn out from under it.
@@ -897,8 +855,34 @@ export function NoteSetDetail({
     ? (pageId: string) => setPickerFor([pageId])
     : undefined;
 
+  // A move that takes every page out of the set waits for the server: the
+  // set is gone afterwards, so there is nothing left to keep working on.
+  // Any other move shows at once and is saved behind (use-background-saves.ts).
+  const topLevelIds = topLevel.map((p) => p.id);
+  const leavesEveryPage = (fileIds: string[]) => {
+    const leaving = new Set(fileIds);
+    return topLevelIds.every((id) => leaving.has(id));
+  };
+  const saveInBackground = backgroundSaves.save;
+
   const movePages = useCallback(
     async (fileIds: string[], target: MovePagesTarget) => {
+      if (!leavesEveryPage(fileIds)) {
+        setMoveError(null);
+        setSelectedIds(new Set());
+        setPickerFor(null);
+        saveInBackground({
+          failText: fileIds.length === 1 ? "Kunne ikke flytte siden." : "Kunne ikke flytte sidene.",
+          patch: withoutPages(fileIds),
+          run: () => movePagesToNoteSet(noteSet.id, fileIds, target),
+          onSaved: (result) => {
+            setLastMove({ targetId: result.targetId, count: result.moved, isNew: target.kind === "new" });
+            // This set is analyzed again without the pages; poll until it settles.
+            startPipelinePolling("deduping");
+          },
+        });
+        return;
+      }
       setMoveBusy(true);
       try {
         const result = await movePagesToNoteSet(noteSet.id, fileIds, target);
@@ -917,7 +901,8 @@ export function NoteSetDetail({
         setMoveBusy(false);
       }
     },
-    [noteSet.id, router, startPipelinePolling],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leavesEveryPage reads this render's pages
+    [noteSet.id, router, startPipelinePolling, saveInBackground, topLevelIds.join(",")],
   );
 
   const moveSelectedToNew = useCallback(async () => {
@@ -938,6 +923,20 @@ export function NoteSetDetail({
   // the ticked pages, and from the lightbox menu for one page.
   const moveToStaging = useCallback(
     async (fileIds: string[]) => {
+      if (!leavesEveryPage(fileIds)) {
+        setMoveError(null);
+        setSelectedIds(new Set());
+        saveInBackground({
+          failText: fileIds.length === 1 ? "Kunne ikke flytte siden til usorterte." : "Kunne ikke flytte sidene til usorterte.",
+          patch: withoutPages(fileIds),
+          run: () => movePagesToStaging(noteSet.id, fileIds),
+          onSaved: (result) => {
+            setLastMove({ targetId: null, count: result.moved, isNew: false });
+            startPipelinePolling("deduping");
+          },
+        });
+        return;
+      }
       setMoveBusy(true);
       try {
         // When every page went, the set is gone and the action redirects to
@@ -955,7 +954,8 @@ export function NoteSetDetail({
         setMoveBusy(false);
       }
     },
-    [noteSet.id, router, startPipelinePolling],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- leavesEveryPage reads this render's pages
+    [noteSet.id, router, startPipelinePolling, saveInBackground, topLevelIds.join(",")],
   );
   const moveSelectedToStaging = useCallback(
     () => moveToStaging([...selectedIds]),
@@ -981,23 +981,28 @@ export function NoteSetDetail({
   const showSplitSuggestion =
     !splitHidden && suggestedPieces.length >= 2 && effectiveStatus === "done";
 
+  // "Del opp": the other pieces leave at once and the split is saved behind.
   const splitSet = useCallback(async () => {
-    setSplitBusy(true);
-    try {
-      const results = await applySplitSuggestion(noteSet.id);
-      setLastSplit(results);
-      setSplitHidden(true);
-      setSplitError(null);
-      setSelectedIds(new Set());
-      // This set is analyzed again with the largest piece; poll until it settles.
-      startPipelinePolling("deduping");
-      router.refresh();
-    } catch (err) {
-      setSplitError(errorMessage(err, "Noe gikk galt"));
-    } finally {
-      setSplitBusy(false);
-    }
-  }, [noteSet.id, router, startPipelinePolling]);
+    const largest = suggestedPieces.reduce((best, piece) =>
+      piece.fileIds.length > best.fileIds.length ? piece : best,
+    );
+    const leaving = suggestedPieces.filter((p) => p !== largest).flatMap((p) => p.fileIds);
+    setSplitHidden(true);
+    setSplitError(null);
+    setSelectedIds(new Set());
+    saveInBackground({
+      failText: "Kunne ikke dele opp notesettet.",
+      patch: withoutPages(leaving),
+      run: () => applySplitSuggestion(noteSet.id),
+      onFailed: () => setSplitHidden(false),
+      onSaved: (results) => {
+        setLastSplit(results);
+        // This set is analyzed again with the largest piece; poll until it settles.
+        startPipelinePolling("deduping");
+      },
+    });
+  }, [noteSet.id, startPipelinePolling, saveInBackground, suggestedPieces]);
+
 
   // "Analyser på nytt" in the pending-edits banner: one re-run over every
   // page edited so far.
@@ -1029,8 +1034,8 @@ export function NoteSetDetail({
 
   const dismissSplit = useCallback(() => {
     setSplitHidden(true);
-    void dismissSplitSuggestion(noteSet.id).catch(() => undefined);
-  }, [noteSet.id]);
+    trackSave("", dismissSplitSuggestion(noteSet.id).catch(() => undefined));
+  }, [noteSet.id, trackSave]);
 
   // While the upload runs, the page is only the upload: nothing to edit,
   // drop or move that could change the set under it.
@@ -1047,6 +1052,17 @@ export function NoteSetDetail({
   }
 
   return (
+    <BackgroundSavesContext.Provider value={backgroundSaves}>
+    <PendingVerdictsContext.Provider value={takeVerdicts}>
+    <TextGatherProvider
+      enabled={canGather && canMovePages}
+      onSet={noteSet.id}
+      onGathered={() => {
+        // As after "Flytt til…": the set is analyzed again with the new pages.
+        startPipelinePolling("deduping");
+        router.refresh();
+      }}
+    >
     <FileDropzone onFilesDropped={handleFilesDropped}>
       <input
         ref={fileInputRef}
@@ -1067,6 +1083,7 @@ export function NoteSetDetail({
             disabled={pipelineActive}
           />
         )}
+        {gathered}
         {unsortedSuggestion}
         {hasContent && (
           <>
@@ -1084,13 +1101,7 @@ export function NoteSetDetail({
                     screen and a button that cannot be used yet is left out
                     (globals.css, .set-primary-actions). */}
                 <div className="set-primary-actions">
-                <ApprovalControls
-                  noteSetId={noteSet.id}
-                  status={status}
-                  approved={approved}
-                  disabledReason={approveDisabledReason}
-                  onChange={setApproval}
-                />
+                {!stillProcessing && (
                 <UploadButton
                   label={
                     ingest.phase === "done"
@@ -1100,11 +1111,7 @@ export function NoteSetDetail({
                   disabled={ingestTooltip !== null || ingestBusy}
                   title={ingestTooltip ?? undefined}
                   className={ingestTooltip !== null ? "hide-on-mobile" : undefined}
-                  approvedDisabledReason={
-                    validationSummary && hasApprovedPage(validationSummary)
-                      ? null
-                      : "Ingen sider er godkjent ennå. Godkjenn sidene, eller velg Last opp alle stemmer i menyen ved siden av."
-                  }
+                  noneApproved={!(validationSummary && hasApprovedPage(validationSummary))}
                   allNote={
                     pageReview.total > 0
                       ? `${pageReview.approved} av ${pageReview.total} sider er godkjent`
@@ -1112,8 +1119,9 @@ export function NoteSetDetail({
                   }
                   onStart={(pages) => void ingest.start(pages)}
                 />
+                )}
                 </div>
-                {activePages.length > 0 && <DownloadButton noteSetId={noteSet.id} />}
+                {activePages.length > 0 && <DownloadButton key={noteSet.id} noteSetId={noteSet.id} />}
                 {noteSet.studio && (
                   <Button asChild variant="soft">
                     <Link href={`/notestudio?sett=${encodeURIComponent(noteSet.id)}`}>Notestudio</Link>
@@ -1147,7 +1155,7 @@ export function NoteSetDetail({
                   title: p.title,
                   pageCount: p.fileIds.length,
                 }))}
-                busy={splitBusy}
+                busy={false}
                 disabledReason={moveDisabledReason}
                 error={splitError}
                 onSplit={splitSet}
@@ -1165,7 +1173,7 @@ export function NoteSetDetail({
                       size="1"
                       variant="soft"
                       color="orange"
-                      loading={scanCutMarking}
+                      loading={false}
                       onClick={markScanCutPages}
                     >
                       Merk {scanCutToMark.length} {scanCutToMark.length === 1 ? "side" : "sider"} for ny skann
@@ -1188,7 +1196,7 @@ export function NoteSetDetail({
                   {statusWarning}
                 </a>
               ) : statusWarning}
-              approval={status === "approved" || status === "synced" ? approval : null}
+              progress={processingProgress}
               rescan={rescanLabels}
               published={
                 ingest.externalUrl && !ingestBusy
@@ -1213,7 +1221,7 @@ export function NoteSetDetail({
               jobs={jobs}
               splitPagesAccumulated={splitPagesAccumulated}
               uploadStats={uploadStats}
-              coverFileId={noteSet.coverFileId}
+              coverFileId={shown.coverFileId}
               onPipelineReprocessStart={startPipelinePolling}
               onMovePage={movePageFromLightbox}
               onMovePageToStaging={movePageToStagingFromLightbox}
@@ -1228,9 +1236,9 @@ export function NoteSetDetail({
               changes={ingest.changes}
               match={ingest.match}
               upToDate={ingest.upToDate}
+              waiting={ingest.waiting}
               pipelineDone={pipelineDone}
               hasTitle={hasTitle}
-              approved={approved}
               onCancel={ingest.cancel}
               onLoginDone={ingest.loginDone}
               onConfirmVoices={ingest.confirmVoices}
@@ -1329,7 +1337,7 @@ export function NoteSetDetail({
             overviewPages={overviewPages}
             stripPages={stripPages}
             noteSetId={noteSet.id}
-            coverFileId={noteSet.coverFileId}
+            coverFileId={shown.coverFileId}
             filter={voiceFilter}
             onFilterChange={setVoiceFilter}
             pageReview={pageReview}
@@ -1344,8 +1352,8 @@ export function NoteSetDetail({
             pages={activePages}
             stripPages={stripPages}
             noteSetId={noteSet.id}
-            coverFileId={noteSet.coverFileId}
-            expectedInstruments={noteSet.expectedInstruments}
+            coverFileId={shown.coverFileId}
+            expectedInstruments={shown.expectedInstruments}
             voiceNames={noteSet.voiceNames}
             usualVoices={usualVoices}
             summary={validationSummary ?? undefined}
@@ -1385,7 +1393,7 @@ export function NoteSetDetail({
               pages={galleryPages}
               stripPages={stripPages}
               noteSetId={noteSet.id}
-              coverFileId={noteSet.coverFileId}
+              coverFileId={shown.coverFileId}
               onPipelineRestart={startPipelinePolling}
               selection={
                 allPages.length > 1
@@ -1513,5 +1521,8 @@ export function NoteSetDetail({
         onPickNew={() => movePages(pickerFor ?? [], { kind: "new" })}
       />
     </FileDropzone>
+    </TextGatherProvider>
+    </PendingVerdictsContext.Provider>
+    </BackgroundSavesContext.Provider>
   );
 }

@@ -54,6 +54,7 @@ export async function deleteNoteSet(id: string) {
       rawBlobUrl: files.rawBlobUrl,
       cleanedBlobUrl: files.cleanedBlobUrl,
       previewBlobUrl: files.previewBlobUrl,
+      displayBlobUrl: files.displayBlobUrl,
       sourceId: files.sourceId,
       id: files.id,
       originalExpiresAt: files.originalExpiresAt,
@@ -88,6 +89,7 @@ export async function deleteNoteSet(id: string) {
         f.rawBlobUrl,
         f.cleanedBlobUrl,
         f.previewBlobUrl,
+        f.displayBlobUrl,
         f.originalExpiresAt ? storage.getUrl(f.id, "original") : null,
       ].filter((u): u is string => u != null),
     ),
@@ -225,50 +227,3 @@ export async function mergeNoteSets(ids: string[]): Promise<{ targetId: string }
   return { targetId: target.id }
 }
 
-/**
- * "Godkjenn" in the home page's selection bar: sign off every ticked set at
- * once, on the same terms as one set's own button (`approveNoteSet`): the
- * pipeline must be done and no review decision open. Sets that do not meet
- * them are left as they are; the count tells the caller how many were approved.
- */
-export async function approveNoteSets(ids: string[]): Promise<{ approved: number }> {
-  const orgId = await getOrgId()
-  const unique = [...new Set(ids)]
-  if (unique.length === 0) return { approved: 0 }
-  const ready = await db
-    .select({ id: noteSets.id })
-    .from(noteSets)
-    .where(
-      and(
-        eq(noteSets.orgId, orgId),
-        inArray(noteSets.id, unique),
-        eq(noteSets.pipelineStatus, "done"),
-        isNull(noteSets.reviewReason),
-        // A set the sync holds is left alone (lib/note-set-access.ts).
-        notInArray(noteSets.externalIngestStatus, [...SYNC_LOCKED_STATUSES]),
-      ),
-    )
-  if (ready.length === 0) return { approved: 0 }
-  const readyIds = ready.map((r) => r.id)
-
-  const { user } = await withAuth()
-  const seen = await Promise.all(readyIds.map((id) => observe(id)))
-  const approvedAt = new Date()
-  await db
-    .update(noteSets)
-    .set({ approvedAt, approvedBy: user?.email ?? null, updatedAt: approvedAt })
-    .where(and(eq(noteSets.orgId, orgId), inArray(noteSets.id, readyIds)))
-  for (const [i, id] of readyIds.entries()) {
-    await recordManualAction({
-      action: "set.approve",
-      orgId,
-      noteSetId: id,
-      seen: seen[i],
-      after: { picked: readyIds.length },
-    })
-  }
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  for (const id of readyIds) revalidatePath(`/notesett/${id}`)
-  return { approved: readyIds.length }
-}

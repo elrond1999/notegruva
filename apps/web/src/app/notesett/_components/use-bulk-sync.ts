@@ -61,6 +61,8 @@ export interface BulkSyncState {
   error: IngestError | null
   /** The stored run on the server while it is checked, waits for an answer or has failed. */
   runId: string | null
+  /** The run's check waits its turn: the sync machine runs another job first. */
+  waiting: boolean
   /** Whether the server's sync queue holds the run's sets. */
   queued: boolean
   /** Sets left out because none of their voices has an approved page. */
@@ -84,6 +86,7 @@ const IDLE: BulkSyncState = {
   matches: [],
   error: null,
   runId: null,
+  waiting: false,
   queued: false,
   notApproved: [],
 }
@@ -174,6 +177,7 @@ function showRun(run: BulkSyncRun & { state: "checking" | "confirm" }): void {
   update({
     phase: run.state === "checking" ? "checking-voices" : "confirm-voices",
     runId: run.id,
+    waiting: run.state === "checking" && !run.takenAt,
     error: null,
     proposedVoices: run.state === "confirm" ? run.voices : [],
     matches: run.state === "confirm" ? run.matches : [],
@@ -193,7 +197,8 @@ function applyRun(run: BulkSyncRun | null): void {
   if (isBulkRunOpen(run)) {
     const phase = run.state === "checking" ? "checking-voices" : "confirm-voices"
     // Nothing new: keep the state as it is, so the form is not drawn again.
-    if (run.id === state.runId && phase === state.phase) followRun()
+    const waiting = run.state === "checking" && !run.takenAt
+    if (run.id === state.runId && phase === state.phase && waiting === state.waiting) followRun()
     else showRun(run)
     return
   }
@@ -242,7 +247,7 @@ function followRun(): void {
 
 /** Start the stored run over the sets in `state.items`. */
 async function startRun(signal: AbortSignal): Promise<void> {
-  update({ phase: "checking-voices", error: null, runId: null })
+  update({ phase: "checking-voices", error: null, runId: null, waiting: false })
   const result = await startBulkCheck(
     state.items.filter((i) => i.state !== "failed").map((i) => i.id),
     runPages,
@@ -331,9 +336,8 @@ function follow(): void {
  * parts `pages` allows (`approved`: only voices whose every page is
  * approved; a set with none is left out). The server checks the sets and
  * keeps the question, so the page may be left at any point after this
- * returns. A no-op while a run is under way. Used by "Last opp alle
- * godkjente" and by the home page's selection bar
- * (app/_components/set-selection.tsx), which uploads only the ticked sets.
+ * returns. A no-op while a run is under way. Started by the home page's
+ * selection bar (app/_components/set-selection.tsx) for the ticked sets.
  */
 export function startBulkSync(
   sets: BulkSyncSet[],
@@ -446,10 +450,10 @@ function dismiss(): void {
 }
 
 /**
- * Drives "Last opp alle godkjente" on the home page (docs/use-cases.md,
+ * Follows the home page's bulk upload of the ticked sets (docs/use-cases.md,
  * *Workflow* → *5*): one login if needed, then the server's stored run
  * (lib/external/bulk-sync.ts): one check and one confirmation (the voices to
- * create, and the existing entries first uploads go into) for every approved
+ * create, and the existing entries first uploads go into) for every ticked
  * set together, then every set into the server's sync queue at once. The
  * server uploads them one after the other, the same sync as the set's own
  * page. This only follows along, so the page may be left or the tab closed
@@ -477,7 +481,7 @@ export function useBulkSync() {
     if (settled > 0) router.refresh()
   }, [settled, router])
 
-  return { ...snapshot, start: startBulkSync, confirmVoices, cancel, dismiss, loginDone }
+  return { ...snapshot, confirmVoices, cancel, dismiss, loginDone }
 }
 
 /** Whether a run is under way, for a caller that only needs to hold back a second one. */

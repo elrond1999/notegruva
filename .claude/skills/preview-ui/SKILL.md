@@ -71,6 +71,15 @@ so read `img` `src` to tell which one a page asked for. Storybook is a dev build
 `process.env.NODE_ENV !== "production"` branches show the dev side. (2026-11-05,
 "Vis original".)
 
+The fake sheets are SVGs, which have no fixed pixel size, so they hide any bug about
+the size an image is drawn at (srcset, `sizes`, the preview before the full image).
+For those, start the harness with `FAKE_SCAN=1 FAKE_SCAN_DELAY_MS=600`: real-size
+raster scans, answered late like a new page on a slow network. Sample the `img`'s
+box every animation frame across a page turn or a version switch; a sideways page
+(`lightbox--set-with-landscape-page`) is the shape that showed the page shrinking when
+its full image arrived (2026-12-17). `lightbox/image-size-check.mjs [story] [key] [width] [height]`
+(from `apps/web`, harness up with `FAKE_SCAN=1`) prints ok/FAIL for that.
+
 ## Run it
 
 In the Claude desktop app, `.claude/launch.json` starts both by name for the user to click through: `preview_start` with `storybook` (61123) or `lightbox-harness` (61178). Use that when the user wants to try a story themselves; for your own shots the commands below are fine.
@@ -92,6 +101,9 @@ node ../../.claude/skills/preview-ui/shot.mjs --serve --stories <story-id> [<id>
 `entries`): handy for picking arguments for `shot.mjs` without opening the browser.
 `shot.mjs` reads it first and stops with the list of ids it does not know, so a typo
 or a stale server is reported, not shot as an error page.
+`--stories` takes every argument after it as an id, so put `--out <dir>` before
+`--stories` (after it, the dir is read as an unknown story id). Without `--out`,
+shots land in `apps/web/.storybook-shots/`.
 A story id comes from the file's `export default { title }`, not its path: `title:
 "External Ingest Status Row"` and `export const DoneNotApproved` give
 `external-ingest-status-row--done-not-approved` (a path-based guess failed, 2026-12-02).
@@ -115,6 +127,14 @@ start, as above, and kill only that port afterwards.
 Extra flags for `pnpm story` go straight after it: `pnpm story --no-open`. With a
 `--` in between (`pnpm story -- --no-open`) pnpm passes the `--` on and Storybook
 fails with `too many arguments for 'dev'`.
+
+**Shots are Retina by default (2 pixels per CSS pixel).** For rings, thin borders and
+small round shapes, also shoot with `--scale 1`: the owner uses an ordinary screen
+too, and a ring with a gap around a small chip looked fine at 2 but jagged at 1
+(2026-12-11). Draw such a ring with `outline` and `outline-offset: 3px`, not with two
+stacked shadows: the outer shadow shows through as a faint line on the chip's edge
+(`.filter-chip` in `globals.css`). To compare the pixels, put the shots in an HTML
+file with `image-rendering: pixelated`, enlarged, and shoot it with `shot-html.mjs`.
 
 `--serve` refuses to start when something already answers on the port (kill it, or
 drop `--serve` and attach). A running Storybook picks up a **new** `*.stories.tsx`
@@ -193,6 +213,20 @@ or a timer is proven running or held), with Playwright selectors (css, `text=`, 
 `key:Control+a` does not select a field's text on macOS (it moves the caret, so a
 following `type:` appends; seen 2026-11-03). Use `key:Meta+a`, or give the field
 select-on-focus as the voice-name field does.
+A step that opens `window.confirm` (or alert, prompt) prints its text, then the tool
+answers it: `--dialogs accept` or `--dialogs dismiss` (the default). `--console` prints
+the story's `console.log` lines, so a story whose callback logs its argument shows what
+the click sent. Before 2026-12-14 a confirm was dismissed without a word, so a shot
+could not tell a click that asked from one that did nothing:
+
+```bash
+node ../../.claude/skills/preview-ui/shot.mjs --port 61123 --dialogs accept --console \
+  --act 'click:button:text-is("Last opp til Styreportalen")' 'wait:300' \
+  --stories upload-button--nothing-approved
+# confirm (accept): Ingen sider er godkjent ennå. ...
+# console.log: start all
+```
+
 This is how a click rule (range selection, a toggle, a keyboard shortcut) gets proven
 from the user's side instead of by reading the handler. Shift-click range selection on
 the home page's cards was validated this way (2026-10-26):
@@ -247,8 +281,8 @@ shoot empty states in a separate call. Gotcha found this way: a `preventDefault`
 mouse-down (used to stop shift-click selecting text) also stops the click from moving
 focus, so the arrow keys did nothing until the hook focused the item itself.
 
-**Story ids** are kebab-cased `title--export`, e.g. `Processing Panel` + `export const
-Stage` → `processing-panel--stage`. A `/` in a title makes a sidebar folder and folds
+**Story ids** are kebab-cased `title--export`, e.g. `Status Line` + `export const
+ProcessingVoices` → `status-line--processing-voices`. A `/` in a title makes a sidebar folder and folds
 into the id: `Settings / Styreportalen login` → `settings-styreportalen-login--saved`.
 `iframe.html?id=<id>&viewMode=story` (what `shot.mjs` opens) is the story without
 Storybook's sidebar and toolbar, so the screenshot is only the component.
@@ -307,6 +341,8 @@ running app before calling it done — and prefer reusing an existing control
 - One `<component>.stories.tsx` beside the component. `export default { title } satisfies Meta`, one named export per state, typed `StoryFn` (both types from `@storybook/nextjs-vite`). Every named export is a story, so keep helpers unexported.
 - Use `.args` + `argTypes` range controls for the numeric states (progress counts, step index) so a reviewer can scrub the whole range in the browser.
 - Cover the awkward states, not just the happy one: zero/empty denominators, the just-started tick, the last step.
+- A menu's open state can be a story of its own: give the view a `defaultOpen` prop passed to `DropdownMenu.Root`, and wrap the story in a `minHeight` box so the portal'd menu is inside the shot (`user-menu-view.stories.tsx`, 2026-12-13). A submenu still needs `--act 'click:text=<trigger>'`.
+- A component that takes server actions as props (`onSignOut={signOutAction}` from a server wrapper) stays storyable: the story passes `async () => {}`. Keep the `"use server"` import in the server wrapper, not in the view.
 - `.storybook/preview.tsx` wraps every story in the app's `<Theme accentColor="bronze" grayColor="sand" …>` inside `.page-shell`, so colors and the page background match production. Its Theme toolbar button switches light and dark. Note the app `Theme` uses **bronze** as accent while some progress UI is explicitly `orange`; check both read well together.
 
 ## The one hard constraint
@@ -343,10 +379,22 @@ node ../../.claude/skills/preview-ui/shot.mjs --port 61178 --out ../../tmp/shots
 lsof -ti :61178 | xargs -r kill
 ```
 
+**The lightbox's "Flere handlinger" menu** is checked here too, so never say a change to
+it "needs a real note set". Start the harness (`preview_start` with `lightbox-harness`
+in the desktop app), open `iframe.html?id=lightbox--set-on-page-with-versions&viewMode=story`,
+click "Flere handlinger", then "Kjør på nytt" for its submenu, and read the `menuitem`
+names (2026-12-15: "Analyse" and "OCR + Analyse", after "Kjør AI OCR" was removed). The
+`Set…` stories pass a `noteSetId`, which the "Kjør på nytt" entry needs. A server action
+removed from `app/notesett/[id]/actions.ts` must leave `lightbox/actions-stub.ts` too:
+nothing type-checks the stub, so a stale export stays unseen.
+
 **Check scripts** for the harness, run from `apps/web` while it is up; each prints
 `ok` / `FAIL` lines and exits 1 on a failure: `lightbox/keys-check.mjs` (the keys:
 W A S D like the arrows, N for a new scan, no move after a verdict, the "Alle sider er
-vurdert" pill), `lightbox/voice-list-check.mjs` (the voice list beside the page) and
+vurdert" pill), `lightbox/voice-list-check.mjs` (the voice list beside the page),
+`lightbox/text-gather-check.mjs` (tapping a line of text to gather pages, stories
+`text-gather--on-set` and `text-gather--in-staging`; a fake scan whose id is
+"Title--Part--Edge" prints those three texts) and
 `lightbox/gesture-check.mjs` (touch). Two things to know before writing a check against
 the set stories (both cost a failed run on 2026-11-13): the strip is in `orderSetPages`
 order, not the order `setScans` lists the scans in, so it goes cover, overview, horn,
@@ -355,7 +403,7 @@ version) as the last page; and `#focused` names the host's page, which does not 
 when ↑ ↓ or W S step to another version of it, so read "Duplikat av" in the title to see
 which version is on screen.
 
-Stories: `lightbox--gallery`, `lightbox--gallery-on-second-scan`, and `lightbox--set-from-loose-page`, `lightbox--set-on-page-with-versions`, which walk a whole set and play a saved verdict back the way the server answers it (the stub `setPageVerdict` fires `stub-verdict`). `lightbox--set-on-older-version-of-approved-page` and `lightbox--set-on-older-version-both-approved` open an older version of a page whose version in use is approved (the second one is old data with two approvals), for the one-approved-version rule: `--act 'wait:1500' 'key:Enter' 'wait:1500'` and read "approved:" in the top left line, which lists what the stubbed server holds (2026-11-10). The story's `answer` copies the server's rule by hand, so change it when `lib/page-review.ts` changes. `lightbox--set-on-named-voice` and `lightbox--set-on-named-voice-with-detail` give the voices real headings (the second has an instrument list as a second title line) and the ✎; `--act 'wait:1500' 'click:[aria-label="Endre stemmenavn"]' 'wait:300'` opens the name field. `lightbox--set-with-landscape-page` adds a page on its side after an upright one (the fake image route draws any file id with "landscape" in it on its side, so a story gets another page shape by naming a scan that way). `cd apps/web && node ../../.claude/skills/preview-ui/lightbox/title-edge-check.mjs` (harness on 61178) prints ok/FAIL for where the voice's name stands: at the drawn page's left edge (within 1 px) and right above it, the verdict pill at the frame's top right corner on the name's first line and at the same spot on every page, at 1024, 1400 and 1700 wide, on an upright page and one on its side, across a page turn, with the voice list open, after a verdict (which must not move the page), with the name field open and with a name longer than its row (`lightbox--set-on-long-named-voice`: cut, on one line, the page as large as under a short name); on a phone the name is top left in the header. It also checks the arrowhead that points at the name a page prints (`data-printed-name-mark`): level with the name, in the margin on the name's side, just inside the page's edge on a phone with no margin, and absent on a page that prints no part name. For that the harness's scans carry a stored OCR result (`printed()` in the stories: one line where the fake sheet prints its id), and a scan id with "nameright" prints its name top right. It finds the title by `data-lightbox-title` and the pill as the `role="status"` without `aria-live` (the toast has it). Run it after changing the title row, the frame around the page, `PageImage`, `page-edge-model.ts` or `lib/printed-name.ts` (2026-11-13: a screenshot with one page shape looked right; only this check covered a page on its side and the turn between two shapes, and it caught the page shrinking to nothing at 1024 wide when the title row was as wide as the page). The fake sheets prove where a mark lands, not that the right line is found on a real scan: that needs real OCR results, exported with the diagnose skill's `prod-sql.sh` once the user has said production may be read (the call was refused on 2026-11-13, when they had not). `lightbox--set-pick-voice-for-loose-page`, `lightbox--set-pick-voice-list-open` and `lightbox--set-move-page-to-another-voice` pass `voicePicker` with the real voice list (`voice-picker-panel.tsx`) and keep a pick in the story. Shoot the open list with `--act 'wait:1500' 'click:text=Velg stemme' 'wait:700'` at 1400 wide, `--device "iPhone 13"` (the sheet) and `--device "iPhone 13 landscape"`. `cd apps/web && node ../../.claude/skills/preview-ui/lightbox/voice-list-check.mjs` (harness on 61178) prints ok/FAIL for its 25 rules: the page stays in full view beside the list, Escape and back close the list and not the lightbox, Enter on a voice picks it without approving the page, the menu hands the focus to the search, no verdict key works while the list is open (it counts the stub's `stub-verdict` events) and W A S D do not turn the page then, the list follows to the next page, and on a phone the list is a sheet with the top of the page above it, rows a finger high and no focus on the search. Run it, and `gesture-check.mjs`, with nothing else heavy running: on 2026-11-12 `gesture-check.mjs` failed two timing rules ("a short flick turns the page") while a subagent and a second Storybook were busy, and passed three times in a row right after. "+ Ny stemme" in those stories opens the real `NewVoiceDialog` over the lightbox: on 2026-11-12 a dialog opened from the lightbox showed nothing at all, because the lightbox had a z-index and the dialog landed behind it. `lightbox--set-move-hidden-version-to-voice` opens a hidden version with the voice list wired: the menu says "Flytt denne versjonen til en stemme…" and a pick moves only that version (`--device "iPhone 13" --act 'wait:1500' 'click:[aria-label="Flere handlinger"]' 'wait:500' 'click:text=Flytt denne versjonen' 'wait:800' 'click:text=Piccolo' 'wait:1500'`, then "used:" top left lists `trumpet-old` as a page). `lightbox--set-move-cover-to-another-set` opens the cover ("Forside") with `onMovePage` wired as the set's page does it: `--act 'wait:1500' 'click:text=Flere handlinger' 'wait:400' 'click:text=Flytt til annet notesett' 'wait:700'` shows the real `NoteSetPicker`, and `'click:text=Goddess of Fire' 'wait:700'` after that takes the cover out of the set (the line top left says "moved cover to goddess"); `'click:text=Flytt til usorterte'` instead of the picker steps says "moved cover to usorterte". `lightbox--staging-with-ticks` is the real staging area with the real lightbox: `--act 'wait:1500' 'click:[role=option] >> nth=1' 'wait:1500' 'key: ' 'key:ArrowRight' 'key: '` ticks two pages in the lightbox, then `'click:button:has-text("Legg i notesett") >> nth=-1' 'type:home' 'key:Enter'` places them from the picker over the lightbox (top left says "placed: … -> ha", and the lightbox goes on to the next page). Use `>> nth=-1` for a lightbox button whose text the page behind also has: the first match is the covered one. Add a story for a new case
+Stories: `lightbox--gallery`, `lightbox--gallery-on-second-scan`, and `lightbox--set-from-loose-page`, `lightbox--set-on-page-with-versions`, which walk a whole set and play a saved verdict back the way the server answers it (the stub `setPageVerdict` fires `stub-verdict`). `lightbox--set-on-older-version-of-approved-page` and `lightbox--set-on-older-version-both-approved` open an older version of a page whose version in use is approved (the second one is old data with two approvals), for the one-approved-version rule: `--act 'wait:1500' 'key:Enter' 'wait:1500'` and read "approved:" in the top left line, which lists what the stubbed server holds (2026-11-10). The story's `answer` copies the server's rule by hand, so change it when `lib/page-review.ts` changes. `lightbox--set-on-named-voice` and `lightbox--set-on-named-voice-with-detail` give the voices real headings (the second has an instrument list as a second title line) and the ✎; `--act 'wait:1500' 'click:[aria-label="Endre stemmenavn"]' 'wait:300'` opens the name field. `lightbox--set-with-landscape-page` adds a page on its side after an upright one (the fake image route draws any file id with "landscape" in it on its side, so a story gets another page shape by naming a scan that way). `cd apps/web && node ../../.claude/skills/preview-ui/lightbox/title-edge-check.mjs` (harness on 61178) prints ok/FAIL for where the voice's name stands: at the drawn page's left edge (within 1 px) and right above it, the verdict pill at the frame's top right corner on the name's first line and at the same spot on every page, at 1024, 1400 and 1700 wide, on an upright page and one on its side, across a page turn, with the voice list open, after a verdict (which must not move the page), with the name field open and with a name longer than its row (`lightbox--set-on-long-named-voice`: cut, on one line, the page as large as under a short name); on a phone the name is top left in the header. It also checks the arrowhead that points at the name a page prints (`data-printed-name-mark`): level with the name, in the margin on the name's side, just inside the page's edge on a phone with no margin, and absent on a page that prints no part name. For that the harness's scans carry a stored OCR result (`printed()` in the stories: one line where the fake sheet prints its id), and a scan id with "nameright" prints its name top right. It finds the title by `data-lightbox-title` and the pill as the `role="status"` without `aria-live` (the toast has it). Run it after changing the title row, the frame around the page, `PageImage`, `page-edge-model.ts` or `lib/printed-name.ts` (2026-11-13: a screenshot with one page shape looked right; only this check covered a page on its side and the turn between two shapes, and it caught the page shrinking to nothing at 1024 wide when the title row was as wide as the page). The fake sheets prove where a mark lands, not that the right line is found on a real scan: that needs real OCR results, exported with the diagnose skill's `prod-sql.sh` once the user has said production may be read (the call was refused on 2026-11-13, when they had not). `lightbox--set-pick-voice-for-loose-page`, `lightbox--set-pick-voice-list-open` and `lightbox--set-move-page-to-another-voice` pass `voicePicker` with the real voice list (`voice-picker-panel.tsx`) and keep a pick in the story. Shoot the open list with `--act 'wait:1500' 'click:text=Velg stemme' 'wait:700'` at 1400 wide, `--device "iPhone 13"` (the sheet) and `--device "iPhone 13 landscape"`. `cd apps/web && node ../../.claude/skills/preview-ui/lightbox/voice-list-check.mjs` (harness on 61178) prints ok/FAIL for its 25 rules: the page stays in full view beside the list, Escape and back close the list and not the lightbox, Enter on a voice picks it without approving the page, the menu hands the focus to the search, no verdict key works while the list is open (it counts the stub's `stub-verdict` events) and W A S D do not turn the page then, the list follows to the next page, and on a phone the list is a sheet with the top of the page above it, rows a finger high and no focus on the search. Run it, and `gesture-check.mjs`, with nothing else heavy running: on 2026-11-12 `gesture-check.mjs` failed two timing rules ("a short flick turns the page") while a subagent and a second Storybook were busy, and passed three times in a row right after. "+ Ny stemme" in those stories opens the real `NewVoiceDialog` over the lightbox: on 2026-11-12 a dialog opened from the lightbox showed nothing at all, because the lightbox had a z-index and the dialog landed behind it. `lightbox--set-move-hidden-version-to-voice` opens a hidden version with the voice list wired: the menu says "Flytt denne versjonen til en stemme…" and a pick moves only that version (`--device "iPhone 13" --act 'wait:1500' 'click:[aria-label="Flere handlinger"]' 'wait:500' 'click:text=Flytt denne versjonen' 'wait:800' 'click:text=Piccolo' 'wait:1500'`, then "used:" top left lists `trumpet-old` as a page). `lightbox--set-move-cover-to-another-set` opens the cover ("Forside") with `onMovePage` wired as the set's page does it: `--act 'wait:1500' 'click:text=Flere handlinger' 'wait:400' 'click:text=Flytt til annet notesett' 'wait:700'` shows the real `NoteSetPicker`, and `'click:text=Goddess of Fire' 'wait:700'` after that takes the cover out of the set (the line top left says "moved cover to goddess"); `'click:text=Flytt til usorterte'` instead of the picker steps says "moved cover to usorterte". `lightbox--staging-with-ticks` is the real staging area with the real lightbox: `--act 'wait:1500' 'click:[role=option] >> nth=1' 'wait:1500' 'key: ' 'key:ArrowRight' 'key: '` ticks two pages in the lightbox, then `'click:button:has-text("Legg i notesett") >> nth=-1' 'type:home' 'key:Enter'` places them from the picker over the lightbox (top left says "placed: … -> ha", and the lightbox goes on to the next page). Use `>> nth=-1` for a lightbox button whose text the page behind also has: the first match is the covered one. The harness's stories are outside the app's type check, so a field added to a type they fill (`PickerVoice.other`, found 2026-12-11) breaks them without a word: run the check scripts after changing such a type. Add a story for a new case
 (a host's list, a verdict state). A blank page after the lightbox or `image-editor.tsx` starts
 importing a new action means `actions-stub.ts` needs that name too (a missing export shows as `SyntaxError: ... does not provide an export named ...` in the shot's output). `next/navigation` needs no stub: Storybook's mock re-exports all of it (`unstable_isUnrecognizedActionError` included) and swaps only the router hooks. To prove a regression, save `git show HEAD:…/lightbox.tsx`
 as a temp file and render that in a temp story beside the new one. Actions save nothing and
@@ -363,9 +411,9 @@ the pages are the story's own, so this proves navigation and layout, not what ha
 a save or how real data looks. Those still need the real app (below).
 
 The fix is the same every time: **keep presentational state UI in a leaf component with
-no server imports** and have the container render it. `processing-panel.tsx` was split
-out of `note-set-panel.tsx` for exactly this reason, and that's what
-`processing-panel.stories.tsx` renders. Do the same before trying to story a component
+no server imports** and have the container render it. `status-line.tsx` is such a leaf:
+`note-set-detail.tsx` works out the processing progress and passes it in, and
+`status-line.stories.tsx` renders every state. Do the same before trying to story a component
 that touches server actions. The lightbox (`lightbox.tsx`) is the same case: its page-review look (verdict banner,
 buttons with their keys, strip marks) lives in `page-review-controls.tsx`, and
 `page-review-controls--keys` drives Enter / N / I through the real `nextVerdict` rule
@@ -409,6 +457,13 @@ Plain `shot.mjs --width` is a desktop browser in a small window: `hover: none` i
 
 - **Chrome phone emulation**, about 40 seconds: `cd apps/web && node ../../.claude/skills/preview-ui/lightbox/gesture-check.mjs`. It sends real touch events through CDP (swipes, versions, double tap, pan, pinch, the strip, Godkjenn, back, Lukk), prints ok/FAIL per rule, and leaves `gesture-phone*.png` in `tmp/shots`. Run it after changing `page-gesture-stage.tsx`, `lightbox.tsx` or `use-back-closes.ts`.
 - **Real iOS Safari**, which Chrome cannot stand in for (Safari's own pinch handling, the edge swipe back): boot a simulator, `control` `attach` and `open_url` to `http://localhost:61178/iframe.html?id=lightbox--gallery&viewMode=story`, then `touch_path` and `touch2_path`. Use an **iOS 26.2** device with Xcode 27: on the iOS 18.0 ones injected input did nothing, not even on Safari's own address bar, while screenshots worked, which looks like an app bug (seen 2026-11-06). A new device shows a Safari tip and a system banner first; close the tip. Sleep a second before a screenshot, and allow about 3 seconds after an edge swipe, since Safari shows a blank page during its back transition. The harness prints `closed` when the lightbox has closed.
+
+**How smooth is a page turn on a tablet** (added 2026-12-13, after the owner found the iPad slow). Start the harness with `FAKE_SCAN=1 FAKE_SCAN_DELAY_MS=150` in front of the `storybook dev` command: the `cleaned` variant then is a PNG the size of a real scan (3474 × 4660, about 5 MB, fake sheet with grain), `display` is that page at 1600 px WebP, and previews stay small SVGs. Then, from `apps/web`:
+
+- `node ../../.claude/skills/preview-ui/lightbox/swipe-perf.mjs [--cpu 4] [--swipes 6] [--film <dir>]`: Chrome on an emulated iPad Pro 11 with a slowed CPU. Per swipe: dropped frames while the finger moves and while the page slides, long tasks, and how long the new page's big image takes to be drawn after the swap. `--film` saves a screencast per turn (fake sheets, marked).
+- `node ../../.claude/skills/preview-ui/lightbox/swipe-film-webkit.mjs --out <dir>`: the same swipe in WebKit (Safari's engine), with screenshots as fast as Playwright takes them after the lift. Playwright's video can not be cut into frames on this Mac (its ffmpeg only encodes, and there is no system ffmpeg).
+
+What these can not show: Safari on a real iPad drops decoded images under memory pressure and draws a blank page while it decodes again. Neither Chrome nor WebKit on a Mac has that pressure, so "blank 0 ms" here proves only that nothing else is in the way. WebKit runs a CSS transform transition on its own clock, so a busy main thread makes the slide skip frames but never end later than a timer of the same length (checked 2026-12-13 with a 150 ms busy loop during the turn).
 
 Two false alarms: the fake sheet's lines repeat, so a zoomed pan can look too short when one line has simply moved to where the next one was. Compare against the distance in screen pixels (points times the screenshot's scale). And the harness's page is SVG, so judge zoom sharpness on real scans.
 

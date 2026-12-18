@@ -51,6 +51,12 @@ export const ORG_FEATURES = {
    * area ask, with `orgHasFeature`.
    */
   music: { key: "music" },
+  /**
+   * A tap on a line of text on a page gathers every page with that text into
+   * one note set (docs/spec, *Gathering pages by a line of text*). No setting
+   * for directors: nothing happens until a person presses a button.
+   */
+  gather: { key: "gather" },
 } satisfies Record<string, OrgFeature>
 
 export type OrgFeatureKey = keyof typeof ORG_FEATURES

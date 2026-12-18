@@ -7,7 +7,7 @@
  * 1. Coarse orientation (0/90/180/270) via Sobel energy + text gravity
  * 2. OCR-based 0/180 refinement — compares PaddleOCR readability
  * 3. Structural signal — ink density + text gravity on downscaled image
- * 4. Skew correction — OCR text line angles + projection variance fallback
+ * 4. Skew correction: projection sweep, OCR text line angles as the fallback
  *
  * Applies all corrections in a single sharp rotation.
  */
@@ -23,6 +23,7 @@ import { timed, type TimingContext } from "@notegruva/telemetry"
 import { hasTesseract } from "../util/which.js"
 import { detectOrientationHough, HOUGH_ANALYSIS_WIDTH } from "./hough-lines.js"
 import { detectSkewFromOcrLines } from "./ocr-skew.js"
+import { skewCorrection } from "./skew-correction.js"
 import { detectSkew as detectSkewByVariance } from "../clean/detect-skew.js"
 import { computeCropWithProfiles } from "../clean/crop.js"
 import { detectOrientationWithProfiles } from "../clean/detect-orient.js"
@@ -437,7 +438,8 @@ export async function orient(
   // words at all, so nothing clears the floor. It costs two more OCR calls on
   // such a page.
   const uprightWords = Math.max(wordScore(lines0), wordScore(lines180))
-  let sidewaysResolved = false
+  // Quarter turn the OCR fallback adds on top of the coarse rotation.
+  let sidewaysTurn: 0 | 90 | 270 = 0
   if (uprightWords < OCR_SIDEWAYS_MIN_WORDS) {
     const [buf90, buf270] = await Promise.all([
       sharp(smallBuffer).rotate(90, { background: "#ffffff" }).png().toBuffer(),
@@ -466,23 +468,26 @@ export async function orient(
     ) {
       totalOrientation = ((coarseOrientation + best.offset) % 360) as Orientation
       winningLines = best.lines
-      sidewaysResolved = true
+      sidewaysTurn = best.offset
     }
   }
 
   // ── Skew detection ──────────────────────────────────────────────
   const ocrSkew = detectSkewFromOcrLines(winningLines)
 
-  // Variance detection at OCR resolution for staff-line detail
-  const ocrSmallMeta = await sharp(smallBuffer).metadata()
-  const ocrW = ocrSmallMeta.width ?? 0
-  const ocrH = ocrSmallMeta.height ?? 0
-
-  const { data: ocrGrayData } = await sharp(smallBuffer)
+  // Variance detection at OCR resolution for staff-line detail. It must see
+  // the page the way it will be stored, so a page the OCR fallback turned
+  // sideways is turned here too (a half turn does not change the angle).
+  const skewInput = sidewaysTurn === 0
+    ? sharp(smallBuffer)
+    : sharp(smallBuffer).rotate(sidewaysTurn, { background: "#ffffff" })
+  const { data: ocrGrayData, info: ocrGrayInfo } = await skewInput
     .grayscale()
     .toColourspace("b-w")
     .raw()
     .toBuffer({ resolveWithObject: true })
+  const ocrW = ocrGrayInfo.width
+  const ocrH = ocrGrayInfo.height
 
   const ocrGray = new Uint8Array(
     ocrGrayData.buffer,
@@ -491,49 +496,11 @@ export async function orient(
   )
 
   const { profiles: ocrProfiles } = computeCropWithProfiles(ocrGray, ocrW, ocrH)
-  const varianceResult = detectSkewByVariance(ocrGray, ocrW, ocrH, ocrProfiles)
-  const varianceSkew = -varianceResult.angle
-  // Variance is "confident" when the projection-profile sweep found a
-  // real peak — even if that peak is at 0° (meaning the image is already
-  // straight). Only the profile-regression fallback is considered weak.
-  const varianceConfident = varianceResult.fromVariance
-
-  let skewDeg: number
-  if (sidewaysResolved) {
-    // The variance sweep ran on the pre-rotation (coarse) frame — the wrong
-    // axis for a page we just turned 90/270 via the OCR fallback. Trust the
-    // winning rotation's OCR line angles alone; the text labels give a clean
-    // baseline and the variance reading would be measuring across columns.
-    skewDeg = ocrSkew !== null ? -ocrSkew : 0
-  } else if (ocrSkew !== null) {
-    const ocrCorrection = -ocrSkew
-    if (!varianceConfident) {
-      // Variance couldn't separate its best angle from 0°. For sheets,
-      // staff lines give the variance sweep a strong signal — no signal
-      // means any real skew is below ~2° (the detection floor at OCR
-      // resolution). Treat variance as a weak 0° vote and average with
-      // OCR so short-label noise doesn't overcorrect.
-      // Cover pages lack staff lines, so trust OCR alone there.
-      skewDeg =
-        imageType === "cover" ? ocrCorrection : ocrCorrection / 2
-    } else {
-      // Both have a signal. If they agree in direction and are close,
-      // average them. Otherwise prefer variance (staff-line projection
-      // is more reliable than short OCR label bounding boxes).
-      const agreesDirection =
-        Math.sign(ocrCorrection) === Math.sign(varianceSkew) ||
-        Math.abs(ocrCorrection) < 0.5 ||
-        Math.abs(varianceSkew) < 0.5
-      const diff = Math.abs(ocrCorrection - varianceSkew)
-      if (agreesDirection && diff <= 2) {
-        skewDeg = (ocrCorrection + varianceSkew) / 2
-      } else {
-        skewDeg = varianceSkew
-      }
-    }
-  } else {
-    skewDeg = varianceSkew
-  }
+  const skewDeg = skewCorrection(
+    detectSkewByVariance(ocrGray, ocrW, ocrH, ocrProfiles),
+    ocrSkew,
+    imageType,
+  )
 
   // ── Apply combined rotation ─────────────────────────────────────
   const totalRotation = totalOrientation + skewDeg

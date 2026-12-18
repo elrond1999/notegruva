@@ -30,6 +30,7 @@ function page(fileId: string, sortOrder: number, voice: number, approved: boolea
     sortOrder,
     contentHash: `hash-${fileId}`,
     approved,
+    analysis: null,
   }
 }
 
@@ -93,7 +94,9 @@ describe("FakePortalSink.ingest", () => {
     expect(result.externalUrl).toMatch(/^https:\/\/fake-styreportalen\.invalid\/noteset\/fake-/)
     expect(saveSyncState).toHaveBeenCalledWith(
       expect.objectContaining({ noteSetId: "set-1" }),
-      expect.objectContaining({ externalParts: [expect.objectContaining({ pages: 1 })] }),
+      expect.objectContaining({
+        externalParts: [expect.objectContaining({ pages: 1, sent: [expect.objectContaining({ hash: expect.stringMatching(/^hash-/) })] })],
+      }),
     )
   })
 

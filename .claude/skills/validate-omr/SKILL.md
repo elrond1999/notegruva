@@ -100,3 +100,62 @@ fly logs -a notegruva-omr --no-tail | grep '"event"'
 `pnpm ops music-pass --execute` from a laptop: `pnpm env:pull` does not pull `OMR_SECRET`
 or `OMR_MACHINES_TOKEN`. Without the first it queues nothing, without the second it
 starts no machine (`fly machine start <id> -a notegruva-omr` does).
+The laptop's run only checks that `OMR_SECRET` is set, it never sends it, so any value will do:
+
+```bash
+OMR_SECRET=only-checked-for-presence pnpm ops music-pass --batch <id> --execute
+fly machine start <id> -a notegruva-omr
+```
+
+First real run (2026-12-10, a batch with mostly percussion pages): 52 pages in 9.5 minutes, about
+11 s a page, all read at the first try, about 0.2 kr. Of 14 pages with a candidate set, 5 got a
+suggestion (scores 11 to 28), all right by the printed text; 3 of the 5 had no text suggestion.
+None reached 30, so none was placed. To judge a run, compare `music_matches` with what the page
+prints (`rawLines`: the footer, movement names), never with the page itself. `scored_at` is
+set for the whole batch at the end, so count `status = 'done'` to follow the progress.
+
+### Reading every page, not only a batch's unsorted ones (2026-12-10)
+
+`pnpm ops music-read-all --org <id> [--waiting 100] [--execute]` queues pages that have no
+`omr_jobs` row, shown ones first, and fills the queue up to `--waiting`. Run it again until
+nothing is left. It can place or suggest nothing: its jobs carry a batch id that no batch has,
+so `finishMusicPass` stops at "no such batch" (`lib/music-read-all.ts`, proven in its db test).
+Run `music-pass` on the batches first, and the queue short: a new upload waits behind it, and
+a page that waits two hours is given up.
+
+`music-pass` measures the staff width of every page in the batch that has none, from storage,
+in the dry run and again with `--execute`: 747 pages took about 7 minutes each time. Run it in
+the background.
+
+Second real run (2026-12-10, 747 pages in the batch): 122 read in 29 minutes (14 s a page), 0 placed,
+20 suggested, only 8 right. So do not expect the first run's 5 of 5. What to know when judging a run:
+
+- A suggestion can be wrong up to a score of about 19. All 12 wrong ones were pages of one piece whose own
+  set was not a candidate (its staff width was more than 1% off), so the best of the wrong sets won.
+- Compare `read` in the log line `music pass done` (`fly logs -a notegruva`) with the pages queued. It said
+  121 of 122: `readBarFacts` leaves out a page whose blob could not be fetched, and a verdict is written
+  once, so a hiccup in storage changes the answer for good.
+- `.claude/skills/diagnose/music-scores.mts <batchId>` works out every candidate's score again and shows
+  what the staging area offers. A difference from `music_matches` means the app judged with a page missing.
+
+Four batches on 2026-12-10 together (267 pages read): 1 placed, right (score 169). 40 suggested: 13 right,
+26 wrong, 1 the printed text cannot settle. Right ones scored 9 to 26, wrong ones 8 to 16, so no single
+level splits them. The usual wrong one is a page whose song has no set in the batch, and it often prints its
+own song name (a player's folder of single pages from many songs gave 7 of them).
+
+To use the readings once an org's pages are read: `.claude/skills/diagnose/music-check.mts` (usage in its
+header). `copies` compares every hidden page with the page it hides behind (a true copy has the same
+rhythm and pitches in nearly every bar). `sets` scores every page against every set and lists pages whose
+music fits another set better. `twins` lists shown pages of one set with the same music: copies nobody hid, a page
+with no part name whose part a named page gives away, or two versions of a part (treble and bass clef baritone) that
+are both real. All are leads to check against the printed text.
+
+To act on the leads: `pnpm ops apply-sort-plan` (usage in its header) moves pages and merges sets from a plan file.
+Rehearse it first on a local copy: the diagnose skill, *Rehearse moves and merges*.
+
+What `sets` was worth over 2,666 pages (2026-12-11), checked against the printed text: for an unsorted page, 25 or
+more was the right song 36 times of 38; between 20 and 25 about half; below 20 do not trust it. For a sorted page,
+a lead of 20 or more over its own set was nearly always real, under 10 mostly noise (drum parts, pages with few
+bars). Two things to read past: many leads between the same two sets, in both directions, mean one song split
+in two sets; and the best set can be wrong while the song is right, when that set holds a stray page of the song.
+A page with no name is settled by the page before it in the same scan (`source_id`, `source_page_number`).

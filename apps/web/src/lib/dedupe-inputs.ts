@@ -6,9 +6,9 @@
  * Pure, so the rules are tested without a database, and the diagnose replay
  * (apps/web/scripts/replay-dedupe.mts) runs the same code as the pipeline.
  */
-import type { DedupeFileInput, OcrLine, PageBox } from "@notegruva/core/pipeline"
+import { CLIPPED_MARGIN, edgeLines, lettersGained, preferCleanCopies, preferWholeCopies, type DedupeFileInput, type DuplicateLink, type OcrLine, type PageBox, type PreferWholeResult } from "@notegruva/core/pipeline"
 import { parsePageFile } from "@notegruva/core/pipeline/stages/parse-stage"
-import { parse, type Clef } from "@notegruva/parser"
+import { parse, type Clef, type TurnedLine } from "@notegruva/parser"
 
 /** What dedupe reads from a page's extract result. */
 export interface DedupeExtract {
@@ -23,6 +23,7 @@ export interface DedupeExtract {
   lines?: ReadonlyArray<OcrLineRead>
   pageHeight?: number
   detectedClef?: Clef
+  turnedLines?: TurnedLine[]
 }
 
 /** An OCR line as stored: the text always, the position when it was read. */
@@ -49,6 +50,9 @@ export interface DedupePage {
   approvedAtMs: number | null
   /** The scanner cut the page off (`files.scan_cut`). */
   cut: boolean
+  /** Pencil stroke pixels on the scan (`files.pencil_marks`), or null/absent
+   *  when it was not measured. */
+  pencil?: number | null
   /**
    * A person gave this copy its voice or its category (source `manual`). Not
    * a page taken off its voice: which copy of that page the set uses is
@@ -121,6 +125,7 @@ export function scorePageBoxes(fileId: string, extract: DedupeExtract): PageBox[
     rawLines: asOcrLines(raw),
     pageHeight: extract.pageHeight ?? 0,
     detectedClef: extract.detectedClef,
+    turnedLines: extract.turnedLines,
   })
   return pageType === "score" ? boxes : undefined
 }
@@ -227,5 +232,88 @@ export function buildDedupeInputs(
     const byScanOrder = scanOrder(a.fileId) - scanOrder(b.fileId)
     if (byScanOrder !== 0) return byScanOrder
     return a.fileId.localeCompare(b.fileId)
+  })
+}
+
+/**
+ * What ranks a copy before the clipped-text key (docs/spec.md, *Dedupe*:
+ * **Clipped copies lose canonical**), as `buildDedupeInputs` sorts: ignored by
+ * hand, approved, an instrument read, cut by the scanner. A clipped copy may
+ * only be replaced by one with the same key, so a member's pick, a readable
+ * label and a whole scan still decide first.
+ */
+export function rankBeforeClipped(page: DedupePage, input: DedupeFileInput | undefined): string {
+  const tier = page.ignoredByHand ? 1 : page.approvedAtMs != null ? -1 : 0
+  const read = input?.instruments && input.instruments.length > 0 ? 1 : 0
+  return `${tier}|${page.approvedAtMs ?? ""}|${read}|${page.cut ? 1 : 0}`
+}
+
+/**
+ * Put the least clipped copy of each page in use after the dedupe stage ran
+ * (`preferWholeCopies` in core): a photocopy cut before scanning has no
+ * `scan_cut`, but its text lacks letters. Only a copy with the same
+ * `rankBeforeClipped` may take the place, and `keep` names the pages a person
+ * marked, which are settled by time (`settleMarkedPages`) and left alone.
+ * `replaced` maps each copy now in use to the clipped one it replaced, which
+ * hands over its place.
+ */
+export function preferWholeStageCopies<P extends DuplicateLink>(
+  duplicates: readonly P[],
+  pages: ReadonlyArray<DedupePage>,
+  inputs: ReadonlyArray<DedupeFileInput>,
+  extractOf: (fileId: string) => DedupeExtract | undefined,
+  keep: (inUse: string) => boolean,
+): PreferWholeResult<P> {
+  const pageById = new Map(pages.map((p) => [p.id, p]))
+  const inputById = new Map(inputs.map((i) => [i.fileId, i]))
+  const rankOf = (id: string) => {
+    const page = pageById.get(id)
+    return page ? rankBeforeClipped(page, inputById.get(id)) : undefined
+  }
+  return preferWholeCopies(duplicates, {
+    textOf: (id) => {
+      const extract = extractOf(id)
+      return extract?.rawLines ? { lines: edgeLines(extract.rawLines, extract.pageHeight) } : undefined
+    },
+    sameRank: (inUse, candidate) => rankOf(inUse) !== undefined && rankOf(inUse) === rankOf(candidate),
+    keep,
+  })
+}
+
+
+/**
+ * Put the cleanest copy of each page in use after the clipped-copy rank
+ * (`preferCleanCopies` in core, docs/spec.md *Dedupe*: **Copies with pencil
+ * marks lose canonical**). Only a copy with the same `rankBeforeClipped`
+ * that is not clipped against the copy in use may take the place, and
+ * `keep` names the pages a person marked. `replaced` maps each copy now in
+ * use to the written-on one it replaced, which hands over its place.
+ */
+export function preferCleanStageCopies<P extends DuplicateLink>(
+  duplicates: readonly P[],
+  pages: ReadonlyArray<DedupePage>,
+  inputs: ReadonlyArray<DedupeFileInput>,
+  extractOf: (fileId: string) => DedupeExtract | undefined,
+  keep: (inUse: string) => boolean,
+): PreferWholeResult<P> {
+  const pageById = new Map(pages.map((p) => [p.id, p]))
+  const inputById = new Map(inputs.map((i) => [i.fileId, i]))
+  const rankOf = (id: string) => {
+    const page = pageById.get(id)
+    return page ? rankBeforeClipped(page, inputById.get(id)) : undefined
+  }
+  const edgesOf = (id: string) => {
+    const extract = extractOf(id)
+    return extract?.rawLines ? edgeLines(extract.rawLines, extract.pageHeight) : undefined
+  }
+  return preferCleanCopies(duplicates, {
+    pencilOf: (id) => pageById.get(id)?.pencil ?? undefined,
+    sameRank: (inUse, candidate) => {
+      if (rankOf(inUse) === undefined || rankOf(inUse) !== rankOf(candidate)) return false
+      const a = edgesOf(inUse)
+      const b = edgesOf(candidate)
+      return !a || !b || lettersGained({ id: inUse, lines: a }, { id: candidate, lines: b }) > -CLIPPED_MARGIN
+    },
+    keep,
   })
 }

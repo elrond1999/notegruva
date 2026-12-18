@@ -615,12 +615,11 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     )
 
     // Note set status (docs/spec.md, *Note set status*): the stored gist of
-    // the last voice validation, and the human sign-off that gates the sync.
+    // the last voice validation. The set's sign-off (`approved_at`,
+    // `approved_by`) was dropped; no code reads those columns any more. They
+    // are dropped from the database in a later release, once no machine runs
+    // code that still selects them (a rolling deploy keeps old ones a while).
     await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "voice_summary" jsonb`)
-    await db.execute(
-      sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "approved_at" timestamp with time zone`,
-    )
-    await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "approved_by" text`)
 
     // The once-per-set look for the same song after analysis
     // (lib/note-set-duplicates.ts).
@@ -745,6 +744,37 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
       sql`CREATE INDEX IF NOT EXISTS "manual_actions_note_set_idx" ON "manual_actions" ("note_set_id")`,
     )
 
+    // Which of the title and credits a member typed, so a re-analysis leaves
+    // them alone (lib/typed-metadata.ts). When the column is made, fields typed
+    // before it existed are marked from the log above, if the typed value still
+    // stands. Once only.
+    await db.execute(sql`DO $$ BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'note_sets' AND column_name = 'typed_fields'
+      ) THEN
+        ALTER TABLE "note_sets" ADD COLUMN "typed_fields" jsonb;
+        WITH edits AS (
+          SELECT DISTINCT ON (m."note_set_id", e.key) m."note_set_id", e.key, e.value
+          FROM "manual_actions" m, jsonb_each(m."after") e
+          WHERE m."action" = 'set.metadata.edit'
+          ORDER BY m."note_set_id", e.key, m."created_at" DESC
+        ), typed AS (
+          SELECT n."id", jsonb_agg(e.key) AS fields
+          FROM "note_sets" n JOIN edits e ON e."note_set_id" = n."id"
+          WHERE e.value = CASE e.key
+            WHEN 'title' THEN to_jsonb(nullif(n."title", ''))
+            WHEN 'composer' THEN to_jsonb(n."composer")
+            WHEN 'lyricist' THEN to_jsonb(n."lyricist")
+            WHEN 'arranger' THEN to_jsonb(n."arranger")
+            WHEN 'recordingArtist' THEN to_jsonb(n."recording_artist")
+          END
+          GROUP BY n."id"
+        )
+        UPDATE "note_sets" n SET "typed_fields" = typed.fields FROM typed WHERE typed."id" = n."id";
+      END IF;
+    END $$`)
+
     // "Ikke her" on a suggested place for an unsorted page
     // (lib/staging-suggestions.ts).
     await db.execute(sql`CREATE TABLE IF NOT EXISTS "staging_suggestion_dismissals" (
@@ -810,6 +840,31 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
       sql`CREATE INDEX IF NOT EXISTS "music_matches_note_set_idx" ON "music_matches" ("note_set_id")`,
     )
 
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS "note_exports" (
+      "id" text PRIMARY KEY,
+      "note_set_id" text NOT NULL REFERENCES "note_sets"("id") ON DELETE CASCADE,
+      "org_id" text NOT NULL,
+      "format" text NOT NULL,
+      "part" text,
+      "revision" text NOT NULL,
+      "status" text NOT NULL DEFAULT 'pending',
+      "blob_id" text,
+      "expires_at" timestamptz NOT NULL
+    )`)
+
+    // Pages gathered by a line of text, for "Angre" (lib/text-gather.ts).
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS "page_gathers" (
+      "id" text PRIMARY KEY NOT NULL,
+      "org_id" text NOT NULL,
+      "note_set_id" text NOT NULL REFERENCES "note_sets"("id") ON DELETE CASCADE,
+      "texts" jsonb NOT NULL,
+      "pages" jsonb NOT NULL,
+      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+      "undone_at" timestamp with time zone
+    )`)
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS "page_gathers_note_set_idx" ON "page_gathers" ("note_set_id")`)
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS "page_gathers_org_idx" ON "page_gathers" ("org_id")`)
+
     // "Godkjent" on a page (lib/page-verdict.ts): who approved it and when.
     await db.execute(
       sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "page_approved_at" timestamp with time zone`,
@@ -862,6 +917,14 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     // The scan a replaced page gave its place and hand-set voice to, so a
     // re-run does not hand them over a second time (lib/run-dedupe.ts).
     await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "handed_over_to_id" text`)
+
+    // The lightbox's screen-size copy of the cleaned page (lib/process-and-store.ts,
+    // storeDisplayImage); null until made.
+    await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "display_blob_url" text`)
+
+    // Pencil strokes on the page as scanned, so a clean copy of a page wins
+    // over one written on (lib/process-and-store.ts, lib/dedupe-inputs.ts).
+    await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "pencil_marks" integer`)
 
     // A page of the full score, apart from the instrument list (`overview`):
     // docs/spec.md, *Score pages and instrument lists*.

@@ -41,7 +41,7 @@ How text is read from a page, how a page with several voices is split, and how P
 
 How many files uploaded together are queued, processed by the worker fleet and sorted into note sets.
 
-- **Batch ingestion**: *Batches*, *The sweep*, *Grouping*, *`groupPages`: segments and songs*, *`matchExistingSet`*, *Placing a group*, *Unsorted pages*, *After analysis*, *Review ("Trenger tilsyn")*, *Selecting several things*, *Moving some pages between sets ("Flytt til…")*, *"Ny": what nobody has looked at*, *Scan check*, *Notification*, *Evaluating grouping*, *The files view*
+- **Batch ingestion**: *Batches*, *The sweep*, *Grouping*, *`groupPages`: segments and songs*, *`matchExistingSet`*, *Placing a group*, *Unsorted pages*, *After analysis*, *Review ("Trenger tilsyn")*, *Selecting several things*, *Moving some pages between sets ("Flytt til…")*, *Gathering pages by a line of text*, *"Ny": what nobody has looked at*, *Scan check*, *Notification*, *Evaluating grouping*, *The files view*
 
 ### `docs/spec/email.md`
 
@@ -60,13 +60,13 @@ How a printer uploads scans over SFTP.
 
 Sign-in, organizations, roles and members.
 
-- **Organizations and members**: *Demo orgs*, *Organization feature flags*, *AI is opt-in per organization*, *Music reading is opt-in per organization*, *Pages shown to a development agent*, *The data processing agreement*, *Deleting an organization*
+- **Organizations and members**: *Demo orgs*, *Organization feature flags*, *Model vendors get text, never a page*, *AI is opt-in per organization*, *Music reading is opt-in per organization*, *Pages shown to a development agent*, *The data processing agreement*, *Deleting an organization*
 
 ### `docs/spec/note-set-status.md`
 
 The states a note set moves through and what each one allows.
 
-- **Note set status**: *Rescans*, *Page review*, *Page order within a voice*, *Putting a page on a voice*, *Pages with no voice*
+- **Note set status**: *Rescans*, *Page review*, *Page order within a voice*, *Missing songs in a song book*, *Putting a page on a voice*, *Pages with no voice*
 
 ### `docs/spec/external-sync.md`
 

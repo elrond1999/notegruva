@@ -47,22 +47,19 @@ export function SelectionCheckboxView({
 }
 
 /** Which of the bar's actions is running. */
-export type SelectionBusy = "merge" | "approve" | null
+export type SelectionBusy = "merge" | null
 
 /** The bar that floats at the bottom while note sets are ticked. */
 export interface SelectionBarViewProps {
   count: number
-  /** Ticked sets that are ready to be approved. "Godkjenn" is hidden at 0. */
-  approvable: number
-  /** Ticked sets that are approved and can be uploaded. Null hides the
-   *  button. */
+  /** Ticked sets that are ready to upload (processed, with a title). Null
+   *  hides the button. */
   uploadable: number | null
   /** Why the upload cannot start right now (another run is going). */
   uploadDisabledReason: string | null
   busy: SelectionBusy
   error: string | null
   onMerge: () => void
-  onApprove: () => void
   /** Asks first: only approved voices, or all of them. */
   onUpload: (pages: SyncPages) => void
   onCancel: () => void
@@ -70,13 +67,11 @@ export interface SelectionBarViewProps {
 
 export function SelectionBarView({
   count,
-  approvable,
   uploadable,
   uploadDisabledReason,
   busy,
   error,
   onMerge,
-  onApprove,
   onUpload,
   onCancel,
 }: SelectionBarViewProps) {
@@ -123,18 +118,6 @@ export function SelectionBarView({
           >
             Slå sammen
           </Button>
-          {approvable > 0 && (
-            <Button
-              variant="soft"
-              color="green"
-              onClick={onApprove}
-              disabled={busy !== null}
-              loading={busy === "approve"}
-              title="Du har sett over sidene og stemmene: notesettene kan lastes opp til Styreportalen"
-            >
-              Godkjenn{partOf(approvable)}
-            </Button>
-          )}
           {uploadable !== null && uploadable > 0 && (
             <UploadButton
               label={`Last opp til Styreportalen${partOf(uploadable)}`}

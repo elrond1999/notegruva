@@ -8,6 +8,8 @@
  *   cd apps/web && npx tsx --env-file=.env.local scripts/replay-batch-grouping.mts --save <dir>/<batchId>.json <batchId>
  *   # the code to compare against
  *   git show origin/main:packages/core/src/pipeline/group-pages.ts > <dir>/old-group-pages.ts
+ *   # a scratch dir outside the repo: let the old copy load as a module and find its imports
+ *   echo '{"type":"module"}' > <dir>/package.json && ln -s $PWD/packages/core/node_modules <dir>/node_modules
  *   # optional, titles of the note sets the pages sit in today
  *   .claude/skills/diagnose/prod-sql.sh --csv "select id, replace(coalesce(title,''), ',', ' ') title from note_sets" > <dir>/sets.csv
  *
