@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises"
 import sharp from "sharp"
 import type { CleanResult, CleanAnalysis, CleanOptions } from "./types.js"
 import { computeCropWithProfiles } from "./crop.js"
-import { ANALYSIS_WIDTH, enhanceScan, scanCorrection, scanCrop } from "./scan.js"
+import { ANALYSIS_WIDTH, enhanceScan, faintAtFullSize, scanCorrection, scanCrop } from "./scan.js"
 import { applyTransforms } from "./apply.js"
 import { detectImageType } from "./detect-type.js"
 import { detectBleed } from "./detect-bleed.js"
@@ -23,6 +23,8 @@ import { detectRehearsalMarks } from "../orient/rehearsal-marks.js"
 
 export { detectScanCut, findScanCut } from "./scan-cut.js"
 export type { ScanCut, ScanEdge } from "./scan-cut.js"
+// Pencil on a page as scanned: which copy of a page is clean (pipeline/pencil-copy.ts).
+export { measurePencil, PENCIL_ANALYSIS_WIDTH } from "@notegruva/image"
 export type { CropBox, Orientation, CleanAnalysis, CleanOptions, CleanResult, EdgeProfiles, CropResult, ImageType, BleedResult, BleedEdges, BleedZone } from "./types.js"
 
 /**
@@ -114,6 +116,7 @@ export async function clean(
       .removeAlpha().toColourspace("srgb").raw().toBuffer()
     if (detectImageType(rgb, w, h) === "cover") bands = null
   }
+  if (bands && !(await faintAtFullSize(input, originalWidth, originalHeight))) bands = null
   const { crop, bleedZones } = bands
     ? { crop: scanCrop(gray, w, h), bleedZones: [] }
     : standardCrop(gray, w, h)

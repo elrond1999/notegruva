@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { buildDedupeInputs, entersDedupe, scorePageBoxes, type DedupeExtract, type DedupePage, type OcrLineRead } from "@/lib/dedupe-inputs"
+import { buildDedupeInputs, entersDedupe, preferCleanStageCopies, preferWholeStageCopies, scorePageBoxes, type DedupeExtract, type DedupePage, type OcrLineRead } from "@/lib/dedupe-inputs"
 
 const page = (id: string, over: Partial<DedupePage> = {}): DedupePage => ({
   id,
@@ -143,4 +143,56 @@ it("uses focus before upload order, after manual choices and scan completeness",
   expect(order([{ ...soft, approvedAtMs: 10 }, clear], extracts)[0]).toBe("soft")
   expect(order([soft, { ...clear, cut: true }], extracts)[0]).toBe("soft")
   expect(order([soft, clear])[0]).toBe("soft")
+})
+
+describe("preferWholeStageCopies", () => {
+  // Two scans of one page; the earlier is a photocopy cut on the left.
+  const clipped: DedupeExtract = {
+    ...TEXT,
+    rawLines: ["ighlights From GREASE", "ENOR SAXOPHONE", "Arranged by PAUL MURTH", "hlights from Grease - 1"].map((text) => ({ text })),
+  }
+  const whole: DedupeExtract = {
+    ...TEXT,
+    rawLines: ["Highlights From GREASE", "B TENOR SAXOPHONE", "Arranged by PAUL MURTHA", "Highlights from Grease - 1"].map((text) => ({ text })),
+  }
+  const extracts: Record<string, DedupeExtract> = { cut: clipped, whole }
+  const run = (pages: DedupePage[], keep: (id: string) => boolean = () => false) => {
+    const inputs = buildDedupeInputs(pages, (id) => extracts[id])
+    return preferWholeStageCopies([{ fileId: "whole", duplicateOfId: "cut" }], pages, inputs, (id) => extracts[id], keep)
+  }
+
+  it("puts the whole copy in use and says which clipped copy it replaced", () => {
+    const { duplicates, replaced } = run([page("cut", { sortOrder: 1 }), page("whole", { sortOrder: 2 })])
+    expect(duplicates).toEqual([{ fileId: "cut", duplicateOfId: "whole" }])
+    expect(replaced).toEqual(new Map([["whole", "cut"]]))
+  })
+
+  it("never overrules an approval, a scanner cut or a person's mark", () => {
+    expect(run([page("cut", { approvedAtMs: 5 }), page("whole")]).replaced.size).toBe(0)
+    expect(run([page("cut"), page("whole", { cut: true })]).replaced.size).toBe(0)
+    expect(run([page("cut"), page("whole")], (id) => id === "cut").replaced.size).toBe(0)
+  })
+})
+
+describe("preferCleanStageCopies", () => {
+  const lines = (texts: string[]): DedupeExtract => ({ ...TEXT, rawLines: texts.map((text) => ({ text })) })
+  const whole = lines(["Highlights From GREASE", "B TENOR SAXOPHONE", "Arranged by PAUL MURTHA", "Highlights from Grease - 1"])
+  const clipped = lines(["ighlights From GREASE", "ENOR SAXOPHONE", "Arranged by PAUL MURTH", "hlights from Grease - 1"])
+  const run = (pages: DedupePage[], extracts: Record<string, DedupeExtract> = { marked: whole, clean: whole }) => {
+    const inputs = buildDedupeInputs(pages, (id) => extracts[id])
+    return preferCleanStageCopies([{ fileId: "clean", duplicateOfId: "marked" }], pages, inputs, (id) => extracts[id], () => false)
+  }
+
+  it("puts the clean copy in use and says which written-on copy it replaced", () => {
+    const { duplicates, replaced } = run([page("marked", { sortOrder: 1, pencil: 661 }), page("clean", { sortOrder: 2, pencil: 0 })])
+    expect(duplicates).toEqual([{ fileId: "marked", duplicateOfId: "clean" }])
+    expect(replaced).toEqual(new Map([["clean", "marked"]]))
+  })
+
+  it("never overrules an approval, a scanner cut or clipped text, and skips pages not measured", () => {
+    expect(run([page("marked", { pencil: 661, approvedAtMs: 5 }), page("clean", { pencil: 0 })]).replaced.size).toBe(0)
+    expect(run([page("marked", { pencil: 661 }), page("clean", { pencil: 0, cut: true })]).replaced.size).toBe(0)
+    expect(run([page("marked", { pencil: 661 }), page("clean", { pencil: 0 })], { marked: whole, clean: clipped }).replaced.size).toBe(0)
+    expect(run([page("marked", { pencil: 661 }), page("clean", { pencil: null })]).replaced.size).toBe(0)
+  })
 })

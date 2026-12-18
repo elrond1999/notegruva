@@ -100,9 +100,9 @@ describe.skipIf(!hasTestDb)("movePages", () => {
     expect(byId.get(otherPrimary)?.noteSetId).toBe(source)
   })
 
-  it("clears the source's cover and approval when the cover page leaves", async () => {
+  it("clears the source's cover when the cover page leaves", async () => {
     const db = connectTestDb()
-    const source = await seedDoneSet({ approvedAt: new Date(), approvedBy: "a@b.no" })
+    const source = await seedDoneSet()
     await seedFile({ noteSetId: source, status: "done" })
     const cover = await seedFile({ noteSetId: source, status: "done" })
     await db.update(noteSets).set({ coverFileId: cover }).where(eq(noteSets.id, source))
@@ -111,8 +111,6 @@ describe.skipIf(!hasTestDb)("movePages", () => {
 
     const set = await db.query.noteSets.findFirst({ where: eq(noteSets.id, source) })
     expect(set?.coverFileId).toBeNull()
-    expect(set?.approvedAt).toBeNull()
-    expect(set?.approvedBy).toBeNull()
   })
 
   it("refuses to empty the source set", async () => {

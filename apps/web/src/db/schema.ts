@@ -1,6 +1,7 @@
 import {
   bigint, doublePrecision, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
+import type { TypedField } from "@/lib/typed-metadata"
 
 export const fileStatusEnum = pgEnum("file_status", ["pending", "processing", "done", "failed"])
 
@@ -68,6 +69,9 @@ export const noteSets = pgTable("note_sets", {
   lyricist: text("lyricist").array(),
   arranger: text("arranger").array(),
   recordingArtist: text("recording_artist").array(),
+  // Which of the title and credits above a member typed (lib/typed-metadata.ts).
+  // A re-analysis leaves those alone. Null until someone edits one.
+  typedFields: jsonb("typed_fields").$type<TypedField[]>(),
   metadata: jsonb("metadata"),
   expectedInstruments: jsonb("expected_instruments"),
   coverFileId: text("cover_file_id"),
@@ -164,11 +168,6 @@ export const noteSets = pgTable("note_sets", {
   // "Avvis" on that offer. Sticks through later analyses: the suggestion is
   // still stored, but not shown, and voice-dedupe runs on the whole set again.
   splitSuggestionDismissedAt: timestamp("split_suggestion_dismissed_at", { withTimezone: true }),
-  // The human sign-off, set by "Godkjenn" on the set's page. Stale, and
-  // ignored, once pages arrive after it; required before a sync.
-  // approved_by is the member's email, like org_allowed_senders.added_by.
-  approvedAt: timestamp("approved_at", { withTimezone: true }),
-  approvedBy: text("approved_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 })
@@ -505,6 +504,35 @@ export const stagingSuggestionDismissals = pgTable(
   }),
 )
 
+/** One page of a gather: the set it came from, or null for an unsorted page. */
+export interface GatheredPage {
+  fileId: string
+  fromNoteSetId: string | null
+}
+
+/**
+ * Pages gathered into a set by a line of text (lib/text-gather.ts): what
+ * "Angre" needs to put each one back. The row goes with the set.
+ */
+export const pageGathers = pgTable(
+  "page_gathers",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    noteSetId: text("note_set_id")
+      .notNull()
+      .references(() => noteSets.id, { onDelete: "cascade" }),
+    texts: jsonb("texts").$type<string[]>().notNull(),
+    pages: jsonb("pages").$type<GatheredPage[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (t) => ({
+    noteSetIdx: index("page_gathers_note_set_idx").on(t.noteSetId),
+    orgIdx: index("page_gathers_org_idx").on(t.orgId),
+  }),
+)
+
 export type OmrJobStatus = "pending" | "claimed" | "done" | "failed"
 
 /**
@@ -595,10 +623,11 @@ export const files = pgTable(
   staleClaims: integer("stale_claims").notNull().default(0),
   // How the next worker that claims this page reads it again, set by a re-run
   // a person starts (lib/rerun-pages.ts): `raw` runs orient, clean and OCR
-  // from the raw scan ("Kjør OCR + analyse på nytt"), `vision` runs only OCR
-  // with the vision model ("Kjør AI OCR"). Null: the queue's usual path.
-  // Cleared in the write that marks the page done.
-  rerunMode: text("rerun_mode").$type<"raw" | "vision">(),
+  // from the raw scan ("Kjør OCR + analyse på nytt"). Null: the queue's usual
+  // path. Cleared in the write that marks the page done. `vision` ("Kjør AI
+  // OCR") was a second value until 2026-12-15; a row that still has it is
+  // read on the usual path.
+  rerunMode: text("rerun_mode").$type<"raw">(),
   errorMessage: text("error_message"),
   // Source-PDF fan-out: a PDF upload stores the whole document once (under
   // `sourceId`, blob category "source") and inserts one `pending` page row per
@@ -616,8 +645,16 @@ export const files = pgTable(
   /** Ink runs up to this edge of the scan frame, read before the page was turned
    *  or cropped: `{ edge, gap }` (lib/scan-cut.ts). Null when the page looks whole. */
   scanCut: jsonb("scan_cut"),
+  /** Pixels of pencil strokes on the page as scanned, at the analysis width
+   *  (`measurePencil`, docs/spec.md *Dedupe*: **Copies with pencil marks lose
+   *  canonical**). Null when not measured: a page stored before 2026-12-17
+   *  until `pnpm ops backfill-pencil-marks` reads it. */
+  pencilMarks: integer("pencil_marks"),
   cleanedBlobUrl: text("cleaned_blob_url"),
   previewBlobUrl: text("preview_blob_url"),
+  /** The cleaned page at screen size for the lightbox (WebP, at most 1600 px
+   *  wide). Null until made: the image route then serves the cleaned page. */
+  displayBlobUrl: text("display_blob_url"),
   cleanAnalysis: jsonb("clean_analysis"),
   duplicateOfId: text("duplicate_of_id"),
   // The scan this page gave its place to when dedupe replaced it: its
@@ -768,4 +805,17 @@ export const studioVersions = pgTable("studio_versions", {
   approved: boolean("approved").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   touchedAt: timestamp("touched_at", { withTimezone: true }).defaultNow().notNull(),
+})
+
+// Disposable work, independent of review, processing and archive status.
+export const noteExports = pgTable("note_exports", {
+  id: text("id").primaryKey(),
+  noteSetId: text("note_set_id").notNull().references(() => noteSets.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull(),
+  format: text("format").$type<"pdf" | "zip" | "part">().notNull(),
+  part: text("part"),
+  revision: text("revision").notNull(),
+  status: text("status").$type<"pending" | "running" | "ready" | "failed" | "changed">().notNull().default("pending"),
+  blobId: text("blob_id"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 })

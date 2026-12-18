@@ -11,7 +11,7 @@ export type {
 export { parse, toPageFiling } from "./parse.js"
 export type { PageFiling, InstrumentSource } from "./parse.js"
 
-export { isMovementTitle, movementNumber } from "./movement.js"
+export { isMovementTitle, movementNumber, songHeadingNumber, songNumbers } from "./movement.js"
 export type { MovementNumber } from "./movement.js"
 export { extractCredits, splitNames } from "./credits.js"
 export type { LineGeometry, CutLabel } from "./instruments.js"
@@ -19,6 +19,10 @@ export { matchInstruments, namedPartOf, readCutLabel, groupOverviewInstruments, 
 export { classifyPage, hasScoreKeyword, SCORE_KEYWORDS } from "./classify.js"
 export { readScoreLayout, staffLabelEnd, NO_SCORE_LAYOUT } from "./score.js"
 export type { ScoreLayout } from "./score.js"
+export { turnedStaffLabels } from "./turned.js"
+export type { TurnedLine } from "./turned.js"
+export { compareFlexParts, flexPartNumber, flexPartTitle, readFlexPart } from "./flex.js"
+export type { FlexPart } from "./flex.js"
 export {
   footerFingerprints,
   footerPageNumber,
@@ -27,6 +31,7 @@ export {
   hasCopyrightFooter,
   FOOTER_BAND,
   DASHED_CATALOG_SHAPE,
+  LETTER_CATALOG_SHAPE,
 } from "./footer.js"
 export type { PositionedLine } from "./footer.js"
 

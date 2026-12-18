@@ -30,10 +30,10 @@ interface ExternalIngestStatusRowProps {
   match: SetMatch | null
   /** The last check found nothing to send since the previous sync. */
   upToDate: boolean
+  /** The check waits its turn behind another Styreportalen job. */
+  waiting: boolean
   pipelineDone: boolean
   hasTitle: boolean
-  /** The human sign-off that gates the sync (lib/note-set-approval.ts). */
-  approved: boolean
   onCancel: () => void
   /** The login form finished (logging-in phase). */
   onLoginDone: (result: LoginResult) => void
@@ -46,7 +46,8 @@ interface ExternalIngestStatusRowProps {
  * when nothing useful needs saying:
  *  - idle and never-ingested → null
  *  - logging-in → the login form (email + password)
- *  - checking-voices → the sync card's check step: "Sjekker stemmer…" + cancel
+ *  - checking-voices → the sync card's check step: "Sjekker stemmer…" (or
+ *    "Venter på tur" while another job runs) + cancel
  *  - confirm → on a first upload, the existing entry it goes into (or the
  *    choice between several); on a re-sync, the parts it sends; the voices
  *    to create, each with a checkbox
@@ -65,9 +66,9 @@ export function ExternalIngestStatusRow({
   changes,
   match,
   upToDate,
+  waiting,
   pipelineDone,
   hasTitle,
-  approved,
   onCancel,
   onLoginDone,
   onConfirmVoices,
@@ -77,7 +78,7 @@ export function ExternalIngestStatusRow({
   }
 
   if (phase === "checking-voices") {
-    return <SyncCheckCard onCancel={onCancel} />
+    return <SyncCheckCard waiting={waiting} onCancel={onCancel} />
   }
 
   if (phase === "confirm") {
@@ -145,17 +146,16 @@ export function ExternalIngestStatusRow({
   // Render a small disabled-reason hint when the button is disabled but the
   // user hasn't done anything yet, so they know why they can't ingest.
   if (phase === "idle") {
+    // While the set is processed the status line says so; the title is
+    // filled in by the analysis, so it is not asked for yet either.
     const hint = !pipelineDone
-      ? "Notesettet er ikke ferdig prosessert ennå."
+      ? null
       : !hasTitle
         ? "Notesettet trenger en tittel før det kan lastes opp."
-        : !approved
-          ? "Godkjenn notesettet før det lastes opp til Styreportalen."
-          : null
+        : null
     if (hint) {
-      // On a phone the pinned "Godkjenn" button already says this.
       return (
-        <Text size="2" color="gray" className={!approved && pipelineDone && hasTitle ? "hide-on-mobile" : undefined}>
+        <Text size="2" color="gray">
           {hint}
         </Text>
       )

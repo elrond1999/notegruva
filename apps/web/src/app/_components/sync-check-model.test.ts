@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   CHECK_FAILED_SHOWN_MS,
   CHECK_STALE_MS,
+  CHECK_UNTAKEN_MS,
   CHECK_UNCHANGED_SHOWN_MS,
   checkOutcome,
   isSyncCheckOpen,
@@ -23,10 +24,29 @@ describe("readSyncCheck", () => {
     expect(check).toEqual({ state: "checking", id: "c", startedAt: at(20_000), pages: "approved" })
   })
 
-  it("reads a check that never finished as failed", () => {
-    const check = readSyncCheck({ state: "checking", id: "c", startedAt: at(CHECK_STALE_MS + 1), pages: "all" }, NOW)
+  it("reads a check that never finished as failed, counting from when the sync machine took it", () => {
+    const taken = { state: "checking", id: "c", startedAt: at(CHECK_UNTAKEN_MS - 1000), pages: "all" }
+    expect(readSyncCheck({ ...taken, takenAt: at(CHECK_STALE_MS - 1000) }, NOW)).toMatchObject({
+      state: "checking",
+      takenAt: at(CHECK_STALE_MS - 1000),
+    })
+    const check = readSyncCheck({ ...taken, takenAt: at(CHECK_STALE_MS + 1) }, NOW)
     expect(check?.state).toBe("failed")
     expect(check?.state === "failed" && check.error.code).toBe("CHECK_STOPPED")
+  })
+
+  it("lets a check wait for the sync machine, but not for good", () => {
+    const waiting = { state: "checking", id: "c", pages: "all" }
+    expect(readSyncCheck({ ...waiting, startedAt: at(CHECK_STALE_MS + 1) }, NOW)?.state).toBe("checking")
+    const lost = readSyncCheck({ ...waiting, startedAt: at(CHECK_UNTAKEN_MS + 1) }, NOW)
+    expect(lost?.state === "failed" && lost.error.code).toBe("CHECK_STOPPED")
+  })
+
+  it("does not count the time a check waits behind another job", () => {
+    const waiting = { state: "checking", id: "c", pages: "all", startedAt: at(CHECK_UNTAKEN_MS * 5) }
+    expect(readSyncCheck({ ...waiting, waitSeenAt: at(60_000) }, NOW)?.state).toBe("checking")
+    const lost = readSyncCheck({ ...waiting, waitSeenAt: at(CHECK_UNTAKEN_MS + 1) }, NOW)
+    expect(lost?.state === "failed" && lost.error.code).toBe("CHECK_STOPPED")
   })
 
   it("keeps a check that waits for an answer however old it is", () => {
@@ -104,6 +124,6 @@ describe("isSyncCheckOpen", () => {
     expect(isSyncCheckOpen(null, NOW)).toBe(false)
     expect(isSyncCheckOpen({ ...base, state: "failed", endedAt: at(1000), error: {} }, NOW)).toBe(false)
     expect(isSyncCheckOpen({ ...base, state: "unchanged", endedAt: at(1000) }, NOW)).toBe(false)
-    expect(isSyncCheckOpen({ ...base, state: "checking", startedAt: at(CHECK_STALE_MS + 1) }, NOW)).toBe(false)
+    expect(isSyncCheckOpen({ ...base, state: "checking", startedAt: at(CHECK_UNTAKEN_MS + 1) }, NOW)).toBe(false)
   })
 })

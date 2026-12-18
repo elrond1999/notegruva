@@ -7,11 +7,11 @@
  * Three orders, picked with the chips above the list:
  *
  * - `closest` (default): sets still being read first (they are moving), then
- *   approved sets (they only wait for the upload). Then the sets that wait for
- *   an approval: the ones with an overview page first, since only those can
- *   be checked against a voice list, then the ones without. Failed sets last.
- *   Inside each of these by stage (ready before missing voices), then by the
- *   share of voices found, then by page count.
+ *   reviewed sets with an overview page (they only wait for the upload). Then
+ *   the sets in review with an overview page, since only those can be checked
+ *   against a voice list. Then every set without one, reviewed ones first.
+ *   Failed sets last. Inside each of these by stage (ready before missing
+ *   voices), then by the share of voices found, then by page count.
  * - `pages`: most pages first.
  * - `newest`: latest change first.
  *
@@ -48,10 +48,11 @@ export interface NoteSetRankInput {
 }
 
 /**
- * Order for `closest`: lower comes first. A set that waits for an approval
- * and has no overview page goes below every such set that has one, whatever
- * its stage: "ready" with no voice list to check against is a weaker claim
- * than "missing voices" against a list.
+ * Order for `closest`: lower comes first. A set with no overview page goes
+ * below every set in review that has one, whatever its stage, reviewed ones
+ * too: "ready" with no voice list to check against is a weaker claim than
+ * "missing voices" against a list. A set holding only a cover is reviewed
+ * (no page waits for a verdict) and must not sit at the top.
  */
 function closestRank(set: NoteSetRankInput): number {
   const noOverview = set.voicesTotal <= 0
@@ -59,18 +60,18 @@ function closestRank(set: NoteSetRankInput): number {
     case "collecting":
     case "processing":
       return 0
-    case "approved":
-      return 1
-    case "voices_complete":
-      return noOverview ? 4 : 2
+    case "reviewed":
+      return noOverview ? 4 : 1
+    case "in_review":
+      return noOverview ? 5 : 2
     case "missing_voices":
-      return noOverview ? 5 : 3
+      return noOverview ? 6 : 3
     case "failed":
-      return 6
-    case "syncing":
       return 7
-    case "synced":
+    case "syncing":
       return 8
+    case "synced":
+      return 9
   }
 }
 

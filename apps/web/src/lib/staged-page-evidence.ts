@@ -4,9 +4,13 @@
  * margin) and running titles (the song's name in the small line beside the
  * page number), from each page's stored OCR (the extract stage's result). Batch grouping sorts a batch by it
  * (lib/ingest-grouping.ts), and the staging area suggests places for its
- * pages by it (lib/staging-suggestions.ts). Parsing is cheap (under 1 ms a
- * page, measured over 2,329 pages on 2026-11-17), so it is done on demand
- * and stored nowhere.
+ * pages by it (lib/staging-suggestions.ts). Parsing is cheap per page
+ * (under 1 ms, measured over 2,329 pages on 2026-11-17), but every set page
+ * reads the whole staging area, about 2,000 pages: some seconds of blocked
+ * CPU on the web machine per render (2026-12-16). So each page's parse is
+ * kept in memory, keyed by its extract run and when that run last stored a
+ * result; a re-read stores a new result and so a new key. A deploy starts
+ * the memory empty, which also picks up a changed parser.
  */
 import { db } from "@/db/index"
 import { stageRuns } from "@/db/schema"
@@ -20,8 +24,9 @@ import {
   marginPageNumber,
   type Clef,
   type MarginLine,
+  type TurnedLine,
 } from "@notegruva/parser"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 
 export interface ParsedPage {
   title: string
@@ -46,19 +51,74 @@ interface StoredExtract {
   pageHeight?: number
   detectedClef?: Clef
   marginLines?: MarginLine[]
+  turnedLines?: TurnedLine[]
   staffWidth?: number | null
+}
+
+/** What a page's parse does not depend on: read fresh on every call. */
+type Parsed = Omit<ParsedPage, "staffWidth">
+
+/** Pages held: about 400 bytes each, so 20,000 is some 8 MB. */
+const CACHE_LIMIT = 20_000
+const cache = new Map<string, Parsed>()
+
+function remember(key: string, parsed: Parsed) {
+  cache.set(key, parsed)
+  if (cache.size > CACHE_LIMIT) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+}
+
+/** Forget every kept parse. For tests. */
+export function clearPageEvidenceCache() {
+  cache.clear()
 }
 
 /** The parse of every page in `fileIds` whose OCR is done. */
 export async function readPageEvidence(fileIds: string[]): Promise<Map<string, ParsedPage>> {
   if (fileIds.length === 0) return new Map()
-  const extractRuns = await db
-    .select({ fileId: stageRuns.fileId, result: stageRuns.result })
+  // The keys first, without the stored OCR: most pages are known already.
+  // staffWidth is written later by the music pass without a new updatedAt,
+  // so it is read here every time and never kept.
+  const runs = await db
+    .select({
+      id: stageRuns.id,
+      fileId: stageRuns.fileId,
+      updatedAt: stageRuns.updatedAt,
+      staffWidth: sql<unknown>`${stageRuns.result}->'staffWidth'`,
+    })
     .from(stageRuns)
     .where(and(inArray(stageRuns.fileId, fileIds), eq(stageRuns.stage, "extract"), eq(stageRuns.status, "done")))
-  const stored = extractRuns.flatMap((run) =>
-    run.fileId && run.result ? [{ fileId: run.fileId, result: run.result as StoredExtract }] : [],
-  )
+  const keyOf = (run: { id: string; updatedAt: Date }) => `${run.id} ${run.updatedAt.getTime()}`
+  const missing = runs.filter((run) => !cache.has(keyOf(run))).map((run) => run.id)
+  if (missing.length > 0) {
+    const fresh = await parseRuns(missing)
+    for (const run of runs) {
+      const parsed = fresh.get(run.id)
+      if (parsed) remember(keyOf(run), parsed)
+    }
+  }
+  const out = new Map<string, ParsedPage>()
+  for (const run of runs) {
+    const parsed = run.fileId ? cache.get(keyOf(run)) : undefined
+    if (!run.fileId || !parsed) continue
+    // Touch it, so the pages still in use are the last to be dropped.
+    cache.delete(keyOf(run))
+    cache.set(keyOf(run), parsed)
+    const staffWidth = run.staffWidth
+    out.set(run.fileId, { ...parsed, staffWidth: typeof staffWidth === "number" && staffWidth > 0 ? staffWidth : null })
+  }
+  return out
+}
+
+/** Run id → the parse of that extract run's stored OCR. */
+async function parseRuns(runIds: string[]): Promise<Map<string, Parsed>> {
+  const extractRuns = await db
+    .select({ id: stageRuns.id, result: stageRuns.result })
+    .from(stageRuns)
+    .where(inArray(stageRuns.id, runIds))
+  const stored = extractRuns.flatMap((run) => (run.result ? [{ fileId: run.id, result: run.result as StoredExtract }] : []))
   const parsed = await executeParseStage({
     files: stored.map(({ fileId, result: r }) => ({
       fileId,
@@ -67,24 +127,15 @@ export async function readPageEvidence(fileIds: string[]): Promise<Map<string, P
       rawLines: r.rawLines,
       pageHeight: r.pageHeight ?? 0,
       detectedClef: r.detectedClef,
+      turnedLines: r.turnedLines,
     })),
   })
-  const footers = new Map(
-    stored.map(({ fileId, result: r }): [string, string[]] => [
-      fileId,
-      [...footerFingerprints(r.rawLines ?? [], r.pageHeight ?? 0), ...marginFingerprints(r.marginLines ?? [])],
-    ]),
-  )
-  const running = new Map(
-    stored.map(({ fileId, result: r }): [string, string[]] => [fileId, runningTitles(r.rawLines ?? [], r.pageHeight ?? 0)]),
-  )
   const extracts = new Map(stored.map(({ fileId, result }) => [fileId, result]))
   return new Map(
-    parsed.results.map((r) => {
+    parsed.results.map((r): [string, Parsed] => {
       const extract = extracts.get(r.fileId)
       const rawLines = extract?.rawLines ?? []
       const pageHeight = extract?.pageHeight ?? 0
-      const staffWidth = extract?.staffWidth
       return [
         r.fileId,
         {
@@ -92,9 +143,8 @@ export async function readPageEvidence(fileIds: string[]): Promise<Map<string, P
           pageType: r.parseResult.pageType,
           arrangers: r.parseResult.credits.arrangers,
           credited: hasAnyCredit(r.parseResult.credits),
-          fingerprints: footers.get(r.fileId) ?? [],
-          runningTitles: running.get(r.fileId) ?? [],
-          staffWidth: typeof staffWidth === "number" && staffWidth > 0 ? staffWidth : null,
+          fingerprints: [...footerFingerprints(rawLines, pageHeight), ...marginFingerprints(extract?.marginLines ?? [])],
+          runningTitles: runningTitles(rawLines, pageHeight),
           printedPage:
             r.parseResult.instruments.find((i) => i.pageIndex !== undefined)?.pageIndex ??
             footerPageNumber(rawLines, pageHeight) ??

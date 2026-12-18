@@ -3,12 +3,13 @@
 import { db } from "@/db/index"
 import { files, noteSets, stageRuns } from "@/db/schema"
 import { and, eq, inArray, sql } from "drizzle-orm"
+import { extractForBrowser } from "@/lib/stored-extract"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { getStorage, detectModeFromUrl, type BlobStorage } from "@/lib/storage"
+import { saveTypedMetadata, type MetadataEdit } from "@/lib/typed-metadata"
 import { requireNoteSetOrgId, requireEditableNoteSet, requireEditableFile, assertNotSyncLocked } from "@/lib/note-set-access"
 import { logger } from "@/lib/log"
-import { orgHasFeature } from "@/lib/org-features"
 import { refreshVoiceSummary } from "@/lib/voice-summary"
 import { withAuth } from "@workos-inc/authkit-nextjs"
 import { getOrganizationName } from "@/lib/auth"
@@ -40,6 +41,7 @@ import {
   IMAGE_EDIT_FIELDS,
   MAX_EDIT_UPLOAD_BYTES,
   MAX_PREVIEW_UPLOAD_BYTES,
+  MAX_DISPLAY_UPLOAD_BYTES,
   PREVIEW_WIDTH,
   editRegion,
   normalizeRotation,
@@ -50,146 +52,11 @@ import { checkImageEditUpload, parseImageEdit, readPngSize } from "@/lib/image-e
 const log = logger("pipeline")
 const mailLog = logger("mail")
 
-export interface FileStatus {
-  id: string
-  status: "pending" | "processing" | "done" | "failed"
-  cleanAnalysis: unknown
-  errorMessage: string | null
-  activeStage: string | null
-  duplicateOfId: string | null
-  ignoredAt: string | null
-  extract: unknown
-  pageCategory: "overview" | "instrument" | "cover" | "score" | null
-  pageCategorySource: "auto" | "manual" | null
-  assignedInstrument: unknown
-  assignedInstrumentSource: "auto" | "manual" | null
-  rescanRequestedAt: string | null
-  scanCut: unknown
-  pageApprovedAt: string | null
-  hasOriginal: boolean
-}
-
-export async function getFileStatuses(ids: string[], noteSetId: string): Promise<FileStatus[]> {
-  if (ids.length === 0) return []
-  await requireNoteSetOrgId(noteSetId)
-
-  const rows = await db
-    .select({
-      id: files.id,
-      status: files.status,
-      cleanAnalysis: files.cleanAnalysis,
-      errorMessage: files.errorMessage,
-      duplicateOfId: files.duplicateOfId,
-      ignoredAt: files.ignoredAt,
-      pageCategory: files.pageCategory,
-      pageCategorySource: files.pageCategorySource,
-      assignedInstrument: files.assignedInstrument,
-      assignedInstrumentSource: files.assignedInstrumentSource,
-      rescanRequestedAt: files.rescanRequestedAt,
-      pageApprovedAt: files.pageApprovedAt,
-      originalExpiresAt: files.originalExpiresAt,
-      scanCut: files.scanCut,
-    })
-    .from(files)
-    // Scope to the verified note set so a client can't probe files in another org.
-    .where(and(inArray(files.id, ids), eq(files.noteSetId, noteSetId)))
-
-  const activeRuns = await db
-    .select({
-      fileId: stageRuns.fileId,
-      stage: stageRuns.stage,
-    })
-    .from(stageRuns)
-    .where(
-      and(
-        eq(stageRuns.status, "processing"),
-        inArray(stageRuns.fileId, ids),
-      ),
-    )
-
-  const extractRuns = await db
-    .select({
-      fileId: stageRuns.fileId,
-      result: stageRuns.result,
-    })
-    .from(stageRuns)
-    .where(
-      and(
-        eq(stageRuns.stage, "extract"),
-        eq(stageRuns.status, "done"),
-        inArray(stageRuns.fileId, ids),
-      ),
-    )
-
-  const stageMap = new Map(
-    activeRuns
-      .filter((r): r is typeof r & { fileId: string } => r.fileId != null)
-      .map((r) => [r.fileId, r.stage]),
-  )
-
-  const extractMap = new Map(
-    extractRuns
-      .filter((r): r is typeof r & { fileId: string } => r.fileId != null)
-      .map((r) => [r.fileId, r.result]),
-  )
-
-  return rows.map(({ originalExpiresAt, ...r }) => ({
-    ...r,
-    hasOriginal: hasLiveOriginal(originalExpiresAt),
-    ignoredAt: r.ignoredAt?.toISOString() ?? null,
-    rescanRequestedAt: r.rescanRequestedAt?.toISOString() ?? null,
-    pageApprovedAt: r.pageApprovedAt?.toISOString() ?? null,
-    activeStage: stageMap.get(r.id) ?? null,
-    extract: extractMap.get(r.id) ?? null,
-  }))
-}
-
-export interface NoteSetStatus {
-  pipelineStatus: string
-  title: string | null
-  composer: string[] | null
-  lyricist: string[] | null
-  arranger: string[] | null
-  recordingArtist: string[] | null
-  metadata: Record<string, string> | null
-}
-
-export async function getNoteSetStatus(noteSetId: string): Promise<NoteSetStatus> {
-  const orgId = await requireNoteSetOrgId(noteSetId)
-  const row = await db.query.noteSets.findFirst({
-    where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
-    columns: {
-      pipelineStatus: true,
-      title: true,
-      composer: true,
-      lyricist: true,
-      arranger: true,
-      recordingArtist: true,
-      metadata: true,
-    },
-  })
-  return {
-    pipelineStatus: row?.pipelineStatus ?? "file_processing",
-    title: row?.title ?? null,
-    composer: row?.composer ?? null,
-    lyricist: row?.lyricist ?? null,
-    arranger: row?.arranger ?? null,
-    recordingArtist: row?.recordingArtist ?? null,
-    metadata: (row?.metadata as Record<string, string>) ?? null,
-  }
-}
-
 export async function kickCleanQueue(): Promise<void> {
   // No-op — processing is now synchronous in /api/ingest
 }
 
-export interface NoteSetMetadataUpdate {
-  title?: string
-  composer?: string[]
-  lyricist?: string[]
-  arranger?: string[]
-  recordingArtist?: string[]
-}
+export type NoteSetMetadataUpdate = MetadataEdit
 
 export async function updateNoteSetMetadata(
   id: string,
@@ -197,18 +64,7 @@ export async function updateNoteSetMetadata(
 ) {
   const orgId = await requireEditableNoteSet(id)
   const seen = await observe(id)
-  await db
-    .update(noteSets)
-    .set({
-      title: data.title,
-      titleManual: data.title === undefined ? undefined : !!data.title.trim(),
-      composer: data.composer,
-      lyricist: data.lyricist,
-      arranger: data.arranger,
-      recordingArtist: data.recordingArtist,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(noteSets.id, id), eq(noteSets.orgId, orgId)))
+  await saveTypedMetadata(id, orgId, data)
   await recordManualAction({
     action: "set.metadata.edit",
     orgId,
@@ -223,8 +79,6 @@ export async function updateNoteSetMetadata(
       recordingArtist: data.recordingArtist,
     },
   })
-  revalidatePath("/notesett")
-  revalidatePath(`/notesett/${id}`)
 }
 
 export async function ignoreFile(fileId: string) {
@@ -291,8 +145,6 @@ export async function markRescan(
     seen,
     after: { requested, changed },
   })
-  revalidatePath(`/notesett/${noteSetId}`)
-  revalidatePath("/ny-skann")
   return { changed }
 }
 
@@ -330,9 +182,15 @@ export async function setPageVerdict(
     seen,
     after: { verdict, useInstead: useInstead ?? null, ignoredChanged, rescanChanged },
   })
+  // No revalidatePath for an approval or a rescan mark: any revalidatePath in
+  // an action re-renders the page it was called from in the response, here
+  // the whole set page, and Enter in the lightbox fires this many times a
+  // minute. That used up the web vCPU's balance on 2026-12-14
+  // (docs/spec/processing-pipeline.md, *Fast requests on the web machine*).
+  // The lightbox shows the verdict itself, and the set page's queue of saves
+  // (use-background-saves.ts) refreshes the page once when the last one is
+  // in; /ny-skann is dynamic and reads the marks fresh on every visit.
   if (ignoredChanged) await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
-  if (rescanChanged) revalidatePath("/ny-skann")
 }
 
 async function isPageIgnored(fileId: string): Promise<boolean> {
@@ -350,7 +208,6 @@ export async function unlinkDuplicate(fileId: string) {
 
   await recordManualAction({ action: "page.duplicate.unlink", orgId, noteSetId, fileIds: [fileId], seen })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 export async function swapDuplicatePrimary(keepFileId: string, demoteFileId: string) {
@@ -371,7 +228,11 @@ export async function swapDuplicatePrimary(keepFileId: string, demoteFileId: str
   })
 
   await refreshVoiceSummary(keep.noteSetId)
-  revalidatePath(`/notesett/${keep.noteSetId}`)
+  // No revalidatePath: the lightbox sends its swaps when it closes, often
+  // several at once, and refreshes the page once after all are in
+  // (lightbox.tsx, handleClose). A revalidatePath each re-rendered the whole
+  // set page per swap (docs/spec/processing-pipeline.md, *Fast requests on
+  // the web machine*).
 }
 
 /**
@@ -400,7 +261,7 @@ export async function applyImageEdit(fileId: string, edit: ImageEdit, fallbackRe
   const seen = await observe(file.noteSetId, [fileId])
 
   const sharp = (await import("sharp")).default
-  const { generatePreview } = await import("@notegruva/core/preview")
+  const { generateDisplay, generatePreview } = await import("@notegruva/core/preview")
 
   const storage = getStorage(file.noteSet.storageMode)
   const original = await storage.read(fileId, "cleaned")
@@ -415,9 +276,12 @@ export async function applyImageEdit(fileId: string, edit: ImageEdit, fallbackRe
     pipeline = pipeline.extract(editRegion({ width: meta.width ?? 0, height: meta.height ?? 0 }, edit))
   }
   const cleanedBuffer = await pipeline.png().toBuffer()
-  const previewBuffer = await generatePreview(cleanedBuffer, PREVIEW_WIDTH)
+  const [previewBuffer, displayBuffer] = await Promise.all([
+    generatePreview(cleanedBuffer, PREVIEW_WIDTH),
+    generateDisplay(cleanedBuffer),
+  ])
 
-  await storeEditedImages(storage, fileId, cleanedBuffer, previewBuffer)
+  await storeEditedImages(storage, fileId, cleanedBuffer, previewBuffer, displayBuffer)
   await recordManualAction({
     action: "page.image.edit",
     orgId,
@@ -443,12 +307,13 @@ export type StoreImageEditResult =
 
 /**
  * Store a rotate + crop edit the browser already drew (lib/image-edit-render.ts):
- * the full-size cleaned PNG and the 600 px preview. The web machine only
+ * the full-size cleaned PNG, the 1600 px display image and the 600 px preview. The web machine only
  * checks and stores them, so an edit costs it no image work (docs/spec.md,
  * *Image edits* and *Fast requests on the web machine*). The checks read
  * headers only: whole PNG (and WebP) files of exactly the size the edit of
- * the stored image gives (lib/image-edit-upload.ts). A preview the browser
- * could only write as PNG (Safari) is turned into WebP here, a 600 px image.
+ * the stored image gives (lib/image-edit-upload.ts). A preview or display
+ * image the browser could only write as PNG (Safari) is turned into WebP
+ * here, at most 1600 px wide.
  * When a check fails nothing is stored and the answer says so, and the
  * lightbox falls back to `applyImageEdit`. Access is checked like there; a
  * refusal throws.
@@ -461,10 +326,15 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
   if (!edit) return { stored: false, reason: "bad edit" }
   const cleanedFile = form.get(IMAGE_EDIT_FIELDS.cleaned)
   const previewFile = form.get(IMAGE_EDIT_FIELDS.preview)
-  if (!(cleanedFile instanceof Blob) || !(previewFile instanceof Blob)) {
+  const displayFile = form.get(IMAGE_EDIT_FIELDS.display)
+  if (!(cleanedFile instanceof Blob) || !(previewFile instanceof Blob) || !(displayFile instanceof Blob)) {
     return { stored: false, reason: "missing image" }
   }
-  if (cleanedFile.size > MAX_EDIT_UPLOAD_BYTES || previewFile.size > MAX_PREVIEW_UPLOAD_BYTES) {
+  if (
+    cleanedFile.size > MAX_EDIT_UPLOAD_BYTES ||
+    previewFile.size > MAX_PREVIEW_UPLOAD_BYTES ||
+    displayFile.size > MAX_DISPLAY_UPLOAD_BYTES
+  ) {
     return { stored: false, reason: "image too big" }
   }
 
@@ -480,10 +350,11 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
     return { stored: false, reason: "page changed since the editor opened" }
   }
   const storage = getStorage(file.noteSet.storageMode)
-  const [head, cleanedBytes, previewBytes] = await Promise.all([
+  const [head, cleanedBytes, previewBytes, displayBytes] = await Promise.all([
     storage.readHead(fileId, "cleaned", 64),
     cleanedFile.arrayBuffer(),
     previewFile.arrayBuffer(),
+    displayFile.arrayBuffer(),
   ])
   // Not a PNG: a blank page keeps its upload as it came (clean/index.ts).
   const source = readPngSize(head, false)
@@ -491,19 +362,21 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
 
   const cleaned = Buffer.from(cleanedBytes)
   let preview: Buffer = Buffer.from(previewBytes)
-  const check = checkImageEditUpload({ source, edit, cleaned, preview })
+  let display: Buffer = Buffer.from(displayBytes)
+  const check = checkImageEditUpload({ source, edit, cleaned, preview, display })
   if (!check.ok) {
     log.warn("browser image edit refused, the server makes it", { fileId, reason: check.reason })
     return { stored: false, reason: check.reason }
   }
   const seen = await observe(file.noteSetId, [fileId])
-  if (check.previewFormat === "png") {
-    // At most PREVIEW_WIDTH wide (checked), so this is a small image.
-    const { generatePreview } = await import("@notegruva/core/preview")
-    preview = await generatePreview(preview, PREVIEW_WIDTH)
+  if (check.previewFormat === "png" || check.displayFormat === "png") {
+    // At most PREVIEW_WIDTH and DISPLAY_WIDTH wide (checked), so small images.
+    const { generateDisplay, generatePreview } = await import("@notegruva/core/preview")
+    if (check.previewFormat === "png") preview = await generatePreview(preview, PREVIEW_WIDTH)
+    if (check.displayFormat === "png") display = await generateDisplay(display)
   }
 
-  await storeEditedImages(storage, fileId, cleaned, preview)
+  await storeEditedImages(storage, fileId, cleaned, preview, display)
   await recordManualAction({
     action: "page.image.edit",
     orgId,
@@ -516,17 +389,19 @@ export async function storeImageEdit(form: FormData): Promise<StoreImageEditResu
   return { stored: true }
 }
 
-/** Stores the two images of an edit and stamps the page; both edit paths
+/** Stores the three images of an edit and stamps the page; both edit paths
  *  end here, then record the action. */
 async function storeEditedImages(
   storage: BlobStorage,
   fileId: string,
   cleaned: Buffer,
   preview: Buffer,
+  display: Buffer,
 ) {
-  const [cleanedUrl, previewUrl] = await Promise.all([
+  const [cleanedUrl, previewUrl, displayUrl] = await Promise.all([
     storage.upload(fileId, "cleaned", cleaned),
     storage.upload(fileId, "preview", preview),
+    storage.upload(fileId, "display", display),
   ])
 
   await db
@@ -534,6 +409,7 @@ async function storeEditedImages(
     .set({
       cleanedBlobUrl: cleanedUrl,
       previewBlobUrl: previewUrl,
+      displayBlobUrl: displayUrl,
       // The approval was for the image as it was (lib/page-verdict.ts).
       pageApprovedAt: null,
       pageApprovedBy: null,
@@ -541,33 +417,6 @@ async function storeEditedImages(
       updatedAt: new Date(),
     })
     .where(eq(files.id, fileId))
-}
-
-export async function rerunVisionOcr(fileId: string) {
-  const { orgId } = await requireEditableFile(fileId)
-  // "Vision" is the AI model: nothing to run for an org that has not opted in.
-  if (!(await orgHasFeature(orgId, "ai"))) return
-  const file = await db.query.files.findFirst({
-    where: eq(files.id, fileId),
-    columns: { noteSetId: true, cleanedBlobUrl: true },
-  })
-  if (!file?.cleanedBlobUrl) return
-  const seen = await observe(file.noteSetId, [fileId])
-
-  // A worker reads the page with the vision model (lib/rerun-pages.ts): the
-  // web machine runs no OCR. The page shows as processing; the set's status
-  // is left alone, since the drain's ready-check only analyses the set again
-  // when its last run ended well (after a failed run it waits for a re-run
-  // by hand, and a status set here would never be cleared).
-  const { queuePagesForRerun } = await import("@/lib/rerun-pages")
-  const queued = await queuePagesForRerun(file.noteSetId, [fileId], "vision")
-  if (queued.length > 0) {
-    const { kickProcessing } = await import("@/lib/ingest-kick")
-    await kickProcessing(file.noteSetId, orgId)
-  }
-
-  await recordManualAction({ action: "page.ocr.rerun", orgId, noteSetId: file.noteSetId, fileIds: [fileId], seen })
-  revalidatePath(`/notesett/${file.noteSetId}`)
 }
 
 /**
@@ -691,7 +540,6 @@ export async function updatePageCategory(
       .set({ pipelineStatus: "file_processing", updatedAt: new Date() })
       .where(eq(noteSets.id, file.noteSetId))
 
-    revalidatePath(`/notesett/${file.noteSetId}`)
 
     // Fire-and-forget: re-run the note-set pipeline
     const { rerunNoteSetPipeline } = await import("@/lib/reprocess")
@@ -703,13 +551,12 @@ export async function updatePageCategory(
   }
 
   await refreshVoiceSummary(file.noteSetId)
-  revalidatePath(`/notesett/${file.noteSetId}`)
   return { reanalysisTriggered: false }
 }
 
 export async function updateAssignedInstrument(
   fileId: string,
-  instrument: { name: string; key: string; voice: number; clef?: string; label?: string } | null,
+  instrument: { name: string; key: string; voice: number; clef?: string; label?: string; part?: string } | null,
 ) {
   const { orgId } = await requireEditableFile(fileId)
   const file = await db.query.files.findFirst({ where: eq(files.id, fileId) })
@@ -759,7 +606,6 @@ export async function updateAssignedInstrument(
     after: { instrument: enriched, ...(enriched && file.duplicateOfId ? { unlinkedFrom: file.duplicateOfId } : {}) },
   })
   await refreshVoiceSummary(file.noteSetId)
-  revalidatePath(`/notesett/${file.noteSetId}`)
 }
 
 /**
@@ -791,7 +637,6 @@ export async function unassignVoicePage(fileId: string) {
 
   await recordManualAction({ action: "page.voice.unassign", orgId, noteSetId: file.noteSetId, fileIds: [fileId], seen })
   await refreshVoiceSummary(file.noteSetId)
-  revalidatePath(`/notesett/${file.noteSetId}`)
 }
 
 /**
@@ -866,6 +711,7 @@ export async function updateExpectedInstruments(
     voice: number
     group?: string
     clef?: "treble" | "bass" | "c" | "percussion"
+    part?: string
     raw?: string
     source?: "overview" | "overview-variant" | "scan-only" | "manual"
   }>,
@@ -936,7 +782,6 @@ export async function createVoice(
     after: { name: voice.name, kind: result.kind, instrument: result.instrument },
   })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
   return { ok: true }
 }
 
@@ -951,18 +796,17 @@ export async function removeVoice(noteSetId: string, voice: VoiceFields): Promis
   await removeManualVoice(orgId, noteSetId, voice)
   await recordManualAction({ action: "voice.remove", orgId, noteSetId, seen, after: { voice } })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
-type VoiceFields = { name: string; key?: string; voice?: number; clef?: string }
+type VoiceFields = { name: string; key?: string; voice?: number; clef?: string; part?: string }
 
 // The client sends these, so keep the stored keys and log rows to sizes a
 // real voice has.
 const shortText = (s: string | undefined, max: number) => (s ?? "").length <= max
-const voiceOk = (v: VoiceFields) => shortText(v.name, 100) && shortText(v.key, 20) && shortText(v.clef, 20)
+const voiceOk = (v: VoiceFields) => shortText(v.name, 100) && shortText(v.key, 20) && shortText(v.clef, 20) && shortText(v.part, 20)
 
 interface VoiceEdit {
-  instrument: { name: string; key: string; voice: number; clef?: string; group?: string }
+  instrument: { name: string; key: string; voice: number; clef?: string; group?: string; part?: string }
   pageVoices: VoiceFields[]
   detectedName: string
   overviewRaw: string | null
@@ -1036,7 +880,6 @@ export async function renameVoice(
       overviewRaw: voice.overviewRaw,
     },
   })
-  revalidatePath(`/notesett/${noteSetId}`)
   return { saved: true }
 }
 
@@ -1083,7 +926,6 @@ export async function mergeVoiceInto(
     },
   })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 export async function updateCoverFile(noteSetId: string, fileId: string | null) {
@@ -1119,7 +961,6 @@ export async function updateCoverFile(noteSetId: string, fileId: string | null) 
 
   // A page made the cover leaves whatever voice it was counted under.
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 /**
@@ -1133,46 +974,6 @@ export async function markNoteSetOpened(noteSetId: string): Promise<void> {
     .update(noteSets)
     .set({ lastOpenedAt: new Date() })
     .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-}
-
-export interface NoteSetApproval {
-  approvedAt: string
-  approvedBy: string | null
-}
-
-/**
- * "Godkjenn": a member has looked the set over and signs it off, which is
- * what allows the sync (docs/use-cases.md, *Workflow* → *5*). Any member may
- * approve; the sync itself stays director-only. Allowed with missing voices
- * too: the director may know the ensemble has no such part. Refused while
- * the pipeline is still running, since the pages are about to change.
- * The approval is stamped, not flagged: pages that arrive later make it
- * stale on their own (lib/note-set-status.ts).
- */
-export async function approveNoteSet(noteSetId: string): Promise<NoteSetApproval> {
-  const orgId = await requireEditableNoteSet(noteSetId)
-  const set = await db.query.noteSets.findFirst({
-    where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
-    columns: { pipelineStatus: true, reviewReason: true },
-  })
-  if (!set) throw new Error("Fant ikke notesettet")
-  if (set.pipelineStatus !== "done") throw new Error("Vent til notesettet er ferdig behandlet")
-  if (set.reviewReason) throw new Error("Avgjør først hvor sidene hører hjemme")
-  if ((await countPendingImageEdits(noteSetId)) > 0) throw new Error(PENDING_IMAGE_EDITS_REASON)
-
-  const { user } = await withAuth()
-  const seen = await observe(noteSetId)
-  const approvedAt = new Date()
-  const approvedBy = user?.email ?? null
-  await db
-    .update(noteSets)
-    .set({ approvedAt, approvedBy, updatedAt: approvedAt })
-    .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-  await recordManualAction({ action: "set.approve", orgId, noteSetId, seen })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-  return { approvedAt: approvedAt.toISOString(), approvedBy }
 }
 
 /**
@@ -1218,19 +1019,6 @@ export async function sendFeedback(noteSetId: string, message: string): Promise<
   })
 }
 
-/** "Fjern godkjenning": back to review. */
-export async function unapproveNoteSet(noteSetId: string): Promise<void> {
-  const orgId = await requireEditableNoteSet(noteSetId)
-  const seen = await observe(noteSetId)
-  await db
-    .update(noteSets)
-    .set({ approvedAt: null, approvedBy: null, updatedAt: new Date() })
-    .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-  await recordManualAction({ action: "set.unapprove", orgId, noteSetId, seen })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-}
 
 export async function deleteFile(fileId: string) {
   // Out-of-org (or missing) files read as not found, like every file action.
@@ -1243,7 +1031,7 @@ export async function deleteFile(fileId: string) {
   if (!file) return
   const seen = await observe(file.noteSetId, [fileId])
 
-  const urls = [file.rawBlobUrl, file.cleanedBlobUrl, file.previewBlobUrl].filter(
+  const urls = [file.rawBlobUrl, file.cleanedBlobUrl, file.previewBlobUrl, file.displayBlobUrl].filter(
     (u): u is string => u != null,
   )
   // A page that failed early can have an original and nothing else.
@@ -1286,10 +1074,6 @@ export async function applySplitSuggestion(
   const suggestion = await storedSplitSuggestion(orgId, noteSetId)
   const results = await apply(orgId, noteSetId)
   await recordManualAction({ action: "set.split.apply", orgId, noteSetId, seen, after: { suggestion, results } })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-  for (const r of results) revalidatePath(`/notesett/${r.targetId}`)
   return results
 }
 
@@ -1310,7 +1094,6 @@ export async function dismissSplitSuggestion(noteSetId: string): Promise<void> {
   const suggestion = await storedSplitSuggestion(orgId, noteSetId)
   await dismiss(orgId, noteSetId)
   await recordManualAction({ action: "set.split.dismiss", orgId, noteSetId, seen, after: { suggestion } })
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 export type MovePagesTarget = { kind: "new" } | { kind: "existing"; noteSetId: string }
@@ -1338,10 +1121,6 @@ export async function movePagesToNoteSet(
     seen,
     after: { target: target.kind, targetId: result.targetId, moved: result.moved },
   })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
-  revalidatePath(`/notesett/${noteSetId}`)
-  revalidatePath(`/notesett/${result.targetId}`)
   return result
 }
 
@@ -1370,10 +1149,11 @@ export async function movePagesToStaging(
     seen,
     after: { moved, sourceDeleted },
   })
-  revalidatePath("/notesett")
-  revalidatePath("/filer")
+  // No revalidatePath: any revalidatePath, whatever its path, re-renders the
+  // page the action was called from, and the set page refreshes itself once
+  // its queue of saves is empty (use-background-saves.ts). The list pages
+  // are dynamic and read fresh on every visit.
   if (sourceDeleted) redirect(STAGING_HREF)
-  revalidatePath(`/notesett/${noteSetId}`)
   return { moved }
 }
 

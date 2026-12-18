@@ -7,6 +7,7 @@ import { getSftpAccount, getSftpHost } from "@/lib/sftp-account"
 import { closeQuietBatches } from "@/lib/ingest-batch"
 import { parseOutcome } from "@/lib/ingest-grouping"
 import { CHANNEL_LABEL, MOVED_CHANNEL, formatWhen } from "@/lib/batch-labels"
+import { FILES_HREF } from "@/lib/staging-href"
 import { SftpAccess } from "./sftp-access"
 import { SCAN_GUIDE_HREF } from "../../_components/scan-guide"
 
@@ -83,7 +84,7 @@ export async function SftpTab({ orgId }: { orgId: string }) {
         <Flex align="baseline" gap="3">
           <span className="editorial-eyebrow">Siste innleveringer</span>
           <Text size="2" color="gray">
-            Fil for fil under <Link href="/filer">Filer</Link>
+            Fil for fil under <Link href={FILES_HREF}>Filer</Link>
           </Text>
         </Flex>
         {batches.length === 0 ? (

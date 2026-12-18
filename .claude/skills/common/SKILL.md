@@ -65,10 +65,11 @@ a key or definition over a function per case.
 - Colocated test files: `foo.test.ts` next to `foo.ts`
 - `describe` blocks for grouping, descriptive `it` names in plain English
 - Import from relative `.js` paths in tests (same ESM rules; tests are not bundled, so this is fine in `apps/web` too)
+- **Write `beforeEach(() => { mock.mockReset() })` with braces.** A function returned from `beforeEach` runs as the test's cleanup, and `mockReset()` returns the mock itself, so the arrow form calls the mock once more after every test. With a mock that throws, the test fails with that error even though every assertion passed (2026-12-13, `invitations.test.ts`: "Error: 404" pointing at the mock).
 - **Run the test suite with nothing heavy beside it.** `pnpm -r test` runs core's files in parallel, and some core tests keep vitest's 5 s default. With a CPU-heavy script running at the same time (a mask measurement over the fixtures, 2026-11-20) nine tests timed out, none of them about the change. A test that does heavy pixel work itself sets its own timeout (`vi.setConfig({ testTimeout: 60_000 })` at the top of the file, as `packages/core/src/mask/mask.pixel.test.ts` does).
 - **Only timeouts, and a file that "took" an hour: the Mac slept.** A test run started while the owner is away can sit through a sleep (lid closed, on battery). The clock keeps going, so every test that was running fails with "Test timed out", and vitest prints a duration in the thousands of seconds for the file (`orient.pixel.test.ts ... 5213434ms`, 2026-11-20). That is not a result. Check with `pmset -g log | grep -E " (Sleep|DarkWake|Wake) " | tail` and `ioreg -r -k AppleClamshellState -d 4 | grep AppleClamshellState` (`Yes` is a closed lid). `caffeinate -i` does not hold a closed lid on battery awake: the second try failed the same way. Wait for the owner, or count only the files that finished in normal time.
 - **A test that runs OCR or heavy pixel work on a page image is a pixel test: name the file `*.pixel.test.ts`** (`*.pixel.db.test.ts` for a web database test). Every other test file is a fast test. CI runs the fast tests on every PR (`ci.yml`, `vitest run --exclude '**/*.pixel.*'`) and the pixel tests only when a path listed in `.github/workflows/ci-pixel.yml` changes (`pnpm --filter <pkg> test:pixel`, which is `vitest run .pixel.`). So: keep a fast file free of tesseract, poppler and PaddleOCR (the fast job fails when one is used), move a single real-OCR case out of a fast file into a `.pixel.` file beside it (`analyze-stage.pixel.test.ts`), and when a new pixel test covers code outside that `paths` list, add the path. Locally `pnpm test` still runs both groups.
-- **Test fixtures: real pages are not in the repo.** A real scanned page is licensed sheet music, so it lives in the private fixtures folder: `$NOTEGRUVA_FIXTURES`, or `~/notegruva-fixtures` (moved there 2026-12-05, to make open sourcing possible). Its layout mirrors the repo (`<folder>/packages/core/src/orient/fixtures/x.png`). In a test, get the folder with `privateFixtures(join(import.meta.dirname, "fixtures"))` and mark every test that reads a page `it.skipIf(!hasPrivateFixtures)` (both from `test-support/private-fixtures.ts`), so a clone without the folder runs the rest. A page read at `describe` level is read only when `hasPrivateFixtures` (the body runs even when the describe is skipped). `.gitignore` refuses images under `fixtures/`. Synthetic pages drawn in code (`packages/core/src/mask/fixtures/synthetic-sheet.ts`) and OCR text (`score-page-scans.json`) stay in the repo. CI has no copy of the folder, so it skips those tests.
+- **Test fixtures: real pages are not in the repo.** A real scanned page is licensed sheet music, so it lives in the private fixtures folder: `$NOTEGRUVA_FIXTURES`, or `~/notegruva-fixtures` (moved there 2026-12-05, to make open sourcing possible). Its layout mirrors the repo (`<folder>/packages/core/src/orient/fixtures/x.png`). In a test, get the folder with `privateFixtures(join(import.meta.dirname, "fixtures"))` and gate every test on the pages it reads: `it.skipIf(!hasFixtures(pageA, pageB))` (both from `test-support/private-fixtures.ts`). A clone without the folder runs the rest, and a folder with only some pages (an outside contributor gets a subset) skips the tests whose pages are missing instead of failing; until 2026-12-18 the gate was `hasPrivateFixtures` (the folder exists), and a partial folder failed 46 tests. A page read at `describe` level is read only when `hasFixtures(page)` (the body runs even when the describe is skipped). No `if (!existsSync(x)) return` in a test body: that passes silently instead of skipping. `.gitignore` refuses images under `fixtures/`. Synthetic pages drawn in code (`packages/core/src/mask/fixtures/synthetic-sheet.ts`) and OCR text (`score-page-scans.json`) stay in the repo. CI has no copy of the folder, so it skips those tests.
 - **CI picks tests from the changed files** (`.github/workflows/ci.yml`): per package with `turbo --affected`, and inside `apps/web` by the view/logic rule. A `.tsx` or `.css` file is view code, a `.ts` file is logic. A PR that changes only view files skips the web tests and gets the type check plus `src/test/` (`pnpm --filter @notegruva/web test:structure`). So in `apps/web`: name a test `.test.ts`, never `.test.tsx`, and never import a value from a `.tsx` file in a `.ts` file (`import type` is fine). `src/test/view-imports.test.ts` enforces both.
 
 ### DB integration tests (apps/web)
@@ -188,6 +189,7 @@ fake provider and says `setAiDefault(true)` for its file.
   reports `Cannot find module '@notegruva/*'` on dozens of files and vitest dies
   on `Failed to resolve entry for package "@notegruva/telemetry"` (seen 2026-10-25).
   Neither is about your change.
+- **After a rebase or a pull, build the packages again.** `dist/` is not cleaned, so a file main removed stays there and still loads: on 2026-12-15, after PR 60 dropped the Gemini provider, core's tests died on `Cannot find package '@google/genai' imported from packages/vlm/dist/gemini.js` until `pnpm --filter "./packages/**" -r build` rebuilt `registry.js`.
 
 ### A script that asks for a password
 
@@ -233,8 +235,9 @@ Before `gh pr create`, read the *Shape of a commit and a PR here* part of
 significant change to what a person sees (app UI, an email, the marketing site)
 gets a `## Screenshots` section, as a hint for the user of what the PR was about
 (a hook, `pr-screenshots-gate.sh`, blocks `gh pr create` without it). Shoot the states with the preview-ui skill, upload with
-`.claude/skills/dev-env/pr-shots.sh <branch> <png>...` (the repo is private; the
-script pushes to the never-merged `pr-screenshots` branch and prints the Markdown),
+`.claude/skills/dev-env/pr-shots.sh <branch> <png>...` (the script pushes to the
+never-merged `pr-screenshots` branch and prints the Markdown; the repo is public, so
+upload story shots only, never a shot with a real page or a member's name in view),
 and paste the lines into the body. Adding them after the PR is open is fine:
 `gh pr edit <n> --body-file <file>`, after checking the PR is still open.
 
@@ -282,6 +285,14 @@ ${PIPESTATUS[0]}` status check prints nothing and reads as success.
   more always pass). `REQUIRE_TEST_DB` did nothing until it was listed
   (2026-11-10). Check with the variable set and the task run through turbo,
   not with `vitest` directly.
+- **A test that reads other packages' source needs its own CI step.** CI picks
+  tests per package (`turbo --affected`), so a repo-wide rule test only runs
+  when its own package counts as affected: a test in `packages/vlm` does not
+  run for a change in `apps/web` or `packages/core`. Give such a test an
+  unconditional step in `ci.yml`, as `vendor-sdk-imports.test.ts` has
+  (2026-12-15). The web app's `src/test/` rules are safe: every package
+  change affects the web app. A PR that changes only `scripts/`, `apps/omr`,
+  `apps/email-worker` or `apps/marketing` does not start `ci.yml` at all.
 - `actionlint .github/workflows/ci.yml` is installed (Homebrew) and also runs
   shellcheck on the `run:` blocks.
 - The step timings of a past run: `gh run view <id> --json jobs`, and

@@ -14,16 +14,12 @@ export const Default: StoryFn = () => (
   <UploadButton {...base} allNote="34 av 44 sider er godkjent" />
 )
 
-/** No page is approved: only the menu can upload. */
+/** No page is approved: the button still works, and asks before it sends every page. */
 export const NothingApproved: StoryFn = () => (
-  <UploadButton
-    {...base}
-    approvedDisabledReason="Ingen sider er godkjent ennå."
-    allNote="3 av 44 sider er godkjent"
-  />
+  <UploadButton {...base} noneApproved allNote="0 av 44 sider er godkjent" />
 )
 
-/** The upload cannot run at all (e.g. the set is not approved). */
+/** The upload cannot run at all (e.g. a review question is open). */
 export const Disabled: StoryFn = () => (
-  <UploadButton {...base} disabled title="Godkjenn notesettet først" />
+  <UploadButton {...base} disabled title="Avgjør først hvor sidene hører hjemme" />
 )

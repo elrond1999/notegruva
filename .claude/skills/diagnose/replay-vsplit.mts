@@ -18,6 +18,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { runPsql } from "./psql-env.mjs"
 import { detectVerticalSplits } from "../../../packages/core/src/split/index.js"
+import { readBlob } from "./blob-read.mts"
 
 const require = createRequire(new URL("../../../packages/image/package.json", import.meta.url))
 const sharp = require("sharp") as typeof import("sharp")
@@ -60,9 +61,7 @@ for (const s of slices.sort((a, b) => a.sort - b.sort)) {
 async function stack(urls: string[]): Promise<Buffer> {
   const parts = await Promise.all(
     urls.map(async (u) => {
-      const res = await fetch(u)
-      if (!res.ok) throw new Error(`${res.status} for a raw blob`)
-      const buf = Buffer.from(await res.arrayBuffer())
+      const buf = await readBlob(u)
       const meta = await sharp(buf).metadata()
       return { buf, w: meta.width ?? 0, h: meta.height ?? 0 }
     }),

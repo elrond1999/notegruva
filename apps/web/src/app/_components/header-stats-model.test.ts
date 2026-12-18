@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   factAriaLabel,
   formatDistance,
+  formatDuration,
   formatHeight,
   formatWeight,
   headerFacts,
@@ -18,10 +19,11 @@ describe("headerFacts", () => {
 
   it("starts with the published count, then the pages and the paper facts", () => {
     const facts = headerFacts({ published: 12, pages: 1432 })
-    expect(facts.map((f) => f.id)).toEqual(["published", "pages", "weight", "stack", "length"])
+    expect(facts.map((f) => f.id)).toEqual(["published", "pages", "saved", "weight", "stack", "length"])
     expect(facts.map((f) => `${plain(f.value)} ${f.label}`)).toEqual([
       "12 publisert",
       "1 432 sider skannet",
+      "48 timer spart",
       "7,2 kg papir",
       "14 cm høy bunke",
       "425 m på rekke",
@@ -30,11 +32,17 @@ describe("headerFacts", () => {
 
   it("leaves the published count out until a set is published", () => {
     const facts = headerFacts({ published: 0, pages: 40 })
-    expect(facts.map((f) => f.id)).toEqual(["pages", "weight", "stack", "length"])
+    expect(facts.map((f) => f.id)).toEqual(["pages", "saved", "weight", "stack", "length"])
   })
 
   it("says one page in the singular", () => {
     expect(headerFacts({ published: 0, pages: 1 })[0]?.label).toBe("side skannet")
+  })
+
+  it("says the time saved is an estimate at 2 minutes a page", () => {
+    const saved = headerFacts({ published: 0, pages: 8310 }).find((f) => f.id === "saved")
+    expect(plain(saved?.value ?? "")).toBe("277 timer")
+    expect(saved?.detail).toMatch(/^Et anslag: 2 minutter per side/)
   })
 
   it("gives every fact a detail line for the overview", () => {
@@ -45,6 +53,19 @@ describe("headerFacts", () => {
 })
 
 describe("units", () => {
+  it("gives time in minutes under an hour, then hours", () => {
+    expect(plain(formatDuration(2))).toBe("2 min")
+    expect(plain(formatDuration(58))).toBe("58 min")
+    expect(plain(formatDuration(90))).toBe("1,5 timer")
+    expect(plain(formatDuration(7 * 60))).toBe("7,0 timer")
+  })
+
+  it("keeps counting in hours for long times", () => {
+    expect(plain(formatDuration(60))).toBe("1,0 timer")
+    expect(plain(formatDuration(16_620))).toBe("277 timer")
+    expect(plain(formatDuration(150_000))).toBe("2 500 timer")
+  })
+
   it("weighs in grams below a kilo, then kilos", () => {
     expect(formatWeight(200)).toBe("200 g")
     expect(formatWeight(1000)).toBe("1,0 kg")

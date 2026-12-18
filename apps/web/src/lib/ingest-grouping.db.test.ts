@@ -565,11 +565,17 @@ describe.skipIf(!hasTestDb)("resortStagingPages: Sorter på nytt", () => {
     await resetDb()
   })
 
-  /** Store a new reading for a page, as "Kjør OCR på nytt" would. */
+  /** Store a new reading for a page, as "Kjør OCR på nytt" would: a new
+   *  result always comes with a new updatedAt (lib/process-and-store.ts),
+   *  which is what tells the kept parse (lib/staged-page-evidence.ts) apart.
+   *  A minute ahead, so it never lands in the insert's own millisecond. */
   async function reread(fileId: string, lines: PageLines) {
     await connectTestDb()
       .update(stageRuns)
-      .set({ result: { ocrText: lines.map((l) => l.text).join("\n"), lines, rawLines: lines, pageHeight: 1000 } })
+      .set({
+        result: { ocrText: lines.map((l) => l.text).join("\n"), lines, rawLines: lines, pageHeight: 1000 },
+        updatedAt: new Date(Date.now() + 60_000),
+      })
       .where(eq(stageRuns.fileId, fileId))
   }
 

@@ -18,6 +18,7 @@ import { createRequire } from "node:module"
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { maskSheetImage, stampPng } from "../../../packages/core/dist/mask/index.js"
+import { readBlob } from "./blob-read.mts"
 
 const require = createRequire(new URL("../../../packages/image/package.json", import.meta.url))
 const sharp = require("sharp") as typeof import("sharp")
@@ -47,12 +48,12 @@ const cells: Array<{ buf: Buffer; h: number }> = []
 for (const [id, sort, created, category, label, url] of rows) {
   const file = path.join(cache, `${id}.masked.png`)
   if (!existsSync(file)) {
-    const res = await fetch(url)
-    if (!res.ok) {
-      console.error(`skip ${sort}: HTTP ${res.status}`)
-      continue
-    }
-    const masked = await maskSheetImage(Buffer.from(await res.arrayBuffer()))
+    const page = await readBlob(url).catch((e: Error) => {
+      console.error(`skip ${sort}: ${e.message}`)
+      return null
+    })
+    if (!page) continue
+    const masked = await maskSheetImage(page)
     if (masked.kind !== "masked") console.error(`${sort}: text only (${masked.reason})`)
     writeFileSync(file, masked.png)
   }

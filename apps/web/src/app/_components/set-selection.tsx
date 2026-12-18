@@ -7,14 +7,14 @@ import { startBulkSync, useBulkSyncBusy } from "../notesett/_components/use-bulk
 import type { SyncPages } from "./external-sync"
 import { useNoteSetSearch } from "../notesett/_components/note-set-search"
 import { useNoteSetSort } from "../notesett/_components/note-set-sort"
-import { approveNoteSets, mergeNoteSets } from "../actions"
+import { mergeNoteSets } from "../actions"
 import { useMultiSelect } from "./use-multi-select"
 import { SelectionBarView, SelectionCheckboxView, type SelectionBusy } from "./set-selection-view"
 
 /**
  * Ticking note set cards on the home page to act on several at once: the
- * same main actions as one set's own page ("Godkjenn", "Last opp til
- * Styreportalen"), plus "Slå sammen" (the `mergeNoteSets` server action).
+ * main action of one set's own page ("Last opp til Styreportalen"), plus
+ * "Slå sammen" (the `mergeNoteSets` server action).
  * The provider holds the ticked ids and what the page knows about each set;
  * each card renders a `SelectionCheckbox`, and `SelectionBar` floats at the
  * bottom of the screen while anything is ticked. The ticking itself is the
@@ -85,9 +85,11 @@ export function SelectionCheckbox({ id }: { id: string }) {
   )
 }
 
-/** The statuses "Godkjenn" applies to, like the button on the set's own page. */
-function canApprove(status: NoteSetStatus): boolean {
-  return status === "missing_voices" || status === "voices_complete"
+/** The statuses the upload applies to: processing is done and the set is not
+ *  on its way up or already there. There is no sign-off on a set; the server
+ *  still refuses one with a review question open or no approved page. */
+function canUpload(status: NoteSetStatus): boolean {
+  return status === "missing_voices" || status === "in_review" || status === "reviewed"
 }
 
 export function SelectionBar() {
@@ -102,11 +104,10 @@ export function SelectionBar() {
   const picked = selection.sets.filter((s) => selection.selected.has(s.id))
   if (picked.length === 0) return null
   const count = picked.length
-  const approvable = picked.filter((s) => canApprove(s.status))
   // The sync refuses a set without a title, so leave those out.
   const uploadable = picked.flatMap((s) => {
     const title = s.title?.trim()
-    return s.status === "approved" && title ? [{ id: s.id, title }] : []
+    return canUpload(s.status) && title ? [{ id: s.id, title }] : []
   })
 
   const run = (kind: NonNullable<SelectionBusy>, work: () => Promise<void>) => {
@@ -129,22 +130,8 @@ export function SelectionBar() {
     })
   }
 
-  // The selection stays, so the member can go straight on to the upload.
-  const approve = () =>
-    run("approve", async () => {
-      const { approved } = await approveNoteSets(approvable.map((s) => s.id))
-      const left = approvable.length - approved
-      if (left > 0) {
-        setError(
-          left === 1
-            ? "1 notesett kunne ikke godkjennes. Vent til det er ferdig behandlet."
-            : `${left} notesett kunne ikke godkjennes. Vent til de er ferdig behandlet.`,
-        )
-      }
-    })
-
-  // The run shows its progress (and asks about missing voices) where
-  // "Last opp alle godkjente" sits, near the top of the page.
+  // The run shows its progress (and asks about missing voices) near the top
+  // of the page.
   const upload = (pages: SyncPages) => {
     void startBulkSync(uploadable, !selection.sessionCaptured, pages)
     selection.clear()
@@ -154,13 +141,11 @@ export function SelectionBar() {
   return (
     <SelectionBarView
       count={count}
-      approvable={approvable.length}
       uploadable={uploadable.length}
       uploadDisabledReason={bulkBusy ? "En opplasting til Styreportalen kjører allerede" : null}
       busy={pending ? action : null}
       error={error}
       onMerge={merge}
-      onApprove={approve}
       onUpload={upload}
       onCancel={() => {
         setError(null)

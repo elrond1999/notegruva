@@ -887,3 +887,60 @@ it("prefers sharp copies of one voice while honouring manual selection", () => {
   expect(primary({ ...soft, placedByHand: true })).toBe("a")
   expect(primary({ ...soft, approvedAtMs: 1 })).toBe("a")
 })
+
+describe("executeVoiceDedupeStage: a clipped copy loses to a whole one", () => {
+  // Two scans of one page of *Highlights From GREASE*: the earlier one is a
+  // photocopy cut on the left before scanning, so the scanner saw no cut.
+  const whole = ["Highlights From GREASE", "B TENOR SAXOPHONE", "Arranged by PAUL MURTHA", "Highlights from Grease - 1"]
+  const clipped = ["ighlights From GREASE", "ENOR SAXOPHONE", "Arranged by PAUL MURTH", "hlights from Grease - 1"]
+  const text = "Fast Rock Moderately Born To Hand Jive"
+  const pages = () => [
+    { ...file("cut", "tenor sax", text, { sortOrder: 1, imageHash: "0000000000000000" }), edgeLines: clipped },
+    { ...file("whole", "tenor sax", text, { sortOrder: 2, imageHash: "0000000000000001" }), edgeLines: whole },
+  ]
+
+  it("makes the whole copy the primary although it came later", () => {
+    const { duplicates } = executeVoiceDedupeStage({ files: pages() })
+    expect(duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["cut", "whole"]])
+  })
+
+  it("keeps a copy a member approved, clipped or not", () => {
+    const files = pages()
+    files[0] = { ...files[0], approvedAtMs: 5 }
+    const { duplicates } = executeVoiceDedupeStage({ files })
+    expect(duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["whole", "cut"]])
+  })
+})
+
+describe("executeVoiceDedupeStage: a copy written on in pencil loses to a clean one", () => {
+  const whole = ["Highlights From GREASE", "B TENOR SAXOPHONE", "Arranged by PAUL MURTHA", "Highlights from Grease - 1"]
+  const clipped = ["ighlights From GREASE", "ENOR SAXOPHONE", "Arranged by PAUL MURTH", "hlights from Grease - 1"]
+  const text = "Fast Rock Moderately Born To Hand Jive"
+  const pages = () => [
+    { ...file("marked", "tenor sax", text, { sortOrder: 1, imageHash: "0000000000000000" }), edgeLines: whole, pencil: 661 },
+    { ...file("clean", "tenor sax", text, { sortOrder: 2, imageHash: "0000000000000001" }), edgeLines: whole, pencil: 0 },
+  ]
+  const pairs = (files: ReturnType<typeof pages>) =>
+    executeVoiceDedupeStage({ files }).duplicates.map((d) => [d.fileId, d.duplicateOfId])
+
+  it("makes the clean copy the primary although it came later", () => {
+    expect(pairs(pages())).toEqual([["marked", "clean"]])
+  })
+
+  it("keeps a copy a member approved, pencil or not", () => {
+    const files = pages()
+    files[0] = { ...files[0], approvedAtMs: 5 }
+    expect(pairs(files)).toEqual([["clean", "marked"]])
+  })
+
+  it("keeps a whole copy with pencil over a clean copy that is clipped", () => {
+    const files = pages()
+    files[1] = { ...files[1], edgeLines: clipped }
+    expect(pairs(files)).toEqual([["clean", "marked"]])
+  })
+
+  it("changes nothing when the pencil was not measured", () => {
+    const files = pages().map(({ pencil: _pencil, ...f }) => f)
+    expect(pairs(files)).toEqual([["clean", "marked"]])
+  })
+})

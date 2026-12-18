@@ -19,6 +19,11 @@ export interface MarginLine {
   text: string
   /** The page edge the strip was cut from. */
   side: "left" | "right"
+  /** The middle of the line, down the page, and how far along the edge it
+   *  runs (page pixels). Absent when OCR gave no place, and on lines stored
+   *  before 2026-12-11. */
+  centerY?: number
+  height?: number
 }
 
 /** OCR reads these for digits in the faint print: "0n0049457",

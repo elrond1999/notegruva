@@ -363,6 +363,36 @@ describe("executeAnalyzeStage", () => {
       const slots = result.overviewInstruments.map((i) => `${i.name} ${i.voice}`)
       expect(slots).toEqual(expect.arrayContaining(["flute 1", "trumpet 1", "trombone 1", "tuba 1", "clarinet 3"]))
     })
+
+    describe("the info sheet of a flex series", () => {
+      const sheet = [
+        "FLEX-4",
+        "Flex 4 - Quartet Series",
+        "Instrumentation",
+        "Part 1",
+        "1. Flute, 2. Oboe",
+        "Part 2",
+        "Clarinet",
+        "Part 3",
+        "Alto Saxophone",
+        "Part 4",
+        "Bassoon",
+      ].join("\n")
+
+      it("expects no voices", async () => {
+        const result = await executeAnalyzeStage({ files: [makeFile("sheet", sheet, { imageType: "sheet" })] })
+        expect(result.pages[0].pageType).toBe("overview")
+        expect(result.overviewInstruments).toEqual([])
+      })
+
+      it("does not keep a score from giving the expected voices", async () => {
+        const result = await executeAnalyzeStage({
+          files: [makeFile("sheet", sheet, { imageType: "sheet" }), makeFile("score", score, { imageType: "sheet" })],
+        })
+        expect(result.overviewInstruments.map((i) => i.name)).toEqual(expect.arrayContaining(["trumpet", "tuba"]))
+        expect(result.overviewInstruments.map((i) => i.name)).not.toContain("bassoon")
+      })
+    })
   })
 
   it("strips the page-clef fallback from cover-page instrument contributions without OCR clef markers", async () => {
@@ -1353,6 +1383,35 @@ describe("page within the part", () => {
     // A lone margin number orders pages; it does not keep two scans apart.
     expect(byId("p2")?.pageIndex).toBeUndefined()
   })
+
+  it("reads the song numbers of a song book page, and no tempo mark as a bar number", async () => {
+    const rawLines = [
+      ["18 Christmas Songs", 60],
+      ["Flute", 120],
+      ["5. Stille Nacht", 400],
+      ["Arr.: Jan Petter Hansen", 440],
+      ["= 92", 480],
+      ["6. Det kimer nå til julefest", 1200],
+      ["Andante = 84", 1260],
+    ].map(([text, centerY]) => ({ text: String(text), centerY: Number(centerY), height: 24 }))
+    const top = rawLines.filter((l) => l.centerY < 300)
+    const result = await executeAnalyzeStage({
+      files: [
+        {
+          fileId: "book",
+          ocrText: top.map((l) => l.text).join("\n"),
+          lines: top,
+          rawLines,
+          pageHeight: 2000,
+          isDuplicate: false,
+          imageType: "sheet",
+        },
+      ],
+    })
+    const page = result.pages.find((p) => p.fileId === "book")
+    expect(page?.pageOrder?.songs).toEqual([5, 6])
+    expect(page?.pageOrder?.bar).toBeUndefined()
+  })
 })
 
 describe("a label the scanner cut at the left edge", () => {
@@ -1397,6 +1456,25 @@ describe("a label the scanner cut at the left edge", () => {
     })
     expect(voiceOf(result, "cut")).toBe("clarinet 3 Bb")
     expect(result.pages.find((p) => p.fileId === "cut")).toMatchObject({ group: "klarinett" })
+  })
+
+  it("names a page read only as a saxophone by its cut word (Highlights From GREASE)", async () => {
+    const result = await executeAnalyzeStage({
+      files: [
+        part("alto", "E ALTO SAXOPHONE 1"),
+        part("tenor", "B TENOR SAXOPHONE"),
+        part("bari", "E BARITONE SAXOPHONE"),
+        part("cut", "ARITONE SAXOPHONE"),
+      ],
+    })
+    expect(result.pages.find((p) => p.fileId === "cut")).toMatchObject({ instrument: "baritone sax", key: "Eb" })
+  })
+
+  it("keeps a plain saxophone when its cut word fits no voice of the set", async () => {
+    const result = await executeAnalyzeStage({
+      files: [part("alto", "E ALTO SAXOPHONE 1"), part("cut", "ARITONE SAXOPHONE")],
+    })
+    expect(result.pages.find((p) => p.fileId === "cut")).toMatchObject({ instrument: "saxophone" })
   })
 
   it("leaves the page alone when two voices fit", async () => {

@@ -34,6 +34,7 @@ describe.skipIf(!hasTestDb)("studio library", () => {
     connectTestDb()
     vi.stubEnv("NOTESTUDIO_ENABLED", "true")
     vi.stubEnv("APP_URL", "https://example.org")
+    vi.stubEnv("FLY_APP_NAME", "notegruva-elrond1999")
     vi.stubEnv("OPENAI_API_KEY", "fake")
   })
   afterAll(async () => {

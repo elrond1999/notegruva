@@ -22,6 +22,12 @@ export interface ScoreLayout {
   /** The staves are numbered parts of a flex arrangement: "1 in C" to "5 in
    *  C" (then "1." to "5."), or "PART 1" to "PART 5", down the left margin. */
   partStaves: boolean
+  /** The page is the info sheet of a flex series: it describes the series and
+   *  charts which instruments may play each numbered part. */
+  seriesSheet: boolean
+  /** How many numbered parts a flex score's staves or a series' info sheet
+   *  name. */
+  partCount?: number
 }
 
 export const NO_SCORE_LAYOUT: ScoreLayout = {
@@ -29,6 +35,7 @@ export const NO_SCORE_LAYOUT: ScoreLayout = {
   staffLabels: false,
   scoreHeading: false,
   partStaves: false,
+  seriesSheet: false,
 }
 
 /** Headings publishers print over an instrument list. In prod on 2026-11-17
@@ -92,6 +99,18 @@ const PART_STAFF_LABELS = [
  *  movements. */
 const MIN_PART_STAVES = 4
 
+/** A part number in the chart of a flex series' info sheet ("Part 3"), also
+ *  with OCR text in front of it. "Part 3 in F" is a part page's own label. */
+const CHART_PART = /(?:^|\s)part\s*([1-9])[a-c]?\b(?!\s*in\b)/giu
+
+/** A line that names a flex series: "Flex 7 - Septet Series", "der Flex 4
+ *  Serie", "Flex7-Serie". */
+export const FLEX_SERIES_LINE = /\bflex.*\bserien?s?\b/iu
+
+/** A copy count in a list that groups its lines by part ("8 - Flute" under
+ *  "Part 1"): those lines are sheets the set holds. */
+const CHART_COPY_COUNT = /^\d{1,2}\s*[-–]\s*\p{L}/u
+
 /** Part numbers of one score start within this many line heights. */
 const PART_STAFF_COLUMN_HEIGHTS = 3
 
@@ -120,12 +139,42 @@ export function readScoreLayout(
     const y = yPositions?.[i]
     return y !== undefined && y < SCORE_HEADING_BAND && SCORE_HEADING.test(l)
   })
+  const seriesSheet = isSeriesSheet(trimmed)
+  const staves = partStaffCount(trimmed, geometry)
+  // The chart of a sheet goes on to "Part 8", the percussion, so the number
+  // in the series' name is what counts ("Flex-7").
+  const partCount = seriesSheet ? seriesPartCount(trimmed) : staves || undefined
   return {
     instrumentList,
     staffLabels: hasStaffLabels(trimmed, matched, geometry),
     scoreHeading,
-    partStaves: hasPartStaves(trimmed, geometry),
+    partStaves: staves > 0,
+    seriesSheet,
+    ...(partCount ? { partCount } : {}),
   }
+}
+
+/**
+ * Whether the page is the info sheet of a flex series. Told by its text alone:
+ * the chart's part numbers and names can stand down the left margin like a
+ * score's staff labels, so the other flags say nothing here. A flex score has
+ * no "Instrumentation" heading, and a real list grouped by part (Hal Leonard
+ * Flex-Band) counts copies.
+ */
+function isSeriesSheet(lines: readonly string[]): boolean {
+  if (!lines.some((l) => LIST_HEADING.test(l)) || !lines.some((l) => FLEX_SERIES_LINE.test(l))) return false
+  if (lines.filter((l) => CHART_COPY_COUNT.test(l)).length >= MIN_LIST_COUNT_LINES) return false
+  const parts = new Set(lines.flatMap((l) => [...l.matchAll(CHART_PART)].map((m) => Number(m[1]))))
+  return Array.from({ length: MIN_PART_STAVES }, (_, i) => i + 1).every((n) => parts.has(n))
+}
+
+/** "Flex-7" and "Flex 4 Serie" name the number of parts. */
+function seriesPartCount(lines: readonly string[]): number | undefined {
+  for (const line of lines) {
+    const count = /\bflex[\s-]*([2-9])(?!\d)/iu.exec(line)?.[1]
+    if (count) return Number(count)
+  }
+  return undefined
 }
 
 interface LabelBox {
@@ -210,11 +259,11 @@ function hasStaffLabels(
   return median(gaps) >= STAFF_GAP_HEIGHTS
 }
 
-/** Whether the parts 1, 2, 3 and 4 (or more) stand in order down the left
- *  margin, a staff apart. */
-function hasPartStaves(lines: readonly string[], geometry: LineGeometry | undefined): boolean {
+/** How many numbered parts stand in order down the left margin, a staff
+ *  apart, from part 1. 0 when they are fewer than four. */
+function partStaffCount(lines: readonly string[], geometry: LineGeometry | undefined): number {
   const placed = lineBoxes(lines, geometry)
-  if (!placed) return false
+  if (!placed) return 0
   const { boxes, width } = placed
   const labels = lines
     .flatMap((line, i) => {
@@ -223,8 +272,8 @@ function hasPartStaves(lines: readonly string[], geometry: LineGeometry | undefi
       return box && number !== undefined && box.left < LEFT_MARGIN * width ? [{ number, ...box }] : []
     })
     .sort((a, b) => a.y - b.y)
-  return labels.some((first) => {
-    if (first.number !== 1) return false
+  const runs = labels.map((first) => {
+    if (first.number !== 1) return 0
     let last = first
     for (const label of labels) {
       if (label.number !== last.number + 1) continue
@@ -232,8 +281,9 @@ function hasPartStaves(lines: readonly string[], geometry: LineGeometry | undefi
       if (Math.abs(label.left - first.left) > PART_STAFF_COLUMN_HEIGHTS * first.h) continue
       last = label
     }
-    return last.number >= MIN_PART_STAVES
+    return last.number >= MIN_PART_STAVES ? last.number : 0
   })
+  return Math.max(0, ...runs)
 }
 
 function partNumber(line: string): number | undefined {

@@ -14,7 +14,6 @@ vi.mock("./ingest-files", () => ({
   loadIngestFiles: vi.fn(async () => []),
   hasPartToSend: vi.fn(async () => true),
 }))
-vi.mock("@/lib/note-set-approval", () => ({ isApprovalCurrent: vi.fn(async () => true) }))
 vi.mock("@/lib/metrics/external", async (original) => ({
   ...(await original<typeof import("@/lib/metrics/external")>()),
   recordExternalVoices: vi.fn(),
@@ -23,6 +22,7 @@ vi.mock("@/lib/metrics/external", async (original) => ({
 const { answerBulkRun, bulkQueueItems, cancelBulkRun, readOrgBulkRun, runBulkCheck, startBulkCheck } = await import(
   "./bulk-sync.js"
 )
+const { takeNextCheck } = await import("./check-queue.js")
 const { readSyncRequest, stopSyncQueueTimers } = await import("./sync-queue.js")
 const { loadActivity } = await import("../activity.js")
 
@@ -39,7 +39,7 @@ const NO_ARCHIVE = { state: "ok", voices: null, voicesIncomplete: null, archive:
 const WITH_ENTRY = { ...NO_ARCHIVE, archive: { entries: [ENTRY], complete: true } }
 
 async function ready(title: string, patch: Partial<typeof noteSets.$inferInsert> = {}): Promise<string> {
-  return seedNoteSet({ orgId: ORG, title, pipelineStatus: "done", approvedAt: new Date(), ...patch })
+  return seedNoteSet({ orgId: ORG, title, pipelineStatus: "done", ...patch })
 }
 
 async function row(id: string) {
@@ -207,9 +207,19 @@ describe.skipIf(!hasTestDb)("stored bulk upload", () => {
     expect((await stored())?.id).toBe(again?.id)
   })
 
+  it("lets one machine take the run, once", async () => {
+    const sets = await threeSets()
+    await checking(sets)
+    expect(await takeNextCheck()).toMatchObject({ kind: "bulk", orgId: ORG })
+    expect(await takeNextCheck()).toBeNull()
+    // Taken, so it counts as running and no second run starts.
+    expect(await startBulkCheck(ORG, await rows(sets.map((s) => s.id)), "all")).toBeNull()
+  })
+
   it("replaces a check that lost its machine", async () => {
     const sets = await threeSets()
-    await checking(sets, { startedAt: new Date(Date.now() - CHECK_STALE_MS - 1_000).toISOString() })
+    const long = new Date(Date.now() - CHECK_STALE_MS - 1_000).toISOString()
+    await checking(sets, { startedAt: long, takenAt: long } as Partial<BulkSyncRun>)
     expect((await readOrgBulkRun(ORG))?.state).toBe("failed")
     readPortal.mockResolvedValue(WITH_ENTRY)
     const again = await startBulkCheck(ORG, await rows(sets.map((s) => s.id)), "all")

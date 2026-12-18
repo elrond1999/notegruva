@@ -14,7 +14,7 @@ export { SharpImageOps, getImageOps, registerImageOps } from "./ops.js"
 export { computeDHash, hammingDistance, DHASH_THRESHOLD } from "./dhash.js"
 
 // Preview generation.
-export { generatePreview, toBrowserImage } from "./preview.js"
+export { generatePreview, generateDisplay, DISPLAY_WIDTH, DISPLAY_QUALITY, toBrowserImage } from "./preview.js"
 
 // NCC template matching.
 export {
@@ -43,6 +43,9 @@ export type { PhotoRegion, PhotoDetectionResult } from "./detect-photos.js"
 // Enclosed-glyph (circle/box-framed letter) candidate detection.
 export { findEnclosedGlyphCandidates, eraseLineRuns, isEnclosedRegion } from "./enclosed-glyphs.js"
 export type { EnclosedGlyphCandidate } from "./enclosed-glyphs.js"
+
+// Pencil marks on a page (which copy of a page is clean).
+export { PENCIL_ANALYSIS_WIDTH, measurePencil, pencilStrokePixels } from "./pencil.js"
 
 // Staves of a part page and their length (staff width).
 export { STAFF_ANALYSIS_WIDTH, detectStaves, measureStaffWidth, staffLineRow, staffWidth } from "./staves.js"

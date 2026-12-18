@@ -8,11 +8,14 @@
  * then has the server make the image the old way (`applyImageEdit`).
  */
 import {
+  DISPLAY_QUALITY,
   IMAGE_EDIT_FIELDS,
   MAX_CANVAS_PIXELS,
+  MAX_DISPLAY_UPLOAD_BYTES,
   MAX_EDIT_UPLOAD_BYTES,
   MAX_PREVIEW_UPLOAD_BYTES,
   PREVIEW_QUALITY,
+  displaySize,
   drawTransform,
   editRegion,
   previewSize,
@@ -55,6 +58,8 @@ export interface RenderedEdit {
   /** The 600 px preview: WebP, or PNG where the browser can not write WebP
    *  (Safari); the server turns that one into WebP. */
   preview: Blob
+  /** The 1600 px display image for the lightbox, WebP or PNG like the preview. */
+  display: Blob
   size: Size
 }
 
@@ -146,7 +151,7 @@ function freeCanvas(canvas: HTMLCanvasElement | undefined): void {
 }
 
 /** Draws the edit of a loaded `<img>` at its full natural size, plus the
- *  preview. */
+ *  display image and the preview. */
 export async function renderImageEdit(
   image: HTMLImageElement,
   edit: ImageEdit,
@@ -157,6 +162,7 @@ export async function renderImageEdit(
   if (region.width * region.height > MAX_CANVAS_PIXELS) return "too-big"
 
   let full: HTMLCanvasElement | undefined
+  let mid: HTMLCanvasElement | undefined
   let small: HTMLCanvasElement | undefined
   try {
     const made = makeCanvas(region)
@@ -167,17 +173,27 @@ export async function renderImageEdit(
     if (!cleaned || cleaned.type !== "image/png") return "encode-failed"
     if (cleaned.size > MAX_EDIT_UPLOAD_BYTES) return "upload-too-big"
 
+    const d = displaySize(region)
+    const madeMid = makeCanvas(d)
+    if (!madeMid) return "no-canvas"
+    mid = madeMid.canvas
+    madeMid.ctx.imageSmoothingEnabled = true
+    madeMid.ctx.imageSmoothingQuality = "high"
+    madeMid.ctx.drawImage(full, 0, 0, d.width, d.height)
+    // Its memory back before the next canvas: Safari's budget is small.
+    freeCanvas(full)
+    const display = await toSmallBlob(mid, DISPLAY_QUALITY, MAX_DISPLAY_UPLOAD_BYTES)
+    if (!display) return "encode-failed"
+
     const p = previewSize(region)
     const madeSmall = makeCanvas(p)
     if (!madeSmall) return "no-canvas"
     small = madeSmall.canvas
     madeSmall.ctx.imageSmoothingEnabled = true
     madeSmall.ctx.imageSmoothingQuality = "high"
-    madeSmall.ctx.drawImage(full, 0, 0, p.width, p.height)
-    // A browser that can not write WebP (Safari) quietly writes PNG instead.
-    let preview = await toBlob(small, "image/webp", PREVIEW_QUALITY)
-    if (preview && preview.type !== "image/webp") preview = await toBlob(small, "image/png")
-    if (!preview || preview.size > MAX_PREVIEW_UPLOAD_BYTES) return "encode-failed"
+    madeSmall.ctx.drawImage(mid, 0, 0, p.width, p.height)
+    const preview = await toSmallBlob(small, PREVIEW_QUALITY, MAX_PREVIEW_UPLOAD_BYTES)
+    if (!preview) return "encode-failed"
     const sample = sampleSource(image)
     let drawn: Uint8ClampedArray
     try {
@@ -186,11 +202,20 @@ export async function renderImageEdit(
       return "encode-failed"
     }
     if (!sample || drawingFailed(drawn, sample)) return "draw-failed"
-    return { cleaned, preview, size: { width: region.width, height: region.height } }
+    return { cleaned, preview, display, size: { width: region.width, height: region.height } }
   } finally {
     freeCanvas(full)
+    freeCanvas(mid)
     freeCanvas(small)
   }
+}
+
+/** A small image as WebP, or as PNG where the browser can not write WebP
+ *  (Safari quietly writes PNG instead). Null when it fails or is over `max`. */
+async function toSmallBlob(canvas: HTMLCanvasElement, quality: number, max: number): Promise<Blob | null> {
+  let blob = await toBlob(canvas, "image/webp", quality)
+  if (blob && blob.type !== "image/webp") blob = await toBlob(canvas, "image/png")
+  return blob && blob.size <= max ? blob : null
 }
 
 /** The form `storeImageEdit` reads. */
@@ -209,6 +234,11 @@ export function imageEditForm(
     IMAGE_EDIT_FIELDS.preview,
     rendered.preview,
     rendered.preview.type === "image/webp" ? "preview.webp" : "preview.png",
+  )
+  form.set(
+    IMAGE_EDIT_FIELDS.display,
+    rendered.display,
+    rendered.display.type === "image/webp" ? "display.webp" : "display.png",
   )
   return form
 }

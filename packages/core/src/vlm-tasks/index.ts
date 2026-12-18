@@ -3,6 +3,11 @@
  * (the caller owns *what we ask*); the model that answers comes from
  * `@notegruva/vlm`'s registry (`VLM_PROVIDER`), so a different VLM can serve the
  * same task unchanged. This is the package's active swap seam.
+ *
+ * These tasks send the page image, so the model is one on our own machines:
+ * a page never goes to a model vendor (docs/spec/organizations.md, *Model
+ * vendors get text, never a page*). No such model is installed, so today
+ * both tasks answer `null`.
  */
 import { getImageOps } from "@notegruva/image"
 import { aiAllowed, getVlmProvider, type VlmProvider, type VlmReply, type VlmRequest } from "@notegruva/vlm"
@@ -35,7 +40,6 @@ async function transcribeRecorded(
       { task, provider: provider.name, model: reply.model, serviceTier: reply.serviceTier, usage: reply.usage },
       performance.now() - start,
       reply.text !== null,
-      "Provider returned no usable text",
     )
     return reply
   } catch (err) {
@@ -107,8 +111,9 @@ Respond with ONLY a JSON array of the letter strings, in top-to-bottom order. Ex
 Output the JSON array on a single line, no commentary, no markdown fences.`
 
 /**
- * The Anthropic API resamples any image down to ~1.15 megapixels (and a
- * 1568px long edge) server-side before the model sees it. On a full
+ * For a provider without `fullResolution`: a model that resamples any image
+ * down to ~1.15 megapixels (and a 1568px long edge) before it reads it, as
+ * the vendor model this was measured on did (removed 2026-12-15). On a full
  * portrait sheet-music page that leaves a circled rehearsal letter ~25px
  * tall — small enough that the model deterministically misreads marginal
  * glyphs (observed on Loch Lomond's bass-clef baritone page 2: circled K
@@ -174,7 +179,7 @@ async function prepareRehearsalBands(imageBuffer: Buffer): Promise<Buffer[]> {
 }
 
 /** Parse one VLM reply into validated single uppercase letters. Models that
- *  think (Haiku 5.5) sometimes reason in prose before the array despite the
+ *  think sometimes reason in prose before the array despite the
  *  prompt, so when the whole reply isn't JSON the LAST bracketed array wins;
  *  dropping such a reply would read downstream as "this page has no letters". */
 export function parseRehearsalReply(raw: string | null): string[] {
@@ -207,46 +212,20 @@ function parseJsonArray(text: string): unknown[] | null {
 }
 
 /**
- * Minimum spacing between rehearsal VLM calls, process-wide. Two banded
- * high-resolution images cost ~1.6k input tokens each; with concurrent
- * pages in flight the unthrottled fan-out saturated the org's per-minute
- * token budget on Haiku and the resulting 429s silently wiped letters from
- * a third of a production run. 3s spacing bounds the task to ~20 calls/min
- * (~32k tokens/min), under the 50k/min budget with headroom for the other
- * vision tasks. Local-first detection makes these calls rare anyway.
- */
-function rehearsalVlmGapMs(): number {
-  const raw = Number(process.env.REHEARSAL_VLM_MIN_GAP_MS ?? 3000)
-  return Number.isFinite(raw) && raw >= 0 ? raw : 3000
-}
-
-let nextVlmSlot = 0
-
-/** Wait for this process's next rehearsal-VLM slot (simple call spacing). */
-async function awaitRehearsalVlmSlot(): Promise<void> {
-  const now = Date.now()
-  const slot = Math.max(now, nextVlmSlot)
-  nextVlmSlot = slot + rehearsalVlmGapMs()
-  if (slot > now) await new Promise((resolve) => setTimeout(resolve, slot - now))
-}
-
-/**
  * Ask the active VLM to enumerate the circled/boxed rehearsal letters on a
  * page. Large pages are split into two overlapping high-resolution bands
  * (see `prepareRehearsalBands`) and the per-band letters are unioned in
  * top-to-bottom order — unless the provider declares `fullResolution`
- * (no server-side resample to work around), in which case the page goes
- * as one image; Gemini reads the eval set 28/28 that way, matching the
- * banded Anthropic path.
+ * (no resample to work around), in which case the page goes as one image.
  *
- * Returns `null` when AI is unavailable, disallowed, or any reply has no
- * usable text. Provider/API errors
+ * Returns `null` when no provider is installed or the work may not use AI
+ * (`aiAllowed`). Provider errors
  * PROPAGATE — including when only ONE band's call fails, since half a
  * page's letters would read downstream as "the other half's marks are
  * missing" and trip a false missing-pages flag. The caller decides what a
  * failure means (`detectRehearsalMarks` maps it to "letters unknown");
- * swallowing errors here is what previously let rate-limit storms
- * masquerade as letterless pages.
+ * swallowing errors here is what once let failed calls masquerade as
+ * letterless pages.
  */
 export async function detectRehearsalMarksWithVision(
   imageBuffer: Buffer,
@@ -266,9 +245,8 @@ export async function detectRehearsalMarksWithVision(
     }
   }
 
-  const replies: string[] = []
+  const replies: Array<string | null> = []
   for (const band of bands) {
-    await awaitRehearsalVlmSlot()
     const reply = await transcribeRecorded(
       provider,
       "rehearsal-marks",

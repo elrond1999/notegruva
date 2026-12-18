@@ -67,6 +67,15 @@ voice list". Treat them like failures.
   composer or arranger (the portal reloads people, `setPersonsThunk` in the console). Then
   `setChecked(false)` fails with "Clicking the checkbox did not change its state" (2026-12-02,
   bundle `546d6e30-…`). Not a portal UI change: the entry was never saved, so a retry is safe.
+- "Why does the question say this voice is replaced?" (or: which voice is "1 erstattes"): run
+  `npx tsx --tsconfig apps/web/tsconfig.json .claude/skills/diagnose/resync-preview.mts "<set title>"`.
+  It plans against the set's record as the check does and prints the question's lines, read-only.
+  The reason comes from `whyChanged` (`notefil-plan.ts`) and the words from
+  `app/_components/sync-changes-text.ts`. A part uploaded since 2026-12-15 has `sent` on its record
+  (each page's id and hash), so the reason is exact per page. An older record has only the
+  fingerprint: "same pages, new order" is still found (the pages in scan order give the old
+  fingerprint), anything else reads "en eller flere sider er endret" or the page count. A check
+  stored before that date has no `why` and shows only the count.
 - "The portal did not accept some voices" with no failed sync: the main upload button sends
   only approved pages (2026-12-01: only voices with every page approved; since 2026-12-02 each
   voice with its approved pages, held back when none is approved or the archive file is longer). Compare `note_sets.external_parts` (what

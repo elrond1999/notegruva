@@ -12,11 +12,12 @@ The `BlobStorage` interface (`apps/web/src/lib/storage/types.ts`) provides:
 - `read(fileId, category)` → Buffer
 - `getUrl(fileId, category)` → URL without uploading
 - `deleteByUrls(urls)` → delete specific blobs
-- `serve(url)` → HTTP Response (redirect for S3, stream for local)
+- `serve(url)` → HTTP Response (redirect to a signed link for S3, stream for local)
+- `signedUrl(url, version)` → a link a browser may load for a limited time (S3 only; local storage has none, and callers use the image route)
 
 ### Blob categories
 
-Each page produces up to four blobs (keyed by file id), plus one shared per-upload `source` blob for PDFs (keyed by `sourceId`):
+Each page produces several blobs (keyed by file id), plus one shared per-upload `source` blob for PDFs (keyed by `sourceId`):
 
 | Category | Content | Format |
 |----------|---------|--------|
@@ -26,8 +27,10 @@ Each page produces up to four blobs (keyed by file id), plus one shared per-uplo
 | `raw-preview` | Small preview of the raw scan | WebP, 600px width |
 | `cleaned` | Processed image after orient + clean | PNG |
 | `preview` | Small preview of the cleaned image | WebP |
+| `display` | The cleaned image at screen size, for the lightbox: at most 1,600 px wide, never enlarged. Made with the preview, recorded in `files.display_blob_url`. A page without one shows `cleaned` | WebP, quality 85 |
 | `bars` | The bar facts the OMR service read from the page (see *Batch ingestion* → *Matching by music*). A reduced copy of the notes: never printed by tooling | JSON |
 | `source` | The original uploaded PDF, stored once and shared by all its page rows (source-PDF fan-out) | PDF |
+| `download` | Temporary PDF or ZIP under a random key independent of the job ID. Swept by the gateway after 15 minutes. | opaque (`.bin`) |
 
 ### Original scans
 
@@ -43,9 +46,10 @@ The lightbox's more-actions menu offers "Vis original" to any member while `hasO
 ### S3 provider (production)
 
 - Bucket with configurable region and path prefix.
-- Public URLs: `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/<category>/<fileId>.<ext>`.
-- Reads via HTTP fetch (with 30s timeout). Writes via `PutObjectCommand`.
-- `serve()` returns a 302 redirect to the S3 URL.
+- The bucket is private: *Block public access* is on and there is no public-read policy, so an object's address alone opens nothing. The notes are licensed; a page must never be readable without a login.
+- Object addresses: `https://<bucket>.s3.<region>.amazonaws.com/<prefix>/<category>/<fileId>.<ext>`. The `files.*_blob_url` columns store them as keys, not as links a browser may use.
+- Reads via `GetObjectCommand` (with 30s timeout), writes via `PutObjectCommand`, both with the app's credentials. Operator scripts and diagnose tools that read a page by its address use the same reader (`readBlobUrl`), never a plain fetch.
+- `signedUrl()` presigns a `GetObject` for the 12-hour window the current time falls in, valid for 24 hours, with the version token signed in. `serve()` returns a 302 redirect to it.
 
 ### Local provider (development)
 
@@ -67,14 +71,18 @@ PostgreSQL, accessed via Drizzle ORM over **node-postgres** (a bounded `pg.Pool`
 
 Core tables: `note_sets`, `files`, `stage_runs`. See `docs/use-cases.md` for the full data model. The schema is defined in `apps/web/src/db/schema.ts`.
 
+`note_exports` (0041) records a short-lived request for a set and organization. It holds the format, optional part, selection hash, status, output blob ID and expiry. Workers claim pending rows with `SKIP LOCKED`. Download access ends 15 minutes after enqueueing, even if the storage sweep has yet to run.
+
 The email ingestion channel adds `org_inboxes` (one inbound address per org), `email_deliveries` (the log of every inbound message, incl. its held-attachment state and any share links found in the body), and `org_allowed_senders` (addresses approved beyond WorkOS membership). Like `stage_timings`, `email_deliveries` carries **no foreign keys** — see *Email ingestion*, *The delivery log*.
 
-Batch ingestion adds `ingest_batches` (one row per session: channel, quiet time, title hint, the sets it produced, notification state), `ingest_batch_documents` (each uploaded file and the first `sort_order` it landed at), and on `note_sets`: `ingest_batch_id`, `ingest_title` (the OCR title grouping matched on), `review_reason` / `review_candidates` (the "Trenger tilsyn" state), `pages_added_at` and `duplicate_checked_at` (see *After analysis*). SFTP adds `sftp_accounts` (one write-only login per org). Demo orgs add `org_usage` (note sets ever made per org; see *Demo orgs*). See *Batch ingestion* and *SFTP ingestion*. The note set status adds `voice_summary`, `approved_at` and `approved_by` on `note_sets`; see *Note set status*. Rescans add `rescan_requested_at` and `rescan_requested_by` on `files`; see *Note set status* → *Rescans*. Page review adds `page_approved_at` and `page_approved_by` on `files`; see *Note set status* → *Page review*. Taking a page off its voice adds `voice_unassigned_at` on `files`; see *Processing pipeline* → *Dedupe*. The hand-over to a new scan adds `handed_over_to_id` on `files`; see the same section.
+Batch ingestion adds `ingest_batches` (one row per session: channel, quiet time, title hint, the sets it produced, notification state), `ingest_batch_documents` (each uploaded file and the first `sort_order` it landed at), and on `note_sets`: `ingest_batch_id`, `ingest_title` (the OCR title grouping matched on), `review_reason` / `review_candidates` (the "Trenger tilsyn" state), `pages_added_at` and `duplicate_checked_at` (see *After analysis*). SFTP adds `sftp_accounts` (one write-only login per org). Demo orgs add `org_usage` (note sets ever made per org; see *Demo orgs*). See *Batch ingestion* and *SFTP ingestion*. The note set status adds `voice_summary` on `note_sets`; see *Note set status*. (`approved_at` and `approved_by` are still in the table but no code reads them; they are dropped in a later release.) Rescans add `rescan_requested_at` and `rescan_requested_by` on `files`; see *Note set status* → *Rescans*. Page review adds `page_approved_at` and `page_approved_by` on `files`; see *Note set status* → *Page review*. Taking a page off its voice adds `voice_unassigned_at` on `files`; see *Processing pipeline* → *Dedupe*. The hand-over to a new scan adds `handed_over_to_id` on `files`; see the same section. The pencil measure adds `pencil_marks` on `files` (pixels of pencil strokes on the raw page, null until measured); see *Processing pipeline* → *Dedupe*.
 
 Matching by music adds two tables (*Batch ingestion* → *Matching by music*):
 
 - **`omr_jobs`** (`file_id` primary key with `ON DELETE CASCADE`, `batch_id`, `status` `pending` / `claimed` / `done` / `failed`, `claimed_at`, `attempts`, `error`, `scored_at`, `created_at`): the pages waiting to be read, and the ones that were. A claim older than 5 minutes is given out again, three times at most (`attempts`). `error` is the kind of a failure. `scored_at` says the page's batch has had its verdicts, so the sweep does not make them again.
 - **`music_matches`** (`file_id` primary key and `note_set_id`, both with `ON DELETE CASCADE`, `org_id`, `score`, `next_note_set_id` with `ON DELETE SET NULL`, `next_score`, `placed_at`, `created_at`; one row per page): the set a page's music matched, the next best one, and when the match placed the page (null for a suggestion).
+
+Gathering pages by a line of text adds **`page_gathers`** (`id`, `org_id`, `note_set_id` with `ON DELETE CASCADE`, `texts`, `pages` as a list of `{ fileId, fromNoteSetId }` where null means unsorted, `created_at`, `undone_at`): what **Angre** needs to put the pages back. It does not say who did it. Its rows are deleted with the org's other data.
 
 A separate `stage_timings` table holds the pipeline's performance telemetry (see *Pipeline timing & telemetry* below). It is deliberately kept apart from the valuable data and carries **no foreign keys** — it is append-only diagnostic exhaust that must survive note-set/file deletion and never slow the hot path with referential checks. `note_set_id` / `file_id` are loose references for grouping; indexes cover `stage`, `note_set_id`, and `recorded_at`.
 

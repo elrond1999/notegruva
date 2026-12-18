@@ -34,6 +34,11 @@ export interface Size {
  *  than the image). */
 export const PREVIEW_WIDTH = 600
 export const PREVIEW_QUALITY = 0.8
+/** The lightbox's display image (`generateDisplay` in @notegruva/image: WebP,
+ *  quality 85, never wider than the image). Kept here too, since client code
+ *  can not import the image package. */
+export const DISPLAY_WIDTH = 1600
+export const DISPLAY_QUALITY = 0.85
 
 /**
  * The biggest canvas the browser draws on. iOS Safari refuses a canvas over
@@ -48,6 +53,10 @@ export const MAX_CANVAS_PIXELS = 16_000_000
 export const MAX_EDIT_UPLOAD_BYTES = 40 * 1024 * 1024
 /** The largest preview the browser uploads (a 600 px wide page is well under). */
 export const MAX_PREVIEW_UPLOAD_BYTES = 4 * 1024 * 1024
+/** The largest display image the browser uploads. WebP is about 200 KB; the
+ *  PNG Safari writes instead is a few MB. Room is left under the server
+ *  action's 50 MB body limit beside the cleaned image and the preview. */
+export const MAX_DISPLAY_UPLOAD_BYTES = 6 * 1024 * 1024
 
 /** The form fields of a browser-made edit (`storeImageEdit`). */
 export const IMAGE_EDIT_FIELDS = {
@@ -55,6 +64,7 @@ export const IMAGE_EDIT_FIELDS = {
   edit: "edit",
   cleaned: "cleaned",
   preview: "preview",
+  display: "display",
   /** The page's `updatedAt` (ms) when the editor opened. */
   base: "base",
 } as const
@@ -121,12 +131,17 @@ export function editOutputSize(source: Size, edit: ImageEdit): Size {
 
 /** The preview's size for an image: `PREVIEW_WIDTH` wide, or as it is when
  *  narrower (sharp's `withoutEnlargement`). */
-export function previewSize(image: Size): Size {
-  if (image.width <= PREVIEW_WIDTH) return { width: image.width, height: image.height }
+export function previewSize(image: Size, width: number = PREVIEW_WIDTH): Size {
+  if (image.width <= width) return { width: image.width, height: image.height }
   return {
-    width: PREVIEW_WIDTH,
-    height: Math.max(1, Math.round((image.height * PREVIEW_WIDTH) / image.width)),
+    width,
+    height: Math.max(1, Math.round((image.height * width) / image.width)),
   }
+}
+
+/** The size of the display image `generateDisplay` makes from an image. */
+export function displaySize(image: Size): Size {
+  return previewSize(image, DISPLAY_WIDTH)
 }
 
 /**

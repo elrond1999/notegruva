@@ -4,14 +4,6 @@ Part of the technical specification. The index is `docs/spec.md`.
 
 ## Configuration
 
-### Staging deploys
-
-GitHub Actions deploys changes to app code or deployment configuration on `main` to the staging Fly app. `.github/workflows/staging-deploy.yml` builds `Dockerfile` with `fly.staging.toml`, rolls the web process group, and checks the staging database health endpoint. A manual run can redeploy `main`. Production release setup is deferred.
-
-Store an app-scoped Fly deploy token as `FLY_STAGING_API_TOKEN` in the GitHub `staging` environment. A `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` in that environment keeps server action IDs stable across staging builds. The staging Fly app holds its own database, WorkOS, Tigris and worker secrets.
-
-Staging uses a private Tigris bucket behind `local` storage references, so the web app and on-demand workers share the same blobs. The `library` prefix and existing `local:///` references still address those objects. `NOTEGRUVA_APPROVED_ORGANIZATION_ID` limits app access to active members of the staging organization and disables demo signup.
-
 ### Automated staging sign-in
 
 Run `node apps/web/scripts/staging-check.mjs member` or `admin` with
@@ -47,22 +39,14 @@ to revoke their access independently.
 | `BLOB_PATH_PREFIX` | `development` | Object key prefix in S3 / subdirectory for local storage |
 | `LOCAL_BLOB_DIR` | `../../data/blobs` | Directory for local blob storage |
 | `DEFAULT_STORAGE_MODE` | `remote` | `local` or `remote` — default for new note sets |
-| `TIGRIS_BLOB_BUCKET` | — (Fly secret) | Private Tigris bucket used for `local` storage references when set. |
-| `TIGRIS_ENDPOINT` | `https://t3.storage.dev` | Tigris S3-compatible endpoint. |
-| `TIGRIS_ACCESS_KEY_ID`, `TIGRIS_SECRET_ACCESS_KEY` | — (Fly secrets) | Credentials for the private Tigris bucket. |
-| `NOTEGRUVA_APPROVED_ORGANIZATION_ID` | — (Fly secret) | WorkOS organization whose active members may use the deployment. Setting it also disables demo signup. |
 | `INGEST_CONCURRENCY` | `3` | Max concurrent page work (PDF split → blob/DB writes) in the upload handler |
 | `OCR_CONCURRENCY` | `2` (prod sets `1` in `fly.toml`) | Per-machine drain width — workers in `drainQueue`, and the global cap on concurrent PaddleOCR calls. Each page-pipeline already spawns several multi-threaded OCR subprocesses (orient fires 2 paddle concurrently, plus 2 tesseract only on legible-but-paddle-uncertain pages; extract fans out primary + one 2400 secondary pass), so on the 4-vCPU worker prod runs **`1`**: one page at a time per worker, with fleet-level parallelism doing the scaling (8 workers × 1 page). `4` thrashed the cores (load avg 33, zero completions — see `docs/ocr-vlm-analysis.md`). Memory no longer sets this: since 2026-11-09 two pages at once peak near 1.5 GB, so `2` fits an 8 GB worker; CPU is the open question (about 1.24x pages per worker in a 4-CPU test, see the diagnose skill, *Per-page memory peak*). Only meaningful on the `worker` group (web runs no OCR). |
 | `OMP_NUM_THREADS` | — (prod sets `2` in `fly.toml`) | Caps OpenMP threads per OCR subprocess so the orient paddle pair doesn't fan out to all cores. Honoured by `onnxruntime`/paddle when built with OpenMP. **Tesseract ignores it**: the spawn site hard-sets `OMP_THREAD_LIMIT=1` on its children, because the OpenMP tesseract build collapses under multi-process contention (orient's concurrent 0°/180° pair spin-waited past 120 s on the 4-vCPU worker; single-threaded the pair takes ~1.3 s). Worker-only. |
 | `ORIENT_TESSERACT_TIMEOUT_MS` | `30000` | Hard cap on each secondary orient Tesseract call (`--psm 11` can spin ~2 min/call on dense sheet-music pages); on timeout the child is SIGKILL'd and the call falls back to `[]`. The cap must be generous: the only pages that reach Tesseract are the legible-but-paddle-uncertain rescue band, whose flip hinges on its vote — an earlier 8 s cap (sized to idle-machine cost) fired on every call during a real ingest burst (cold worker boot + paddle model download contention) and shipped sparse continuation pages upside down (Loch Lomond, set `XYcfQek_W6dHc3GLr3F0J`). Post-gate Tesseract runs on a handful of pages per set, so 30 s costs little in the worst case. Timeouts are recorded as `success=false` rows in `stage_timings` (`stage=orient.tesseract`). `0` disables the cap. |
-| `CLAIM_FANOUT_URL` | — (set in prod `fly.toml`) | Flycast address for a provisioned worker pool (e.g. `http://notegruva.flycast:8080`). When on-demand scaling is disabled, this sends claims to the provisioned pool. With both settings unset, the app drains the queue in-process. |
-| `FLY_EPHEMERAL_WORKER_REGION` | — | Enables creation and automatic removal of ingest Machines in the specified Fly region. Requires an app-scoped `MACHINES_API_TOKEN` and `INGEST_CLAIM_TOKEN`. |
-| `FLY_EPHEMERAL_WORKER_CPU_KIND` | `performance` | CPU class for on-demand workers. Set `shared` to use shared CPUs. |
-| `FLY_EPHEMERAL_WORKER_CPUS` | `1` | Number of vCPUs per on-demand worker. |
-| `FLY_EPHEMERAL_WORKER_MEMORY_MB` | `2048` | Memory per on-demand worker in MB. Choose a RAM and CPU combination supported by Fly. |
-| `MACHINES_API_TOKEN` | none (Fly secret) | App-scoped Fly deploy token. Allows the kick to create on-demand workers or start stopped workers in a provisioned pool through the Fly Machines API. Not pulled into `.env.local`. |
-| `MAX_FLEET` | `8` | Maximum worker count requested by intake. Use the provisioned count for a fixed fleet or the desired cap for on-demand workers. Staging sets `4`. |
-| `PAGES_PER_MACHINE` | `10` | Target pages per drainer. Staging starts one worker per 20 outstanding pages, up to `MAX_FLEET`. |
+| `CLAIM_FANOUT_URL` | — (set in prod `fly.toml`) | Worker flycast address (e.g. `http://notegruva.flycast:8080`). **Presence is the dev/prod switch**: set → the kick fans out N claim requests at the worker pool; unset → the kick drains in-process (dev). See *Ingestion: pull queue & autoscale*. |
+| `MACHINES_API_TOKEN` | none (Fly secret in prod) | App-scoped Fly deploy token. When set (with Fly's own `FLY_APP_NAME`), the kick starts stopped workers through the Fly Machines API instead of relying on the proxy (`lib/fleet-scale.ts`). Not pulled into `.env.local`. |
+| `MAX_FLEET` | `8` | Upper bound on concurrent claim requests the kick fires = workers it wakes. Keep == the provisioned worker count. |
+| `PAGES_PER_MACHINE` | `10` | Target pages per drainer; sets how aggressively queue depth (`pending`) maps to fan-out width. |
 | `MAX_PAGE_CRASHES` | `4` | How many times a page's worker may die with it (a stale-claim take-over) before the claim fails the page instead of handing it out again (`lib/ingest-queue.ts`). |
 | `CLAIM_VISIBILITY_TIMEOUT` | `300` (prod sets `90` in `fly.toml`) | Seconds a file may sit `processing` before a sibling worker reclaims it (stale-claim sweep). Must exceed worst-case single-file extract (measured p95 ~17s, max ~41s) but stay small so a reaped/crashed worker's straggler is reclaimed fast — at 300s one stalled page added ~5 min to a 74-page set (`docs/plans/flyio-performance-tuning.md`). |
 | `WORKER_IDLE_EXIT_MS` | `120000` | A worker machine with no page finished (and no warm poke) for this long, and no work running, stops itself. See *Ingestion: pull queue & autoscale* → *Workers own their lifetime*. |
@@ -77,13 +61,7 @@ to revoke their access independently.
 | `SHARED_SHARE` | `1` | Notegruva's part, 0 to 1, of the database and Cloudflare plans. |
 | `DB_POOL_MAX` | `10` | Max connections in each machine's database pool. Fleet budget ≈ `(MAX_FLEET + web machines) × DB_POOL_MAX`; keep under the pooler's limit. |
 | `OCR_PROVIDER` | `paddle` | Selects the `@notegruva/ocr` provider (`paddle` \| `tesseract`). Unknown values fall back to Paddle. |
-| `VLM_PROVIDER` | `anthropic` | Selects the `@notegruva/vlm` provider for vision tasks (`anthropic` \| `gemini` \| `openai`). Unknown values fall back to Anthropic. |
-| `GEMINI_API_KEY` | — | Gates the Gemini VLM provider (`GOOGLE_API_KEY` accepted as fallback). Absent → the provider reports unavailable and vision tasks degrade to no-data. |
-| `GEMINI_MODEL` | `gemini-3.5-flash` | Gemini model id for the VLM provider. |
-| `GEMINI_MEDIA_RESOLUTION` | `high` | Per-image token budget for Gemini vision: `low` \| `medium` \| `high` \| `ultra`. Fine-detail tasks (small circled rehearsal letters on full pages) are the case for `high`/`ultra`. |
-| `OPENAI_API_KEY` | — | Project service-account key for the Luna vision provider. Store it as a Fly secret. |
-| `OPENAI_VLM_SERVICE_TIER` | `standard` | `standard` or `flex`. Unrecognized values disable the OpenAI provider. |
-| `REHEARSAL_VLM_MIN_GAP_MS` | `3000` | Minimum spacing between rehearsal-mark VLM fallback calls, process-wide (~20 calls/min at the default). Bounds the task's input-token rate so a large upload can't saturate the provider's per-minute budget; the local-first detector makes these calls rare. `0` disables (tests). |
+| `VLM_PROVIDER` | (none) | Selects the `@notegruva/vlm` provider for vision tasks: a model on our own machines. None is registered, so unset or unknown means no vision model. |
 | `EMAIL_INGEST_TOKEN` | — | Shared secret the Cloudflare Email Worker presents to `/api/ingest/email`; must equal the Worker's `INGEST_TOKEN`. **Unset → the route fails closed** (503) and no mail is accepted. |
 | `EMAIL_INGEST_DOMAIN` | `post.notegruva.no` | Domain the inbound MX + Email Worker serve. Changing it invalidates every address already handed out. |
 | `EMAIL_INGEST_MAILBOX` | `noter` | Local part of the single Email Routing rule all org mail arrives on; each org's address is `<this>+<token>@<domain>`. Changing it requires changing the Cloudflare rule to match, and invalidates every address already handed out. |
@@ -103,38 +81,6 @@ to revoke their access independently.
 | `SENTRY_ENVIRONMENT` | `NODE_ENV` | Environment name stamped on every Sentry event (`production` in `fly.toml`, and a wrangler var on the email Worker), so one environment's noise can be filtered from another's. |
 | `WORKER_CONCURRENCY` | `4` | Max concurrent jobs in local worker |
 | `WORKER_TARGET` | — | URL for worker to poll (hybrid setup) |
-
-### Staging example for on-demand OCR workers
-
-These are the worker settings in Notegruva's staging Fly configuration. Add them to the app's `[env]` section.
-
-```toml
-[env]
-  FLY_EPHEMERAL_WORKER_REGION = 'fra'
-  FLY_EPHEMERAL_WORKER_CPU_KIND = 'performance'
-  FLY_EPHEMERAL_WORKER_CPUS = '1'
-  FLY_EPHEMERAL_WORKER_MEMORY_MB = '2048'
-  MAX_FLEET = '4'
-  PAGES_PER_MACHINE = '20'
-  OCR_CONCURRENCY = '1'
-  WORKER_IDLE_EXIT_MS = '120000'
-```
-
-The app starts one worker during upload and scales up to four as the queue grows. Each worker processes one page at a time and exits after two idle minutes. Set `MACHINES_API_TOKEN` and `INGEST_CLAIM_TOKEN` as Fly secrets.
-
-### Luna in staging
-
-Add these settings to the staging app's existing `[env]` section and install the project service-account key as the Fly secret `OPENAI_API_KEY`.
-
-```toml
-[env]
-  VLM_PROVIDER = 'openai'
-  OPENAI_VLM_SERVICE_TIER = 'standard'
-```
-
-Confirm that any orgs with AI enabled have agreed to OpenAI before changing provider. Configure **Enforce a hard limit** in the OpenAI project and disable auto-recharge in prepaid billing if the goal is to stay within existing credits. Allow for delayed usage accounting when setting the limit.
-
-Flex can be selected with `OPENAI_VLM_SERVICE_TIER=flex`. Each request has a 30-second timeout and makes one attempt at the selected tier. The app uses its normal local OCR result when vision OCR fails.
 
 ## Diagnostics
 
@@ -190,7 +136,7 @@ Workers (`performance-4x`, the expensive machines) and the `sync` machine stop t
 |---|---|---|---|
 | One worker up for hours | the worker itself (`lib/worker-loop.ts`) | up for `WORKER_UPTIME_ALERT_MS` (2 h): an error, once per process. At `WORKER_MAX_UPTIME_MS` (4 h, plus up to 30 min at random per process so workers booted together do not all stop at once) it stops itself, working or not (its pages go back to the queue), with an error and `stopReason: max-uptime` | Sentry |
 | A worker or sync machine whose own stop did not work | `server.ts` (`lib/machine-lifetime.ts`): a plain timer, started before Next boots, with no database and no queue | up for `MACHINE_MAX_UPTIME_MS` (4 h 45 min): it stops itself whatever it does, with an error and `stopReason: max-lifetime`. Covers a machine whose loop never started, an extra machine a deploy left behind, and a hung sync, which had no limit before 2026-11-24. The GitHub check below cannot stop a machine, and does not run while the Actions minutes are used up | Sentry |
-| Workers alive without work, or far too long | the sweep (`lib/cost-alerts.ts`, `checkWorkerHours`, on the SFTP gateway's tick) | over the last 24 hours, either (**idle**) the workers' `machine.life` rows minus their `worker.page` rows (each page's time divided by `detail.concurrency`) come to more than `WORKER_IDLE_HOURS_ALERT` (4) hours and to more than half of the `machine.life` hours, or (**total**) the `machine.life` rows alone add up to more than `WORKER_HOURS_ALERT` (48) hours. Idle catches workers that start and stop in a loop, or sit without work, which no single machine shows. The share is there because idle hours grow with the number of uploads, and the hours because a quiet day can be all idle (a few workers woken with no page to take). Total is a backstop far above any real day (about 7,000 pages), for work that repeats and so looks busy. At most once an hour per web machine. A worker killed by the kernel (out of memory) writes no `machine.life` row, so a crash-heavy day counts low. A running worker's pages are counted before its lifetime is (the row is written when it stops), so idle reads low while a batch runs | Sentry |
+| Workers alive without work, or far too long | the sweep (`lib/cost-alerts.ts`, `checkWorkerHours`, on the SFTP gateway's tick) | over the last 24 hours, either (**idle**) the workers' `machine.life` rows minus their `worker.page` rows (each page's time divided by `detail.concurrency`) come to more than `WORKER_IDLE_HOURS_ALERT` (4) hours and to more than half of the `machine.life` hours, or (**total**) the `machine.life` rows alone add up to more than `WORKER_HOURS_ALERT` (48) hours. Idle catches workers that start and stop in a loop, or sit without work, which no single machine shows. The share is there because idle hours grow with the number of uploads, and the hours because a quiet day can be all idle (a few workers woken with no page to take). Total is a backstop far above any real day (about 7,000 pages), for work that repeats and so looks busy. At most once an hour per web machine. A worker killed by the kernel (out of memory) writes no `machine.life` row, so a crash-heavy day counts low. A running worker's pages are counted before its lifetime is (the row is written when it stops), so idle reads low while a batch runs. A lifetime counts only for its part inside the 24 hours (at most the time from the window start to the stop): its row holds the whole uptime, and until 2026-12-12 a 4 hour OMR run that stopped just inside the window added hours whose pages fell before it, which read as idle | Sentry |
 | A machine the app cannot stop | GitHub Actions, `.github/workflows/fly-cost-watch.yml`, every 3 hours | a started `worker` or `sync` machine has run longer than 5 hours (`.github/scripts/fly-long-running.sh`, from Fly's machine events), or the app has more than 20 machines. Works when the app's own reporting does not (a wedged process, Sentry down, a bad deploy) | the failed run; GitHub emails whoever last changed its cron |
 
 Until 2026-11-20 the sweep's check looked at the total only, with a limit of 12 hours. That is about 1,700 pages, so it fired on a healthy day of printer scanning (13.2 hours alive, 10 of them on 1,830 pages) and said nothing about waste. The limits now come from replaying the rule over 30 days of production rows: quiet on every day since 2026-11-09 (most idle hours in any 24 hours: 3.2), and it reports 2026-11-03 and 2026-11-04, from before workers stopped themselves (7.4 hours alive for 0.7 hours of page work).
@@ -210,9 +156,3 @@ Three differences from the app side, all forced by the runtime:
 Events carry area `email-worker` and the environment from a wrangler var; the DSN is a Worker secret (`wrangler secret put SENTRY_DSN`, never a var — a var would reach a local `wrangler dev`).
 
 **What is deliberately withheld from the vendor.** The sender's address is personal data and the recipient address carries the org's inbox token — anyone holding it can mail into that org — so neither travels to Sentry. Worker events carry the message id and the sender's *domain*; app events carry the org id and note-set id. The full addresses stay in the Cloudflare log (`wrangler tail`) and in the `email_deliveries` row, both of which are ours.
-
-### Notestudio Homr on temporary workers
-
-With `STUDIO_HOMR_WORKERS=true` and Notestudio enabled, the app requests one temporary worker per queued or active shared-storage Homr voice while there is pending work, capped by the existing OCR fleet's `MAX_FLEET` (four on staging). Both queues share the same machine slots and idle shutdown. An idle worker checks OCR first, then claims one Homr version under a row lock and reads its pages in order. The organization and source pages are checked again before each read.
-
-OpenAI and filesystem-only work stay on the web machine. Tigris-backed local storage is shared. The web reader can take over when the fleet is unavailable or a queue has waited three minutes without an active Homr reader. Claimed jobs still expire as failures after ten minutes without progress. Disabling the flag restores web-only reading.

@@ -5,6 +5,7 @@ import { Badge, Box, Button, Flex, Text, Tooltip } from "@radix-ui/themes"
 import { VoiceNameEditor, type VoiceRename } from "@/app/_components/voice-name-editor"
 import { pageVerdict } from "@/lib/page-verdict"
 import { RescanControl } from "./rescan-control"
+import { songRangeText } from "./voice-completeness"
 import { voiceRowDomId, type InstrumentRow } from "./voice-validation-summary"
 
 /** Thumbnail width in a voice row: small enough that a 30-voice set stays a
@@ -125,7 +126,8 @@ export function VoiceTableRow({
           : undefined
       }
     >
-      {row.pages.length} {row.pages.length === 1 ? "side" : "sider"}, kan mangle sider
+      {row.pages.length} {row.pages.length === 1 ? "side" : "sider"}, kan mangle{" "}
+      {row.missingSongs ? `sang ${songRangeText(row.missingSongs)}` : "sider"}
     </Text>
   )
 

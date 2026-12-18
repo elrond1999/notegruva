@@ -6,6 +6,7 @@
 // Flags: --base <url> / --port <n> (default http://localhost:61123), --out <dir>,
 //        --width/--height <px>, --dark, --serve (start+stop storybook itself),
 //        --device "<Playwright device>" (touch layouts, overrides width/height),
+//        --scale 1 (an ordinary screen's pixels; default 2, a Retina screen),
 //        --browser webkit (Safari's engine; default chromium),
 //        --act <step> [<step>...]: interactions to run in each story before
 //        its screenshot, so a live story can be driven, not just looked at.
@@ -18,6 +19,10 @@
 //        before/after diff with shot-diff.mjs).
 //        --still: finish CSS animations and transitions before each shot (infinite
 //        ones go back to their first frame), so two runs give the same pixels.
+//        --dialogs accept|dismiss: print the text of every window.confirm / alert /
+//        prompt a step opens, and answer it (default dismiss, Playwright's own).
+//        --console: print the story's console.log lines (a story's callback logs
+//        what it was called with, e.g. "start all").
 // Every flag goes before --stories, which swallows the rest of argv.
 import { spawn } from "node:child_process"
 import { mkdirSync } from "node:fs"
@@ -120,12 +125,23 @@ const { defaultBrowserType: _browserType, ...deviceProfile } = deviceName ? devi
 const page = await browser.newPage({
   viewport: { width, height },
   ...deviceProfile,
-  deviceScaleFactor: 2,
+  deviceScaleFactor: Number(flag("scale", 2)),
   colorScheme: has("dark") ? "dark" : "light",
 })
 const problems = []
 page.on("pageerror", (e) => problems.push(`pageerror: ${e}`))
 page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`))
+if (has("console")) page.on("console", (m) => m.type() === "log" && console.log(`console.log: ${m.text()}`))
+const dialogAnswer = flag("dialogs", "dismiss")
+if (!["accept", "dismiss"].includes(dialogAnswer)) {
+  console.error(`--dialogs takes accept or dismiss, not "${dialogAnswer}"`)
+  process.exit(2)
+}
+// A confirm that blocks a click is invisible in the shot: say what it asked.
+page.on("dialog", async (d) => {
+  console.log(`${d.type()} (${dialogAnswer}): ${d.message().replace(/\n+/g, " / ")}`)
+  await (dialogAnswer === "accept" ? d.accept() : d.dismiss())
+})
 
 for (const story of stories) {
   // iframe.html is the bare story, without Storybook's sidebar and toolbar.

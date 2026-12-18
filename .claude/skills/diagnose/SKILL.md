@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: Diagnose a real note set (app.notegruva.no/notesett/<id>) - wrong instrument, voice, cover or page category, voices split over several rows or grouped wrong, wrong duplicates, missing voices, wrong title - or a batch that was sorted into too many or too few note sets, plus pipeline hangs, failures and performance, and a blank or stuck page in the web app, using direct prod DB queries, a voice-table replay, an analyze replay and a batch-grouping replay that prove a fix on the real OCR, a parser and grouping probe for made-up labels and pages (no database), a census that runs today's parser and grouping over every stored page, a list of known weak spots in voice reading and page sorting (also for a false "Mangler stemmer"), the dev API and server logs. Load whenever a bug report names a note set or says an upload made the wrong sets.
+description: Diagnose a real note set (app.notegruva.no/notesett/<id>) - wrong instrument, voice, cover or page category, voices split over several rows or grouped wrong, wrong duplicates, missing voices, wrong title - or a batch that was sorted into too many or too few note sets, plus pipeline hangs, failures and performance, and a blank or stuck page in the web app or the "gjør seg klar" splash, using direct prod DB queries, a voice-table replay, an analyze replay and a batch-grouping replay that prove a fix on the real OCR, a parser and grouping probe for made-up labels and pages (no database), a census that runs today's parser and grouping over every stored page, a list of known weak spots in voice reading and page sorting (also for a false "Mangler stemmer"), the dev API and server logs. Load whenever a bug report names a note set or says an upload made the wrong sets.
 ---
 
 # Pipeline Diagnostics
@@ -26,6 +26,12 @@ It covers every staff with a grey block and keeps the rest of the scan: title, p
 **The gate.** `.claude/hooks/sheet-image-gate.sh` (a PreToolUse hook) refuses to Read an image or PDF unless the file carries the mark the mask tool writes, or sits in a folder of app assets. It also refuses a browser tool that opens a stored page image directly (the blob bucket or `/api/files/<id>/image`). The screenshot tools mark what they shoot (Storybook draws fake sheets). For any other image that shows no sheet music: `node .claude/hooks/mark-image.mjs --not-sheet "<what it shows>" <file>`. Never mark a page that way.
 
 **What no hook can stop:** a browser screenshot of the real app with pages in view (a note set, the staging area, the lightbox). Do not take one. Read the page as text (`read_page`, `get_page_text`), or shoot the same view in Storybook.
+
+**A video or photo from the user (a phone filming the iPad, a screen recording):** the mask is made for scans and does not cover it. On 2026-12-13 a 360x480 phone video of the lightbox came out "masked, 0 to 3 staves covered" with whole staves still in view: the staves are small, blurred, tilted and lie on a screen, not on paper. So do not open its frames, masked or not. Instead:
+
+- Ask the user what they saw (stutter while the finger moves, a hitch when the page lands, a blank or blurry page, slow taps), and reproduce it in Storybook or an emulated device, where the pages are fake.
+- Numbers from the frames are fine, the pixels are not. There is no ffmpeg on this Mac; `swift .claude/skills/diagnose/video-frames.swift <video> <empty dir>` writes one PNG a second with AVFoundation and prints duration, size and fps. Use the frames only for measured numbers (for example frame-to-frame difference to time a hitch), never Read them.
+- If the video shows nothing but app chrome (a menu, a dialog), a frame can be marked with `mark-image.mjs --not-sheet` after a check that reports no staves, but a video of a note set always has pages in view.
 
 **Changing the mask** (`packages/core/src/mask/`): measure before you look. A mask you just changed may not cover what it should, and then a masked copy is an unmasked page.
 
@@ -137,7 +143,13 @@ When the user reports a specific wrong-result bug (wrong cover, wrong instrument
   - A new set that holds a file older than the set: an unsorted page of an earlier batch joined it (`loadUnsortedBatches`), by design. The replay of the new batch alone then says "stays unsorted: no-title" for that group; pass the earlier batch id first to see what production saw.
 - **Before changing how the parser picks a page's title**, diff grouping, not only titles: `ocr-census.mts batches` with the old and the new parser source (it imports `packages/parser/src`, no build needed) and `diff` the two outputs. On 2026-12-01 dropping notation lines ("HC", "mf R e • •") from the title candidates fixed Megalovania but moved the tallest pick on hundreds of other pages to other noise: Holiday Cheer split in two, Uprising broke into ten groups. `parse-diff.mts` alone (791 pages, mostly noise to noise) did not show that. To probe one page of a census export, its rows are CSV with doubled quotes: match ids with `/""id"": ""([^"]+)""/` and unquote with `l.slice(1, -1).replace(/""/g, '"')`.
 - Prefer `.claude/skills/diagnose/prod-sql.sh "<one select>"` (read-only, allowed without a prompt). Plain `psql "$DATABASE_URL"` against PlanetScale can fail with `root certificate file ~/.postgresql/root.crt does not exist`. `prod-sql.sh` refuses backslashes, so write `chr(10)` instead of `E'\n'` and `like '%side 40)'` instead of a regex with `\(`.
+- `prod-sql.sh` refuses any backslash, so the `regexp_replace(..., E'[\\n\\r]+', ...)` examples in this file fail through it. Flatten newlines with `translate(text, chr(10)||chr(13), '||')` instead.
+- `.claude/skills/diagnose/prod-sql.sh "<select>"` is the allowed way to read prod. It refuses any backslash (psql meta-commands), so the `E'[\\n\\r]+'` queries below fail there: write `replace(x, chr(10), ' | ')` instead.
+- One part split into two voices that differ only in key (e.g. "contrabass clarinet Bb" with p1, a keyless one with p2-p3): the label's key spelling was not read on some pages. Check with `npx tsx .claude/skills/diagnose/probe-parser.mts label "<label>"`, then count parts in a replay: `grep " instrument " out.txt | sed -E 's/.* instrument +//; s/ p[0-9]+$//' | sort | uniq -c` (a name+voice listed both with and without a key is the sign). Seen 2026-12-16 with "B b Contrabass Clarinet" (flat printed apart), set `OaoNLHL0MI5nlZ2jaPsWK`.
+- **Evaluate a set's voice grouping** ("is the voice grouping right?"): start with `cd apps/web && npx tsx ../../.claude/skills/diagnose/voice-rows.mts <id> --all`. It prints each row the page shows with its pages as `sort_order:p<pageIndex>[key/clef]`. A row missing a page number while a sibling row has only that page (often both marked `{kort}`) is a split part. Read those pages' first `rawLines` (`string_agg` query above), then run `probe-parser.mts label "<label>"` on the label text to see which voice, key or clef the parser reads. Two parser gaps were found this way on 2026-12-16 (set `OaoNLHL0MI5nlZ2jaPsWK`). First, "Auxiliary Percussion: 3 Toms, Vibes, Shaker" reads as voice 3 (the count before "Toms"). Second, a bare "TC"/"BC" (no periods) after "Euphonium (Baritone)" is not read as a clef, so a page whose clef the image check missed falls into a clef-less row. Both were fixed in `expandParts` (`dropCounts`, `BARE_CAPITAL_CLEF_PATTERN` in `packages/parser/src/instruments.ts`); prove a parser change like these on all of prod with `replay-sweep.sh`. Trumpet, piccolo or other parts with only p1 and p2 are not a gap when no scan in the set (duplicates and ignored pages included) has a "p. 3" label for them.
 - In auto mode the permission classifier can refuse `psql "$DATABASE_URL"` as a production read even for a SELECT. Then hand the query to the user to run, or ask for a Bash allow rule; do not route the read through a test or script to get around it.
+- `prod-sql.sh` refuses any backslash, so the `regexp_replace(..., E'[\\n\\r]+', ...)` queries below fail there. Use `string_agg(l->>'text', ' | ')` over `jsonb_array_elements(sr.result->'rawLines') l` instead. A `rawLines` entry has `text`, `height`, `centerX`, `centerY` (no `x`/`width`); `result->'imageWidth'`/`'imageHeight'` give the page size.
+- **A score page read as one percussion part** (2026-12-12, *That's Entertainment*, Bill Moffit Soundpower, its first score page): the score's wind staff labels are printed sideways, OCR reads only horizontal text, so `rawLines` holds just the horizontal percussion labels ("FIELD DRUMS", "3 PITCH TIMP-TOMS") and the page became drums. `readScoreLayout` cannot fire without the labels. Workaround in the app: lightbox menu, **Merk som partitur**. To see what OCR reads in each direction on a page, `npx tsx .claude/skills/diagnose/ocr-turns.mts <cleaned page.png>` (Paddle only, text out, nothing goes to a model). The change: `docs/changes/archive/2026-12-12-sideways-staff-labels`; turned lines are stored as `turnedLines` on the extract result.
 - `fly logs --app notegruva --no-tail` returns only the last ~100 lines (minutes of pipeline output), so a grouping or duplicate-check decision from earlier in the day is gone; reconstruct it from `ingest_batches.outcome`, `note_sets.duplicate_checked_at` (claimed once per title) and the analyze `stage_runs` instead.
 - Keep a prod query from writing by accident: `PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL" -c "<query>"`.
 - **Duplicates can form chains:** 44 prod rows on 2026-11-06 pointed at a page that is itself a duplicate (at most 2 steps). The dedupe stage linked the leaf to the middle page, then voice dedupe demoted the middle page without moving the leaf (fixed in `writeVoiceDuplicates`; old rows last until the set's next re-run). A dedupe stage result does not list voice dedupe's links, so a `duplicate_of_id` missing from `stage_runs.result` is normal. When counting a page's versions, walk to the root (`duplicateRoot` in `lib/page-verdict.ts`) instead of joining `duplicate_of_id` once. Pages hidden by an ignored primary: `files p JOIN files d ON d.duplicate_of_id = p.id AND d.ignored_at IS NULL WHERE p.ignored_at IS NOT NULL AND p.duplicate_of_id IS NULL` (0 rows that day).
@@ -170,17 +182,18 @@ from note_sets ns join files f on f.note_set_id = ns.id join stage_runs sr on sr
 where ns.ingest_batch_id in ('<batch>', ...) group by 1 order by 2 desc;
 ```
 
-Then curl the page's `cleaned_blob_url` and run `npx tsx .claude/skills/diagnose/probe-regions.mts <png>`: a region starting at about 0.03 that covers the header lines' `centerY / pageHeight` is the cause. 2026-11-17: 308 pages in prod (94 in one day's batches), e.g. "When Christmas Comes to Town" (region 0.031 to 0.803 on a part page); the staff-line check fixed most of them.
+Then save the page's `cleaned_blob_url` with `blob-get.mts` and run `npx tsx .claude/skills/diagnose/probe-regions.mts <png>`: a region starting at about 0.03 that covers the header lines' `centerY / pageHeight` is the cause. 2026-11-17: 308 pages in prod (94 in one day's batches), e.g. "When Christmas Comes to Town" (region 0.031 to 0.803 on a part page); the staff-line check fixed most of them.
 
 ### Prove a rule change on all of prod: HEAD against the working tree
 
-Three tools compare HEAD's code with yours on stored prod data, read-only, each for one kind of change (they import HEAD's file through `head-copy.mts`, which writes it beside the original under a temporary name and removes it):
+Four tools compare HEAD's code with yours on stored prod data, read-only, each for one kind of change (they import HEAD's file through `head-copy.mts`, which writes it beside the original under a temporary name and removes it):
 
 | change | tool | what it shows |
 |---|---|---|
 | parser / analyze (labels, page types, voices) | `replay-sweep.sh <outDir> [--titles]` | every done set's analyze output, before and after, as a diff (needs `PGSSLROOTCERT=/etc/ssl/cert.pem` until the replays set it themselves; do not edit `packages/` while it runs, it swaps in HEAD's files) |
 | `usableTitle` (NOTATION_WORDS, noise lines) | `npx tsx .claude/skills/diagnose/compare-titles.mts` | every distinct OCR line in prod (about 20,000) whose title-or-not changes; each one should be junk |
 | `detectMusicRegions` (what counts as music) | `npx tsx .claude/skills/diagnose/compare-regions.mts <outDir> [perSet] [maxPages]` | header-lost pages and a random sample per set: regions before and after, and the `ocrText` each gives, rebuilt from stored `rawLines` (`storedMatchesHead` proves the rebuild) |
+| `sortPagesInPart` or a page-order hint reader | `npx tsx .claude/skills/diagnose/compare-page-order.mts` | every voice whose shown order changes: today, at deploy, and after an Analyse (hints re-read); the owner wants this list before merge |
 
 A parser change also moves grouping (titles and page types are its input), and `replay-sweep.sh` does not show that: on 2026-11-24 a title fix left every set's labels right but dropped one page out of its set. Compare all batches with `compare-grouping.mts --old-evidence` (about 10 minutes for 26 batches):
 
@@ -211,7 +224,7 @@ A set with leftovers after a rescan is the same cause seen from the other side (
 ```bash
 .claude/skills/diagnose/prod-sql.sh --csv "select to_char(min(created_at),'DDHH24MI') batch, source_id, count(*) pages, count(*) filter (where duplicate_of_id is null and ignored_at is null) active, round(avg(file_size)/1024) avg_kb from files where note_set_id='<id>' and source_id is not null group by source_id order by 1"
 # per source id, in a new empty folder (same S3 prefix as any raw_blob_url):
-curl -s -o s.pdf "https://notegruva.s3.eu-west-1.amazonaws.com/production/source/<sourceId>.pdf" && pdfinfo s.pdf | grep "Page size"
+npx tsx .claude/skills/diagnose/blob-get.mts "https://notegruva.s3.eu-west-1.amazonaws.com/production/source/<sourceId>.pdf" s.pdf && pdfinfo s.pdf | grep "Page size"
 ```
 
 What a Letter upload leaves behind, next to a later A3 scan of the same parts:
@@ -253,7 +266,7 @@ Fixed the same day: `findScanCut` now marks ink within 3.1 mm of the edge, and `
 
 ### Pages of a voice in the wrong order (page 2 before page 1)
 
-The order is `sortPagesInPart` in `apps/web/src/lib/page-order.ts` (docs/spec.md, *Page order within a voice*): a person's dragged order, the printed page number, the first-page sign, bar numbers, the lowest rehearsal letter, scan order. Each page stores its own evidence in `clean_analysis.pageOrder` (`page`, `first`, `bar`, `manual`), written at analysis. So read what the pages store before blaming the sort:
+The order is `sortPagesInPart` in `apps/web/src/lib/page-order.ts` (docs/spec/note-set-status.md, *Page order within a voice*): a person's dragged order, the printed page number, song numbers (song books only), the first-page sign, bar numbers, the lowest rehearsal letter, scan order. It sorts the whole voice at once, so the result does not depend on the order the pages come in. Each page stores its own evidence in `clean_analysis.pageOrder` (`page`, `songs`, `first`, `bar`, `manual`), written at analysis. So read what the pages store before blaming the sort:
 
 ```sql
 select left(id,8), sort_order, source_page_number, assigned_instrument->>'pageIndex' idx,
@@ -264,9 +277,48 @@ order by assigned_instrument->>'name', sort_order
 
 - No `pageOrder` at all: the set was analyzed before 2026-11-12. "Kjør på nytt → Analyse" writes it.
 - `manual: true`: a person dragged the row; it follows `sort_order` on purpose.
-- Hints there but wrong: look at the last `rawLines` of the page (`centerY / pageHeight` above 0.88) and at the numbers in the music; the readers are `footerPageNumber`, `marginPageNumber`, `hasCopyrightFooter` and `barNumberHint` in `packages/parser/src/footer.ts`.
+- Hints there but wrong: look at the last `rawLines` of the page (`centerY / pageHeight` above 0.88) and at the numbers in the music; the readers are `footerPageNumber`, `marginPageNumber`, `hasCopyrightFooter` and `barNumberHint` in `packages/parser/src/footer.ts`, and `songNumbers` in `packages/parser/src/movement.ts`.
+- Hints older than the parser: a page analysed before a reader changed keeps the old value until "Kjør på nytt → Analyse" (no new OCR). On 2026-12-15 `bar` was older than the stored `rawLines` on 101 pages in 9 sets, and no page had `songs` yet.
 
-After batch grouping `sort_order` is unique in the set (document `sort_start` plus 100 per page), so the "restarts per upload" rule above is about uploads straight onto a set. A stack fed back sides first gives page 2 first in scan order. Seen 2026-11-11 on set `6Spjdm79JVYYfehz3Iy9q` (Hal Leonard, page number only in the footer, boxed bar numbers and no rehearsal letters): 6 of 22 voices. To measure a change to the rules, compare against the pages whose order is known from a printed number (86 pairs on 2026-11-12: export with the census `pages` query, run `executeAnalyzeStage` per set, count pairs each rule orders right and wrong).
+To see the order a member sees without a browser, replay the app's own sort on the stored pages: `npx tsx .claude/skills/diagnose/page-order.mts <noteSetId>` (read-only, through `prod-sql.sh`). Per voice it prints scan order and shown order, each page as `sort_order[hints]{song numbers}` (`p3` page number, `s5` lowest song number, `F` first page, `b92` bar number, `M` dragged), and marks the voices where the two differ. `--reread` shows the order after an Analyse instead: `songs` and `bar` read again from the stored lines by this checkout (`rereadHints` in `library-pages.mts`). Run that before pressing Analyse on a member's set.
+
+**The archive file's order** follows the shown order since the change `archive-page-order` (`inShownOrder` in `notefil-plan.ts`); a file that went up before it is in scan order until its set is uploaded again. `npx tsx --tsconfig apps/web/tsconfig.json .claude/skills/diagnose/archive-order.mts [--titles] [--uploaded-before <ISO date>]` (read-only, whole library, a few seconds) counts the voices with a file of ours in the archive whose shown order differs from scan order, per set, says why they differ, and checks that the upload plan has the shown order on every voice (739 of 739 on 2026-12-15) and the order of the voice table itself, built with the app's `computeVoiceValidationSummary` (738 of 739; `--titles` names the rest). Run it after any change to `notefil-plan.ts` or `page-order.ts`. On that day: 112 voices in 15 of 30 uploaded sets differed, 73 of them by printed page numbers. "Differs" is not always "wrong in the archive": 8 of the 112 were "18 Christmas Songs", scanned in the right order and shown wrong (sorted by tempo) until the song book rule; read a set with `page-order.mts` before calling its archive files wrong. **What would the question before a re-sync say?** `npx tsx --tsconfig apps/web/tsconfig.json .claude/skills/diagnose/resync-preview.mts "<set title>"` plans the upload against the set's record as the check does and prints the question's own lines: the replaced voices with what changed in each (`whyChanged`), the new ones, the count (`--all` for every page, the default is the approved ones). It reads each cleaned page into memory to hash it and opens none. Use it to prove a change to `notefil-plan.ts` on real records, or to tell the owner what an upload will replace (2026-12-15: "Celtic ritual" gave "percussion 1: samme sider i ny rekkefølge (side 2 og 3 har byttet plass)"). `--voices` names each such voice under its set, with where the pages of the archive file stand in the shown order ("1 3 2") and what each page reads: use it when the owner asks which voice the question before a re-sync means (2026-12-15: "1 erstattes med ny versjon" on "Celtic ritual" was the percussion voice, pages 2 and 3 by bar number). `page-order.mts` works per row of the voice table, so it shows nothing for a file that spans two rows ("Home for Christmas", tenor sax 1). The tool reads the stored hints, so a set not analysed since an order rule changed still shows its old order: `page-order.mts <noteSetId> --reread` shows the order after an Analyse (2026-12-15: "18 Christmas Songs" was still listed after the song book rule was deployed, and `--reread` gave 0 of 9 voices). One file is one portal voice, which can be two rows of the voice table (a clef read on one page only): such a file is sorted as one voice. A script that imports a web module using the `@/` alias (here `notefil-plan.ts`) needs `--tsconfig apps/web/tsconfig.json`; one that imports only alias-free files (`page-order.ts`) does not.
+
+**Song books** (the set "18 Christmas Songs", Reift flex, 11 pages a part): the pages print no page number, every page starts a new song with its own "Arr.:" line, and the only numbers in the music are tempo marks. Before the song book change of 2026-12-15 the tempo was read as the bar number and 8 of 9 voices were shown sorted by tempo. Now the song number of each heading orders a voice when three or more of its pages start with three different numbers (`isSongBookVoice`), a number after "=" is never a bar number, and a voice of a song book that lacks songs the others have says "kan mangle sang 1 til 16" (`missingSongs` in `voice-completeness.ts`). When a member asks for "page numbers within each voice", run `page-order.mts` first: it is likely a song book analysed before that change.
+
+How far the song rules reach: `npx tsx .claude/skills/diagnose/song-number-census.mts` (read-only, whole library, this checkout's parser and sort). It prints each song book with every voice in scan order, now and after an Analyse, the songs a voice is flagged for, the voices outside song books an Analyse would re-order, voices with only two numbered pages, and the song numbers read outside song books. On 2026-12-15: 2 song books, 10 voices ordered by song, 2 flagged (both true), 8 other voices that an Analyse re-orders. A heading opens with neither a word of the music nor an instrument name, so "3. Bass Clarinet" is a label, while "7. Jingle Bells" counts (only the first word is checked). `movementNumber` read "8. Deck The Halls" as a date until 2026-12-15 ("Dec" was taken for December): a month must be a whole month name or its short form.
+
+Two things about these tools. A set id that starts with a dash goes straight after the script name (`page-order.mts -<rest of the id>`); with `--` before it the script gets `--` as the id and finds no pages. And the archive upload does not use this order: `notefil-plan.ts` builds a voice's file in scan order (`bySortOrder`), so "shown right, uploaded wrong" is possible and is a different bug from a wrong order on the set's page (the change `archive-page-order` is meant to fix that).
+
+#### Trying a model on a set's OCR text (set map spike, 2026-12-15)
+
+To test what a model can tell from a set's OCR text (kind of set, the printed thing that gives page order, a place for each page, gaps, misfiled pages) without the production API:
+
+```bash
+npx tsx .claude/skills/diagnose/set-map-input.mts <noteSetId> <outDir>      # input.txt (pages shuffled, no scan order) + key.json
+# give a FRESH subagent set-map-prompt.md + input.txt, have it write <outDir>/answer.json (Read and Write only, no code)
+npx tsx .claude/skills/diagnose/set-map-score.mts <outDir> <noteSetId> answer.json --truth=song|roman|app [--voice=oboe]
+```
+
+OCR text only, never a page image, and only inside a dev session: in production a model call needs the org's `ai` flag (docs/spec/organizations.md). A fresh subagent has no view of your conclusions; pass a cheaper `model` (haiku is what production would use). Subagent token counts include harness overhead, so estimate cost from the text size (the largest set, 131 pages, was 62k characters in and 10k out) and `apps/web/src/lib/metrics/cost-prices.ts`.
+
+What one run per model on three sets showed:
+
+| set | model `seq` (Haiku and Sonnet) | model's `lineRegex` as code | app today | scan order |
+|---|---|---|---|---|
+| 18 Christmas Songs (song book, `--truth=song`) | 440 of 440 pairs | 440 | 242 | 440 |
+| PLAY (warm-ups) (exercise book, `--truth=roman`) | 81 of 81 | 68, 13 undecided | 51 | 43 |
+| Chicken Run (ordinary piece, `--truth=app`) | 14 of 15 | Sonnet 6 right 1 wrong, Haiku none | 15 | 3 |
+
+- The model finds an order signal nobody wrote a rule for (roman-numeral exercise headings). On an ordinary piece it adds nothing over the app's rules.
+- Gaps found and true: a voice with 1 of 11 pages, a score without song 1, a voice without its first page. Not found: parts the score's staff labels name but the set lacks.
+- Misfiled pages: both models flagged a PLAY cover filed in the Chicken Run set and a page labelled oboe that is no oboe part; both held up against the OCR text. Haiku is noisy here (17 doubts against Sonnet's 6) and repeats the app's own "Mangler" rows as gaps.
+- Score pages after the first of a song cannot be placed from text (bar numbers restart per song): keep scan order as the fallback.
+- A model's regex written against `input.txt` may include the "12%" position prefix of that format; give the lines without it if the regex is the thing under test.
+
+In zsh, quote grep globs (`--include='*.ts'`): unquoted, the shell aborts the whole command line with "no matches found". zsh also does not split an unquoted `$var` into words (`set -- $s` gives one argument), so a loop over "id name" pairs passes both as one: write the calls out, or split with `${s%% *}` and `${s##* }`.
+
+After batch grouping `sort_order` is unique in the set (document `sort_start` plus 100 per page), so the "restarts per upload" rule above is about uploads straight onto a set. A stack fed back sides first gives page 2 first in scan order. Seen 2026-11-11 on set `6Spjdm79JVYYfehz3Iy9q` (Hal Leonard, page number only in the footer, boxed bar numbers and no rehearsal letters): 6 of 22 voices. To measure a change to the rules, score them on the pages whose order is known from a printed number: `npx tsx .claude/skills/diagnose/page-order-pairs.mts` (read-only, whole library, about 20 s). It hides the page number, runs this checkout's `sortPagesInPart`, and counts each pair of one voice as right or wrong, for scan order, for the stored hints, and for the stored hints with `bar` and `songs` read again by this checkout (`rereadHints` in `library-pages.mts`). It also counts the voices whose order depends on the order the pages are handed in. On 2026-12-15, before the song book change: 831 pairs, scan order 615 right, stored hints 764, re-read 791, and 7 of 197 voices with three pages or more unstable; after it: re-read 794 and 37 wrong, 0 unstable. Compare the "re-read" line before and after your change, never "stored" against "re-read": the stored hints were older than the stored `rawLines` on 101 pages in 9 sets (63 in "The Great Locomotive Chase"), and that gap of 27 pairs was first put down to a rule change that in fact moved none of them. A new hint needs `rereadHints` taught to compute it.
 
 ### What did a note set cost? (compute + model calls + sync)
 
@@ -299,6 +351,10 @@ from stage_timings where stage = 'llm.call' and recorded_at > now() - interval '
 select detail->'machine'->>'id' machine, duration_ms/1000 life_s, detail->>'pagesProcessed' pages, recorded_at
 from stage_timings where stage = 'machine.life' order by recorded_at desc limit 20;
 ```
+
+### Cost of a page image variant (added 2026-12-13)
+
+`image-variant-cost.mts` (header has the commands) measures what a new stored copy of each page would weigh and take to make, on a random prod sample. 2026-12-13, 200 pages: cleaned is the full scan (median 3474x4660, 2.86 MB PNG); WebP 1600 px q85 is median 201 KB and 230 ms on one Mac core, so about 1.3 GB for all 7,263 pages. HEAD requests (as in the storage numbers below) are enough when only the stored size matters.
 
 ### What does the service cost a month, and each org? (added 2026-11-23)
 
@@ -341,6 +397,9 @@ what the page had before. Used 2026-11-12 on set `rgvFSS4Ao0BPPYCjjuIaz`: two pa
 "flute" one second apart went back to no voice. From a worktree with no `.env.local`, pass
 another checkout's with `--env-file=<abs path>`. Seen 2026-10-26
 (set `xwAKftfzn4yBveZz9j6N4`, a Clarinet 2 page labelled oboe).
+
+**One baritone/euphonium part shown as two short voices** ("euphonium" and "euphonium (BC)", one page each, both "kan mangle sider"): the clef is part of these voices' identity, and page 2's header ("EUPHONIUM - 2") prints none, so it took the template clef (extract `result->>'detectedClef'`), often a misread `c` or `percussion`. Also read `note_sets.expected_instruments`: a clef-less overview line ("Euphonium") plus a scan-added `overview-variant` with a clef gives each page its own slot in `match-expected.ts`. Fixed 2026-12-13 (`attachPageClef` takes only treble/bass; `lib/clef-consensus.ts` gives a clef-less page the clef its voice agrees on); sets analyzed before need "Kjør på nytt → Analyse". Sets still split this way (3 on 2026-12-13: Cirque Du Soleil, Kleine Speelmuziek, PLAY (warm-ups)):
+`prod-sql.sh "with p as (select note_set_id, assigned_instrument->>'name' n, coalesce(assigned_instrument->>'key','') k, assigned_instrument->>'voice' v, assigned_instrument->>'clef' c from files where duplicate_of_id is null and ignored_at is null and assigned_instrument_source='auto' and assigned_instrument->>'name' in ('baritone','euphonium')) select note_set_id, n, v, k, string_agg(coalesce(c,'-'),',') from p group by 1,2,3,4 having count(distinct c) filter (where c in ('treble','bass'))=1 and count(*) filter (where c is null or c not in ('treble','bass'))>0"`
 
 **Every part gets the same instrument, and the set title is the subtitle line.** A word of
 the song title was read as an instrument alias, so the title line became the label and the
@@ -568,6 +627,8 @@ names in the header read as one shared part, and a taller line (`@60`) is not
 part of the block. `probe-parser.mts` and `ocr-census.mts` import core's
 `pickPageInstrument`, which loads the **built** parser: after a parser edit run
 `pnpm --filter @notegruva/parser build` before trusting the "page voice".
+In a fresh worktree it dies at once with `ERR_MODULE_NOT_FOUND ... parser/dist/index.js`:
+run `pnpm install --frozen-lockfile && pnpm -r build` first (about a minute).
 
 **A voice name with a "+" is a shared part** (since 2026-11-11): one sheet
 whose label names several instruments, stored as `name:
@@ -651,11 +712,15 @@ query into the command as text: the wrapper must be the whole command for its
 allow rule to match. To look at the pages a list points at, `contact-sheet.mts`
 (below) with a query on their ids.
 
+**Before/after on the voice table and the archive files of every set:** `replay-voices-files.mts <pages.csv> [--flex]` (run from `apps/web`, over the same export) re-analyzes each set offline and prints its voice rows, what is missing and the planned Styreportalen file names; `!!` marks a set where two voices land in one file. Run it before a change to voice identity or file names is called done: unit tests passed on 2026-12-11 while a set with 21 voices planned 13 files.
+
 **Before/after of a parser change over every page:** `parse-diff.mts` (this folder) runs an old parser build and the current one over the same export and prints every page whose full parse result differs (entries, raw texts, title, scores), which two census outputs do not show. Its header has the three commands (keep the old `dist`, rebuild, diff). On 2026-11-12 (PR 184): 1024 pages, 1 changed, in seconds.
 
 With `--labels` after the two paths it lists only what a person sees: the pages whose page type, own label (`pickPageInstrument`) or title differ, one "was" and one "now" line each. Use both: the plain run counts every changed reading, `--labels` says which pages move to another voice or type. It reads the export of `replay-dedupe.mts sql` too, so one export serves the two dedupe replays and this. On 2026-12-10 (a credit-line rule): 7,024 pages, 26 changed, 22 with another label.
 
 **How often does a line shape occur?** `line-census.mts <export.csv> '<regex>' [--reads]` counts the OCR lines of every page that match, with how far down the page they stand and in which sets; `--reads` keeps the ones the matcher reads as an instrument and says which. Run it before teaching the parser a name or a rule: on 2026-12-10 it showed that "Percussion by ..." stands on pages of three pieces only, and that a bare "Toms" or "Tenor Drum" is an equipment note inside the music on dozens of pages, so only the whole labels ("Quad Toms", "Quint Toms") were safe to teach.
+
+**Which pages would a rule about a whole page hit?** `page-census.mts <pages.csv> '<regex>' '3:<regex>' '!<regex>'` lists the stored pages that meet every condition (some line, at least 3 lines, no line), with the page type, the score-layout flags and the title today's parser gives. Run the exact wording of a rule through it before writing the proposal: on 2026-12-11 the first wording of the flex info sheet rule would have missed 2 of its 4 pages.
 
 ### A part did not show up as a voice (pages under "Ukategorisert")
 
@@ -821,9 +886,78 @@ every page that changed, before believing the counts:
 npx tsx $X pages $R $R/old.json $R/new.json [noteSetId ...]   # OCR text only
 ```
 
+`pages` compares the `after` of two runs. For stored against re-run, make the old file from
+one run: copy `new.json` with `after` set to its `before`.
+
 It prints each page's first lines, the other side of its sheet, and for a hidden page the
 page it hides behind. For a page with no label, compare the other sides: a back is a true
 copy when its front is a copy too.
+
+After the production re-run, `npx tsx $X check $R/new.json <noteSetId> [...]` compares production
+with the rehearsal, page by page and field by field. Run it before the reset too: it then shows what
+the re-run is expected to change (0 for a set the rehearsal left alone).
+
+### Rehearse the music pass (added 2026-12-11)
+
+`rehearse-reanalyze.mts export` also copies `omr_jobs`, `music_matches` and `manual_actions`. Bar facts live in
+storage, not the database: copy them to a local blob dir first (read only, `readBarFacts` then `storeBarFacts` into
+`getStorage("local")`, with `LOCAL_BLOB_DIR=<dir>`; the local provider writes under `BLOB_PATH_PREFIX`, `development`
+when unset, so run the pass with the same prefix the copy used). Then call `finishMusicPass` for each grouped batch
+against the local copy, with `@/lib/auth` (flag `music`), `@/lib/omr-machine`, `@/lib/reprocess` and `@/lib/ingest-kick`
+mocked. Run it as a plain vitest file in the `unit` project: the `db` project's global setup migrates the database and
+fails on a loaded copy. To see what the pass would have done before a person sorted by hand, load an older backup of
+the org (the sort-plan backups) with the music tables of today. A replay of the levels says what the rules do; the
+rehearsal also finds what the data does (a page credited to another arranger of the same carol, in December 2026).
+
+### Rehearse moves and merges (added 2026-12-11)
+
+`pnpm ops apply-sort-plan` applies a list of page moves and set merges. Before `--execute` on production, run it on
+the same kind of local copy. `pnpm ops` loads `.env.local`, so call the entry file yourself with the local address:
+
+```bash
+cd apps/web && DATABASE_URL=<local> DEFAULT_STORAGE_MODE=local npx tsx src/ops/index.ts apply-sort-plan --org <id> --plan <file>
+```
+
+- A new set asks WorkOS for the org's plan. Locally, give a stub key and `--import` a file that answers that one
+  `fetch`. Load the copy before setting the stub: `rehearse-reanalyze.mts` refuses WorkOS variables.
+- `rehearse-reanalyze.mts run` skips sets with no analysis yet, which is every set the plan changed. Call
+  `startPipelineIfReady` for each set left in `file_processing` instead.
+- Then look at three things: every page that became hidden (`music-check.mts copies --pairs <file>` compares its music
+  with the page it hides behind), titles and credits (a cover or score page can spoil them), and parts that went missing.
+  In the first plan (174 pages, 15 merges) this took out three steps that looked right on paper.
+- An analysis writes the title again, so a corrected title goes in the plan's `titles` and is set by a second run.
+- The info sheet of a flexible series ("FLEX-7", a chart of every instrument each part can be played on) becomes a set
+  of its own with a long list of missing parts. It belongs to the song scanned right before and after it: the number in
+  `swpScanCenter_<ms>` is the scan time. Move it there and list it in the plan's `ignore`: left visible, the chart
+  gives the song false missing parts (6 on Pie Jesu).
+- Taking a wrong cover out of a set does not clear the credits it gave: an analysis writes credits only when it finds some.
+- In production (2026-12-11, 176 pages, 14 merges) the sweep analyzed the 46 changed sets in 50 minutes, the first after
+  11; unsorted holders stay `file_processing`, which is normal. Wait for those, ask the owner to press Analyse on the sets
+  the command names, then run the command again for titles and voices. The result matched the rehearsal page for page.
+- A page wrongly hidden as a copy goes in the plan's `voices` (`{ page, like, voice? }`): the second run shows it again on
+  the voice of `like`, set by hand. Always give `voice` when `like` is itself renumbered in the same plan.
+
+To find wrongly hidden pages, run `music-check.mts copies` on the whole library and read the low ones against their
+printed text (2026-12-11: 2,962 pairs, 151 under 70% of the rhythm, 11 pages really missing). What the rest were:
+
+- Drum parts, and pairs where one scan read only a few bars (`bars` like `[5, 52]`): the same page, a bad reading.
+- A page behind the wrong part whose true twin is visible: nothing is missing. Compare the hidden page with every shown
+  page of its set (`copies --pairs`) before calling it lost.
+- High rhythm with low pitch (under 0.5) finds trombone 1 behind trombone 2, which the rhythm alone passes.
+
+To try other levels or other candidate sets for the music pass without reading bar facts again, score every pair of
+shown pages once: `music-matrix.mts <outDir> --org <orgId>` (from `apps/web`, about 20 minutes for 2,618 pages, 27 MB).
+It writes `pages.json` and an n x n float32 `matrix.f32` of `barScore`, scores only. The replay that set the levels of
+`docs/changes/music-sorts-more/` (2026-12-11) treats every sorted page as unsorted, with the pass's own rules, and once
+more with the page's own set taken away (its song has no set, so every placement is wrong). Two lessons from it:
+reference pages must be named pages (with every page of a set as a reference, two *Musikk fra Snøfall* strays in
+*Highlights from FROZEN* pulled seven more Snøfall pages there at 28 to 47), and only 869 of 2,487 sorted pages had a
+stored staff width, so a replay that needs it covers a third of the library.
+
+A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
+credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
+proven: `runAnalyze` reads the set's pages with no `order by`, and `deduplicateNames` takes the first spelling
+when two are equally common and equally long.
 
 It cannot show a page that needs extract again (no blobs are copied), or what the LLM
 would pick (no keys: it refuses to run when they are set). Found with it on 2026-12-10:
@@ -865,6 +999,10 @@ npx tsx .claude/skills/diagnose/replay-analyze.mts <noteSetId> [--titles]
 ```
 
 `--titles` adds the title the parser read on each page (the input to the part-page title vote).
+
+After editing `packages/parser`, run `pnpm --filter @notegruva/parser build` before the replay: core reads the parser from its `dist/`, so without it the replay still shows the old answer (seen 2026-12-13: the fix looked like it did nothing until the build).
+
+`--parsed <regex>` adds every instrument the parser read on each matching page, before analysis picks one, with key, voice and flex part. Use it when a page lost its key or reads a second instrument. Seen 2026-12-13 (*Fra Jul i Blåfjell*, Trumpet 1 "Part 3 in Bb" with no key): flute cue labels inside the music made the page "trumpet + flute", so `attachPartKey` (single-instrument pages only) skipped the key. The cue filter `withoutCues` did not run because `isHeaderLabel` took the "B." of "(B.B.)" (brass-band notation) for an abbreviated staff label.
 
 `--drop <regex>` leaves out every OCR line that matches, to test a suspected cause before writing a fix (`--drop 'carol of the bells'`: is the title the only thing wrong?). On 2026-11-24 it showed that it was not: the page 1 labels still lost their shared part.
 
@@ -998,7 +1136,7 @@ When the multi-voice splitter cut a page it shouldn't have, the original cleaned
 
 ### Look at the actual page when classification is disputed
 
-For wrong-instrument / wrong-category bugs, don't stop at OCR text: **look at the page, as a masked copy** (see *Never open a real page image* at the top; the staves are grey, the header, labels and footer are as scanned). The mask tool accepts public S3 URLs from `files.preview_blob_url` (600px webp), `files.raw_blob_url`, or `files.cleaned_blob_url` directly. A **403** can mean a missing key when anonymous callers cannot list the bucket. For `local:///` or private storage, resolve the provider in the running image and fetch into private scratch as described under *Missing title, part name or staff*.
+For wrong-instrument / wrong-category bugs, don't stop at OCR text: **look at the page, as a masked copy** (see *Never open a real page image* at the top; the staves are grey, the header, labels and footer are as scanned). `files.preview_blob_url` (600px webp), `files.raw_blob_url` and `files.cleaned_blob_url` are object addresses in a private bucket: a plain `curl` answers 403. The mask tool and the other tools here take them as they are and read them with the app's AWS key (`blob-read.mts`, which loads `apps/web/.env.local`). To save a blob to a file, use `npx tsx .claude/skills/diagnose/blob-get.mts <address> <out file>`, never `curl`. A `NoSuchKey` error means the object is gone (deleted note set).
 
 ```bash
 npx tsx .claude/skills/diagnose/mask-page.mts --out <scratchpad>/masked "<preview_blob_url>"
@@ -1080,6 +1218,17 @@ No ImageMagick on this machine: for a contact sheet use `contact-sheet.mts`. To
 look at one of these pages, mask it first (`mask-page.mts <outDir>/p-090.png`);
 the rendered pages themselves are for the tools, not for Read.
 
+### Staff lines not quite level (pages tilted a little)
+
+Do not open the page: measure it. `npx tsx .claude/skills/diagnose/page-tilt.mts <cleaned image, folder or address> [...]` prints the tilt left on each page in degrees, from two independent readings (the pipeline's sweep, and the slope of each staff), with a summary line. Numbers only, so it is safe on unmasked pages. With `--orient [--turn 180]` the files are original scans (`fetch-source-page.mts`): it turns each one by the angle orient would pick, then measures what is left, so a change to the sweep can be tested on hundreds of pages in a minute (no OCR). The full `orient()` took about 8 minutes for 221 pages on a laptop.
+
+What orient applied is `stage_runs` (`stage = 'orient'`), `result->>'skewDeg'` (and `result->>'correction'` for the turn). It is a rotation, so its sign is the opposite of the tilt. Compare it with what is left: when the two are the same size on page after page, half the tilt was taken out. That was the bug found on 2026-12-16: the sweep's right answer was averaged with the OCR box angle, and PaddleOCR v5 boxes are always upright, so that angle is always 0. A `skewDeg` ending in 5 hundredths was the sign of it in the database, since the sweep itself gives whole tenths.
+
+- Check a home-made measure on pages turned by a known angle before believing it. One based on row sharpness said "0.00 on all 220 pages": it could not see a tilt under about 0.1°.
+- The spread between the staves of one page shows a bent sheet (0.1° is normal, 0.5° is a bent one). One rotation cannot level it.
+- A cover has no staves. Judge its angle by running Paddle on the page at each candidate angle: the boxes of long text lines are lowest when the text is level.
+- Stored pages keep their tilt: "Kjør på nytt" does not redo orient.
+
 ### A line, shadow or leftover at the page edge
 
 Do not open the page: measure it. `npx tsx .claude/skills/diagnose/edge-profile.mts [--edge bottom|top|left|right] [--depth 60] [--all] <image or URL> [...]` prints, per row or column from that edge at the 800 px width clean analyses at, the share of ink pixels and the mean brightness (numbers only, so it is safe on unmasked pages). Three things that cost time on 2026-12-04 (set `-WaYx4XHVBYlWVIHK8up2`, a paper-edge line under every page):
@@ -1089,6 +1238,43 @@ Do not open the page: measure it. `npx tsx .claude/skills/diagnose/edge-profile.
 - The mask covers thin lines too (it reads them as staves), so a masked copy cannot show that a line is gone. Prove it with the profile.
 
 Clean is not re-run by "Kjør på nytt": stored pages keep their old crop until they are scanned again.
+
+## Wrong scan shown as the primary ("I had to pick a less cut one")
+
+A member's manual pick of a twin is stored as `files.page_approved_at` on the
+twin they chose, so `page_approved_at is not null` lists every swap they made.
+The primary order is approved, then not `scan_cut`, then earliest
+(`voice-dedupe-stage.ts`). `scan_cut` only sees ink at the scanner frame's edge:
+a photocopy that was cut before scanning, lying inside an A3 frame, is never
+flagged ("Highlights From GREASE", 2026-12-14: 1 of ~30 cut pages flagged).
+Check the frame size with `pdfimages -list` on the source PDF
+(`fetch-source-page.mts`); 4676x6613 at 400 dpi is A3. Then:
+
+```bash
+npx tsx .claude/skills/diagnose/twin-clip.mts <noteSetId>
+```
+
+prints, per stored twin group, how many letters each twin shows more than the
+primary, head to head, with the same code both dedupe steps use
+(`lettersGained` on `edgeLines`: header and footer only, letters cut inside a
+word only); 4 or more switches the primary. It made 5 of the 9 member picks on
+that set; on the other 4 the cut copy lost only 0 to 3 letters of what OCR
+read. When tuning that rule, replay all of production with
+`apps/web/scripts/replay-dedupe.mts` ("unclipped" lines) and
+`replay-voice-dedupe.mts`, then make masked copies of a few switched pairs:
+the first versions switched on OCR noise (notes read as "aaaa", tiny
+copyright text, "5 in tempo" against "in tempo") in 29 sets. In the page
+export those replays read, a page's OCR is `rawLines` (with `centerY`) and
+`pageHeight`; `lines` is the filtered set and is often near empty, so a
+helper script that reads `lines` sees no cut at all. Core's `tsc` build writes
+`dist/` even when it fails to type-check: run `npx tsc --noEmit` in
+`packages/core` before trusting a replay. A cut
+label also breaks the voice name ("ARITONE SAXOPHONE" became plain
+"saxophone").
+
+### The copy shown has pencil on it (added 2026-12-17)
+
+Both dedupe steps prefer a copy with less pencil (`files.pencil_marks`, docs/spec, *Copies with pencil marks lose canonical*). A page stored before 2026-12-17 has null there until `pnpm ops backfill-pencil-marks` reads it, and then takes no part. To measure pages without the column (or try a new threshold), save their raw blobs with `blob-get.mts` into a scratchpad folder and run `measurePencil` from `packages/image/src/pencil.ts` on each (numbers only, never open the files), into a csv of `id,pencil`. Both replays take it: `replay-dedupe.mts <export> --pencil <csv>` prints `clean <written-on> pencil=N -> <clean> pencil=M` lines, and `replay-voice-dedupe.mts <export> --pencil <csv>` against a `--no-pencil` run shows what voice dedupe moves. On *Christmas Joy* the `--no-pencil` voice replay matched production with 0 differences, a good check that the replay itself is sound before trusting the pencil diff.
 
 ## Voice warnings: which signal fired
 
@@ -1101,6 +1287,7 @@ the pure checks are in `voice-completeness.ts` beside it.
 |---|---|---|
 | banner "Mangler stemmer: mangler X", row "Mangler" | an `overview` entry in `note_sets.expected_instruments` matched no page. The banner uses the instrument name only, so "mangler vocal" can mean "Opt. SATB Choir" while the vocal solo is fine; check each overview entry's `raw` | `isMissing` / `missingNames` |
 | row "N sider — kan mangle sider" | structurally short: a page-index gap, missing rehearsal letters vs the set consensus, or few staves with no final barline | `isVoiceStructurallyShort` |
+| banner "mangler saxophone" with alto/tenor/bari pages present | a family-plural overview line ("SAXES", "CORNETS") parses to the generic or voice-1 name, and `isOverviewCovered` only matches that exact name, so sibling instruments do not cover it (set `rISbKMM70Kt4DQRdbW01Y`, 2026-12-12) | `isOverviewCovered` |
 | row "Valgfri" | optional overview entry ("Opt.", "ad lib", "valgfri") with no page; never missing | `isOptionalPart` in `@notegruva/parser` |
 
 "I can't give this page a voice" / "X is missing" on a set with shared parts: an overview entry can be folded into a shared-part row (seen 2026-12-01, set `6zO6QD-PHMNAA4bpcZwx3`: "Oboe (opt.)" and "Bells (opt.)" both went into the "Oboe-Bells" row under OBO, so SLAGVERK had no bells row). The voice picker search (`filterPickerGroups` in `voice-picker-model.ts`) matches only the row heading and the section name, not Norwegian aliases, so "klokkespill" finds nothing there. Read the live list as text (`get_page_text`, never a screenshot) to see which rows exist. To see what "+ Ny stemme" would do with a name, call `resolveNewVoice` (`lib/custom-voice.ts`) from a throwaway `*.test.ts` in `apps/web/src/lib` with the set's voices and run it with `npx vitest run <file>` (delete it after).
@@ -1289,9 +1476,43 @@ The layers that show the splash are listed under *A blank or stuck page in the w
    .claude/skills/diagnose/prod-sql.sh "select a.created_at logged, round(extract(epoch from (sr.updated_at - a.created_at))) work_s from manual_actions a join stage_runs sr on sr.file_id = a.file_ids->>0 and sr.stage = 'extract' where a.action = '<action>' and a.created_at > now() - interval '2 days' order by 1 desc limit 15"
    ```
    On 2026-11-12 this gave 8 to 19 s for `page.image.edit`: `applyImageEdit` ran `executeExtractStage` (OCR) in the request. Fixed by queueing the read for the workers (docs/spec.md, *Image edits* and *Fast requests on the web machine*).
-3. Grep the action for `executeExtractStage`, a vision call or an awaited Phase 2. `fly.toml` says `web` runs no OCR; any such call in `apps/web/src/app/**/actions.ts` breaks that. `rerunVisionOcr` still does (known).
+3. Grep the action for `executeExtractStage`, a vision call or an awaited Phase 2. `fly.toml` says `web` runs no OCR; any such call in `apps/web/src/app/**/actions.ts` breaks that. (`rerunVisionOcr`, the last one that did, was removed on 2026-12-15 with the "Kjør AI OCR" button.)
 
-Seen 2026-12-04 (v247), cause not found: the deploy itself took 20 s (`Pulling container image` 11:22:25, `[server] ready` 11:22:45), but the splash stayed for minutes. The fresh web machine then logged nothing for about 3 minutes, the proxy started the second web machine (`Starting machine`, 11:24:29), the first one's health check failed 11:26:01 to 11:28:01, and one page query died with `Connection terminated unexpectedly` (11:27:34). So a long splash after a deploy is not the deploy: read the web machine's `health[...]` lines and the gap in its `app[...]` lines after `[server] ready`.
+4. Was the web vCPU throttled? This is the usual cause when steps 1 to 3 find nothing. `shared-cpu-1x` runs on a CPU balance and is cut to 1/16 of a CPU when it hits 0, and a fresh machine (every deploy) starts at about 4,500 instead of 50,000. Read balance, throttle, busy CPU and responses per minute with the read-only `fly-metrics.sh` (it sends the `FlyV1` token; `Bearer` gives 401):
+   ```bash
+   W='instance=~"<web id 1>|<web id 2>"'; S=$(date -u -v-60M +%Y-%m-%dT%H:%M:%SZ); M=.claude/skills/diagnose/fly-metrics.sh
+   $M "min by (instance)(fly_instance_cpu_balance{app=\"notegruva\",$W})" $S
+   $M "round(sum by (instance)(rate(fly_instance_cpu_throttle{app=\"notegruva\",$W}[1m]))*100)" $S
+   $M "round(sum by (instance)(rate(fly_instance_cpu{app=\"notegruva\",mode!=\"idle\",$W}[1m]))*100)" $S   # 10000 = one full vCPU
+   $M "sum by (instance,status)(increase(fly_app_http_responses_count{app=\"notegruva\",$W}[1m]))" $S
+   ```
+   Seen 2026-12-13 (v286): about 1,000 `302`s a minute, which are `/api/files/[id]/image` redirects from thumbnails and lightbox preloading. Each one runs the session and org check and a DB read. The balance went from 5,400 to 0 in 3 minutes, then CPU ran at 100% while throttled, `/api/health` timed out (the splash said "Kobler til …"), and a query died with `Connection terminated unexpectedly`. The same minutes, the set's stored Styreportalen check (`startSyncCheck`, a headless Chromium that runs on `web`, not on `sync`) failed with `VOICE_CHECK_FAILED: page.goto: Timeout 60000ms`, and it was most of the CPU: busy CPU went from about 10 % to 100 % as the check started (20:32 Oslo time). So when a splash and a portal timeout show up together, look for a check or a portal login on `web`. The 2026-12-04 case below has the same signs. Fixes proposed to the owner: put bucket URLs straight into the page, give web a dedicated vCPU (`performance-1x`, like `sync`), and make web boot without loading sharp, onnxruntime and pdfjs.
+
+   Seen again 2026-12-14 (v298, Chromium already off `web`): a 208-page re-extract at 12:21 led to about 240 `200`s a minute on `web` for 7 minutes (polling while the workers ran: a processing set page runs three loops every 3 s per tab, `getFileStatuses` for all unfinished pages in `use-note-set-state.ts`, `router.refresh()` plus a `POST /api/ingest/process` re-kick in `note-set-detail.tsx`, and `/api/activity`; about 100 requests a minute per tab, hidden tabs included, so 240 a minute is 2 or 3 tabs), busy CPU about 33 %, and the balance fell from 11,400 to 0 by 12:28. It had only climbed back to about 2,000 when the owner approved many pages at 12:38 (busy CPU 45 % to 80 %); the balance hit 0 at 12:39, throttle jumped, and a new DB connection died with `ECONNRESET` "socket disconnected before secure TLS connection was established" after 18 s (`closeQuietBatches` in the SFTP sweep). That DB error is a symptom of the throttle, not a database fault: check the balance before blaming the pooler. The pool in `apps/web/src/db/index.ts` has no `connectionTimeoutMillis`, so a starved connect hangs until the socket resets.
+
+Seen again 2026-12-14 (v299, after PR 53 calmed the polling, all workers stopped): the balance hit 0 six times between 13:11 and 14:06 UTC with only 10 to 30 requests a minute, yet busy CPU at 100 %. Few requests, full CPU means each request is heavy: line the CPU minutes up with the owner's clicks, per minute and action:
+   ```bash
+   .claude/skills/diagnose/prod-sql.sh "select date_trunc('minute', created_at) m, action, count(*) from manual_actions where created_at > now() - interval '70 minutes' group by 1,2 order by 1"
+   ```
+   Every spike matched a burst of `page.verdict.set` (22 to 32 a minute: Enter in the lightbox). `setPageVerdict` calls `revalidatePath` on the set page it runs from, so each keypress re-renders the whole set page and layout (signed image links for every page, `listPickableSets`, header counts, and the org-wide `loadStaged` + `suggestPlaces` in `UnsortedSuggestionSlot`), although the lightbox already keeps the verdict optimistically. Look for `revalidatePath` of the current page in any action a member fires many times a minute. The Sentry connector in these sessions reaches another org (not Notegruva), so there are no traces to time a render with; `manual_actions` plus the metrics are the evidence.
+
+Seen again 2026-12-14 (v293, deploy of PR 40 at 08:32 Oslo time, web still `shared-cpu-1x`): the fresh machine started at a balance of about 5,000. From 08:39 the owner approved sets and browsed pages: 100 to 640 `302`s a minute (image redirects) plus about 100 `200`s. The balance hit 0 at 08:43, the throttle went to about 90 %, `/api/health` failed at 08:44, the proxy woke the second web machine, and the splash said "Kobler til …". The stuck machine stayed `started` with a critical check and kept getting requests. Memory was fine (1.2 GB free). There were no `app[...]` lines after `[server] ready`, so logs alone show nothing: go straight to step 4. Look up the machine ids with `fly status`. Use `fly logs -i <id>` to read one machine. `fly ssh console` is refused in auto mode, so you can't see the processes from inside the machine, and the metrics are enough anyway.
+
+5. **Balance fine, CPU spike, few requests: one render blocks the event loop.** Seen 2026-12-16 (v316): two "Ikke her" clicks (`pages.suggestion.dismiss`, 12:06:52 and 12:07:03) gave the splash with the balance still at 7,800 and no throttle, but busy CPU 63 % for that minute from about 1 % before. Node is single-threaded, so a render that does seconds of sync work also stalls `/api/health`, and the splash shows after 3 s. The cause: `dismissSuggestion` calls `revalidatePath` on the set page, and every set page render runs `loadSuggestionForSet` → `loadStaged` → `readPageEvidence` (`lib/staged-page-evidence.ts`), which runs the full parser over every unsorted page in the org (about 2,000), about 1.8 s CPU on a laptop and several seconds on `shared-cpu-1x`. To find what a server function spends its CPU on, time and profile it read-only against prod from `apps/web` (a throwaway script under `apps/web/scripts/` so `@/lib` resolves; delete it after):
+   ```bash
+   cd apps/web && cat > scripts/_probe.mts <<'TS'
+   import { loadSuggestionForSet } from "@/lib/staging-area"
+   for (let i = 0; i < 3; i++) { const t = performance.now(); const c = process.cpuUsage(); await loadSuggestionForSet("<org>", "<set>"); const u = process.cpuUsage(c); console.log(Math.round(performance.now() - t), "ms wall", Math.round((u.user + u.system) / 1000), "ms cpu") }
+   process.exit(0)
+   TS
+   NODE_OPTIONS="--cpu-prof --cpu-prof-dir=<scratchpad>/prof" npx tsx --env-file=.env.local scripts/_probe.mts; rm scripts/_probe.mts
+   node ../../.claude/skills/diagnose/cpuprofile-top.mjs "$(ls -S <scratchpad>/prof/*.cpuprofile | head -1)"
+   ```
+   Seen again 2026-12-17, no Fly metrics (the flyctl login had expired), timed from `manual_actions` alone: verdicts at about 30 a minute went fine, then closing the lightbox sent six `page.duplicate.swap` in pairs at :19, :25 and :38. The gaps between the pairs are the render time: each swap's `revalidatePath` re-rendered the whole set page while the actions queue one at a time. So a growing gap between rows of one burst of actions is itself the sign of a heavy render.
+   `fly machines list` or `fly-metrics.sh` saying `unauthorized` / `401` right after a fresh `fly auth login` means the login is a Fly account that is not in the app's org: the owner has more than one; ask them to log in again with the account that deploys (`fly releases` shows its email in the USER column). Until then, time the event from `manual_actions` alone.
+   The first run includes module load; read runs 2 and 3. Get the org and set from `manual_actions` (`note_set_id`, `org_id`) for the click times.
+
+Seen 2026-12-04 (v247), cause not found at the time (most likely the CPU throttling in step 4): the deploy itself took 20 s (`Pulling container image` 11:22:25, `[server] ready` 11:22:45), but the splash stayed for minutes. The fresh web machine then logged nothing for about 3 minutes, the proxy started the second web machine (`Starting machine`, 11:24:29), the first one's health check failed 11:26:01 to 11:28:01, and one page query died with `Connection terminated unexpectedly` (11:27:34). So a long splash after a deploy is not the deploy: read the web machine's `health[...]` lines and the gap in its `app[...]` lines after `[server] ready`.
 
 ## Worker OOM crash loop (pages retried over and over)
 
@@ -1401,11 +1622,13 @@ select
 - `page_h` close to `alive_h` (about 75 % is normal: each lifetime ends with the 2 minute idle wait) and every `stopReason` is `idle` = a busy day, not a fault. Nothing to stop. Seen 2026-11-20: 13.2 h alive, 10.0 h on pages, 1,830 printer pages, 63 lifetimes, longest 30 min.
 - `alive_h` far above `page_h`, or many lifetimes with few pages = waste. Follow the steps above.
 - Rule of thumb: 12 h alive is about 1,700 pages in 24 hours (about 19 s a page), and the total limit of 48 h about 7,000. The window is rolling, so two printer sessions on two days in a row add up. `ingest_batches` of the last 40 hours shows which uploads did it.
+- The check counts the OMR machine too (group `omr`, pages in `omr.page`); the query above and `worker-hours-replay.sql` look at `worker` only, so add `omr` to the group filters when OMR ran. Per machine in one read: `select detail->'machine'->>'group', detail->'machine'->>'id', stage, count(*), round(sum(duration_ms)/3600000.0,2) from stage_timings where stage in ('machine.life','worker.page','omr.page') and recorded_at > now() - interval '24 hours' and detail->'machine'->>'group' in ('worker','omr') group by 1,2,3`.
+- **Window-edge false alarm (seen 2026-12-12).** A lifetime counts in full at its stop time, but pages count at their own time. A long OMR job runs in 4 hour lives (`stopReason` `max-life`, about 1,100 pages each), so a life that stopped just inside the window adds up to 4 h of alive time whose pages fell before it: 8.96 h alive, 4.47 h busy, alert; with each life clipped to the window, 5.51 h alive, 1.0 h idle. Check it by listing the lives with their start (`recorded_at - make_interval(secs => duration_ms/1000.0)`): a `max-life` life that started before the window start is this. Since 2026-12-12 `checkWorkerHours` clips each life to the window, so this no longer fires; the queries above and the replay still count whole lives.
 - `machine.life` is written when a machine stops, so workers running right now are not in the sum yet. The alert repeats at most once an hour per web machine until the sum drops under the limit.
 - Until 2026-11-20 the check looked at the total only (limit 12 h) and fired on a healthy printer day. To see when a changed rule would have fired, replay it per hour over 30 days of real rows: `.claude/skills/diagnose/prod-sql.sh "$(cat .claude/skills/diagnose/worker-hours-replay.sql)"` (one row per day: most alive and idle hours in any 24 hours, and how many hours each rule would have been in alert; change the numbers in its `filter` lines to try other limits). That replay picked 4 h and one half (quiet on every day since workers stop themselves, 2026-11-09). Use the same shape for any alert built on `stage_timings`: prove the limit on past days before shipping it.
 - `prod-sql.sh` also takes `explain (analyze, costs off, timing off) select ...`, which is how to check what a new query in the sweep (it runs every minute) costs on real data. The check's query took 6 ms on 2026-11-20.
 
-**Reading Sentry itself.** The Sentry MCP connector is the only way in from a session: `get_sentry_resource` for an event or issue ID, `search_issues` for the open list (project `notegruva-web`). If it answers "connection was invalidated", the user must reconnect it in the connector settings; say so and go on with the database, which holds what the cost alerts measure. `sentry-cli` is installed but not signed in (checked 2026-11-20), so it is no fallback. An alert email gives the message, the `area` tag and the route, which is enough to find the code: grep the message under `apps/web/src` (skip `.next`).
+**Reading Sentry itself.** The Sentry MCP connector reaches only org `projectx-as`, which has no `notegruva-web` project (checked again 2026-12-12: an event ID from an alert gives "No issue found", and the project gives 404). So start from the alert text the user pasted and the database. If the connector ever reaches the right org: `get_sentry_resource` for an event or issue ID, `search_issues` for the open list. If it answers "connection was invalidated", the user must reconnect it in the connector settings; say so and go on with the database, which holds what the cost alerts measure. `sentry-cli` is installed but not signed in (checked 2026-11-20), so it is no fallback. An alert email gives the message, the `area` tag and the route, which is enough to find the code: grep the message under `apps/web/src` (skip `.next`).
 
 ## Pages stuck in `processing` that no worker takes
 
@@ -1593,9 +1816,9 @@ cd apps/web && source .env.local && psql "$DATABASE_URL" -c "<query>"
 | `extract` | per file | whole OCR stage (sum of the `ocr.*` sub-passes + filtering) |
 | `ocr.paddle-base` | inside extract | primary PaddleOCR pass; `detail.masked` = photo-masked |
 | `ocr.secondary` | inside extract | 1800/2400px upscaled passes (combined) |
-| `ocr.vision` | inside extract | Claude Vision fallback (covers / forced) |
+| `ocr.vision` | inside extract | vision model fallback on covers. No model is installed since 2026-12-15 (a page never goes to a vendor), so new rows are a few ms and found nothing; rows before 2026-11-13 are real vendor calls |
 | `rehearsal.local` | inside clean | local rehearsal-mark detection (pixel candidates + Paddle on crops); `success=false` rows mean the page's letters came back unknown unless the VLM fallback rescued it |
-| `rehearsal.vlm` | inside clean | VLM fallback for rehearsal marks, fired only when local found nothing/errored (`detail.trigger`); rate-limited via `REHEARSAL_VLM_MIN_GAP_MS` |
+| `rehearsal.vlm` | inside clean | VLM fallback for rehearsal marks, fired only when local found nothing/errored (`detail.trigger`). No model is installed since 2026-12-15, so new rows are a few ms and found nothing |
 | `symbol.template` / `music-regions` / `dhash` / `photo-detect` | inside extract | analysis sub-passes |
 | `preview` | per file | 600px preview render |
 | `upload.cleaned` / `upload.preview` | per file | blob writes to S3/local |

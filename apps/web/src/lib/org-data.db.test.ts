@@ -25,6 +25,11 @@ async function seedOrg(orgId: string) {
   })
   await db.insert(s.omrJobs).values({ fileId, batchId })
   await db.insert(s.musicMatches).values({ fileId, noteSetId, orgId, score: 31 })
+  await db.insert(s.noteExports).values({
+    id: createId(), noteSetId, orgId, format: "pdf", status: "ready",
+    revision: "test", expiresAt: new Date(), blobId: `download-${orgId}`,
+  })
+  await db.insert(s.pageGathers).values({ id: createId(), orgId, noteSetId, texts: ["Mambo"], pages: [{ fileId, fromNoteSetId: null }] })
   // A timing found only through its page, and one through its set.
   await db.insert(s.stageTimings).values({ id: createId(), stage: "ocr", fileId, durationMs: 1 })
   await db.insert(s.stageTimings).values({ id: createId(), stage: "analyze", noteSetId, durationMs: 1 })
@@ -95,6 +100,7 @@ describe.skipIf(!hasTestDb)("org data", () => {
     const { fileId } = await seedOrg("gone")
     await seedOrg("kept")
     const ids = await readOrgBlobIds("gone")
+    expect([...ids.downloads]).toEqual(["download-gone"])
     expect([...ids.files]).toEqual([fileId])
     expect([...ids.sources]).toEqual(["src-gone"])
     expect([...ids.held]).toEqual(["hold-gone"])

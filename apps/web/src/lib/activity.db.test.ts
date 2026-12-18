@@ -8,7 +8,6 @@ import { createId } from "./ids.js"
 // listing needs neither (same mocks as sync-queue.db.test.ts).
 vi.mock("./external/browser-sink", () => ({ BrowserSink: class {} }))
 vi.mock("./external/ingest-files", () => ({ loadIngestFiles: vi.fn(async () => []) }))
-vi.mock("@/lib/note-set-approval", () => ({ isApprovalCurrent: vi.fn(async () => true) }))
 
 const { loadActivity } = await import("./activity.js")
 

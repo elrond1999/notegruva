@@ -2,13 +2,18 @@ import { describe, it, expect } from "vitest"
 import path from "node:path"
 import { splitPdf } from "../pdf/index.js"
 import { scan } from "./index.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 const FIXTURES_DIR = privateFixtures(path.resolve(import.meta.dirname, "fixtures"))
+const singlePagePdf = path.join(FIXTURES_DIR, "single-page.pdf")
+const festtogCover = path.join(
+  privateFixtures(path.resolve(import.meta.dirname, "..", "clean", "fixtures")),
+  "cover-festtog-perfect.png",
+)
 
 describe("paddle ocr", () => {
-  it.skipIf(!hasPrivateFixtures)("extracts raw text from single-page sheet music pdf", async () => {
-    const pdfPath = path.join(FIXTURES_DIR, "single-page.pdf")
+  it.skipIf(!hasFixtures(singlePagePdf))("extracts raw text from single-page sheet music pdf", async () => {
+    const pdfPath = singlePagePdf
     const [pngPath] = await splitPdf(pdfPath)
 
     const raw = await scan(pngPath)
@@ -18,11 +23,8 @@ describe("paddle ocr", () => {
     expect(raw.toLowerCase()).toContain("cynthia weil, mike stoller")
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("recognizes Norwegian diacritics in body text on a Norwegian cover page", async () => {
-    const coverPath = path.join(
-      privateFixtures(path.resolve(import.meta.dirname, "..", "clean", "fixtures")),
-      "cover-festtog-perfect.png",
-    )
+  it.skipIf(!hasFixtures(festtogCover))("recognizes Norwegian diacritics in body text on a Norwegian cover page", async () => {
+    const coverPath = festtogCover
 
     const raw = await scan(coverPath)
 

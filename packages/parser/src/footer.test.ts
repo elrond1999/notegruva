@@ -174,6 +174,17 @@ describe("barNumberHint", () => {
   it("gives nothing without a page height", () => {
     expect(barNumberHint([at("42", 2000)], 0)).toBeUndefined()
   })
+
+  it("leaves out a tempo mark, with or without a space after the =", () => {
+    // OCR loses the note sign of "♩ = 92" and often reads the space.
+    for (const tempo of ["= 92", "=92", "Andante = 84", ". = 116", "=   100"]) {
+      expect(barNumberHint([at(tempo, 0.3)], H)).toBeUndefined()
+    }
+    // A song page of "18 Christmas Songs": the tempo is the only number.
+    expect(barNumberHint([at("Moderato = 108", 0.2), at("8", 0.5)], H)).toBeUndefined()
+    // A bar number beside a tempo mark still counts.
+    expect(barNumberHint([at("= 116", 0.2), at("17", 0.5), at("33", 0.7)], H)).toBe(25)
+  })
 })
 
 describe("hasCopyrightFooter", () => {

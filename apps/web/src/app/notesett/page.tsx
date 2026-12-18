@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic"
 
+import { latestApprovalSql, unreviewedPagesSql } from "@/lib/note-set-review-sql"
 import { db } from "@/db/index"
 import { noteSets, files, ingestBatches, externalSessions } from "@/db/schema"
 import { brokenTitle, filenameTitle } from "@/lib/set-title"
@@ -48,8 +49,9 @@ import { readOrgBulkRun } from "@/lib/external/bulk-sync"
 import { kickSyncQueue } from "@/lib/external/sync-queue"
 import { countRescanPages } from "@/lib/rescan"
 import { activeSyncLine } from "../_components/sync-queue-model"
-import { isSyncCheckOpen, readSyncCheck } from "../_components/sync-check-model"
+import { readSyncCheck } from "../_components/sync-check-model"
 import type { SyncProgressState } from "../_components/sync-steps"
+import { previewLinkById } from "@/lib/page-image-links"
 
 export default async function NoteSettPage() {
   const orgId = await getOrgIdOrNull()
@@ -68,6 +70,7 @@ export default async function NoteSettPage() {
       createdAt: noteSets.createdAt,
       updatedAt: noteSets.updatedAt,
       coverFileId: noteSets.coverFileId,
+      storageMode: noteSets.storageMode,
       externalIngestStatus: noteSets.externalIngestStatus,
       externalIngestedAt: noteSets.externalIngestedAt,
       externalIngestProgress: noteSets.externalIngestProgress,
@@ -80,8 +83,9 @@ export default async function NoteSettPage() {
       lastOpenedAt: noteSets.lastOpenedAt,
       uploadingUntil: noteSets.uploadingUntil,
       voiceSummary: noteSets.voiceSummary,
-      approvedAt: noteSets.approvedAt,
       fileCount: count(files.id),
+      unreviewedPages: unreviewedPagesSql,
+      latestApprovalAt: latestApprovalSql,
       processedCount: sql<number>`count(${files.id}) filter (where ${files.status} in ('done', 'failed'))::int`,
       latestPageAt: sql<Date | string | null>`max(${files.createdAt})`,
       fallbackFileId: sql<string | null>`(
@@ -133,6 +137,18 @@ export default async function NoteSettPage() {
     }
     for (const row of suspect) row.title = filenameTitle(bySet.get(row.id) ?? [])
   }
+  // Signed links to each set's cover preview (lib/page-image-links.ts): the
+  // browser loads them straight from the private bucket.
+  const coverVersionOf = (r: { updatedAt: Date | string | null }) =>
+    r.updatedAt ? new Date(r.updatedAt).getTime() : null
+  const coverSrcs = new Map(
+    await Promise.all(
+      rows.map(async (r) => [
+        r.id,
+        await previewLinkById(r.coverFileId ?? r.fallbackFileId, coverVersionOf(r), r.storageMode),
+      ] as const),
+    ),
+  )
   const stagingOf = new Map(inFlight.map((b) => [b.stagingNoteSetId, b]))
   const stagingState = (set: (typeof rows)[number]): StagingState | undefined => {
     const batch = stagingOf.get(set.id)
@@ -157,7 +173,8 @@ export default async function NoteSettPage() {
         stagingOf.get(s.id)?.status === "open" ||
         (s.uploadingUntil != null && s.uploadingUntil.getTime() > now),
       voiceSummary: parseVoiceSummary(s.voiceSummary),
-      approvedAt: s.approvedAt,
+      unreviewedPages: s.unreviewedPages,
+      latestApprovalAt: toDate(s.latestApprovalAt),
       pagesAddedAt: s.pagesAddedAt,
       latestPageAt: toDate(s.latestPageAt),
       externalIngestStatus: s.externalIngestStatus,
@@ -173,13 +190,16 @@ export default async function NoteSettPage() {
     }
   })
 
+  // The sets shown as being processed, with their step, so the list keeps in
+  // step with the activity pill (auto-refresh.tsx). Staging rows show no status.
+  const processingSteps = Object.fromEntries(
+    sets.filter((s) => s.status === "processing" && !stagingState(s)).map((s) => [s.id, s.pipelineStatus]),
+  )
+
   // "Trenger tilsyn": sets batch sorting was unsure about wait above the list
   // for the director's decision (docs/use-cases.md, UC-7).
   const review = sets.filter((s) => s.reviewReason)
   const settled = sets.filter((s) => !s.reviewReason)
-  // A set at the check before its upload (started from its own page) is on
-  // its way up already (sync-check-model.ts).
-  const checkOpen = new Set(sets.filter((s) => isSyncCheckOpen(s.externalSyncCheck, now)).map((s) => s.id))
   const processing = sets.some(
     (s) =>
       s.status === "collecting" ||
@@ -206,15 +226,6 @@ export default async function NoteSettPage() {
     readOrgBulkRun(orgId),
   ])
   const locked = demo.demo && demo.exhausted
-  // "Last opp alle godkjente": approval needs a human, the upload does not, so
-  // any member pushes everything approved at once (docs/use-cases.md,
-  // *Workflow* → *5*). The sync refuses a set without a title, so leave those out,
-  // and a set whose own upload is at its check: with nothing else to send,
-  // the button is not shown.
-  const bulkSets = settled.flatMap((s) => {
-    const title = s.title?.trim()
-    return s.status === "approved" && title && !checkOpen.has(s.id) ? [{ id: s.id, title }] : []
-  })
   // Sets the server is uploading now (lib/external/sync-queue.ts), so the
   // bulk upload's progress shows again after a reload or in another tab.
   const syncingSets = sets.flatMap((s) =>
@@ -263,6 +274,7 @@ export default async function NoteSettPage() {
           fileCount={s.fileCount}
           coverFileId={s.coverFileId ?? s.fallbackFileId}
           coverVersion={s.updatedAt ? new Date(s.updatedAt).getTime() : null}
+          coverSrc={coverSrcs.get(s.id)}
           status={s.status}
           statusDetail={s.statusDetail}
           statusWarning={s.statusWarning}
@@ -295,7 +307,7 @@ export default async function NoteSettPage() {
               .map((s) => ({ id: s.id, status: s.status, title: s.title }))}
             sessionCaptured={!!session?.capturedAt}
           >
-            <AutoRefresh active={processing} />
+            <AutoRefresh active={processing} steps={processingSteps} />
             <Flex direction="column" gap="6">
               <Flex justify="between" align="end" gap="4" wrap="wrap">
                 <h1 className="editorial-title" style={{ fontSize: "clamp(44px, 6vw, 72px)", margin: 0 }}>
@@ -322,7 +334,7 @@ export default async function NoteSettPage() {
                 <DemoNotice used={demo.used} limit={demo.limit} supportEmail={SUPPORT_EMAIL} />
               )}
 
-              <BulkSync sets={bulkSets} syncing={syncingSets} run={bulkRun} sessionCaptured={!!session?.capturedAt} />
+              <BulkSync syncing={syncingSets} run={bulkRun} />
 
               {sets.length === 0 ? (
                 <Flex direction="column" gap="6">
@@ -371,6 +383,7 @@ export default async function NoteSettPage() {
                           fileCount={s.fileCount}
                           previewFileId={s.coverFileId ?? s.fallbackFileId}
                           previewVersion={s.updatedAt ? new Date(s.updatedAt).getTime() : null}
+                          previewSrc={coverSrcs.get(s.id)}
                           processing={s.status === "processing" || s.status === "collecting"}
                           candidateIds={candidateIds(s.reviewCandidates)}
                           sets={pickable}

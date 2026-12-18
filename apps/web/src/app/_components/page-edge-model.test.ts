@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { NAME_MARK_SIZE, nameMarkPlace, nextPageEdgeInset, pageEdgeInset } from "./page-edge-model"
+import { containSize, NAME_MARK_SIZE, nameMarkPlace, nextPageEdgeInset, pageEdgeInset } from "./page-edge-model"
 
 describe("pageEdgeInset", () => {
   it("is half the room beside a page that is narrower than its box", () => {
@@ -22,6 +22,28 @@ describe("pageEdgeInset", () => {
 
   it("is 0 before the box has a size", () => {
     expect(pageEdgeInset({ width: 0, height: 0 }, 0)).toBe(0)
+  })
+})
+
+describe("containSize", () => {
+  it("scales a small image up to the box's height", () => {
+    // An upright page of 600 x 849 in a box 880 x 600.
+    expect(containSize({ width: 880, height: 600 }, { width: 600, height: 849 })).toEqual({
+      width: 424,
+      height: 600,
+    })
+  })
+
+  it("scales a large image down to the box's width", () => {
+    expect(containSize({ width: 400, height: 900 }, { width: 1600, height: 2263 })).toEqual({
+      width: 400,
+      height: 566,
+    })
+  })
+
+  it("is null before the box or the image has a size", () => {
+    expect(containSize({ width: 0, height: 600 }, { width: 600, height: 849 })).toBeNull()
+    expect(containSize({ width: 880, height: 600 }, { width: 0, height: 0 })).toBeNull()
   })
 })
 

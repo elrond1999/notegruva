@@ -15,7 +15,7 @@ import {
 import { files, ingestBatchDocuments, ingestBatches } from "../db/schema.js"
 import type { BlobCategory, BlobStorage } from "../lib/storage/types.js"
 import { preparePageAndStore } from "./process-and-store.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 // Runs the real worker path (orient, clean, split, extract, per-slice
 // completeness signals) on real pages and counts the timing rows the
@@ -25,6 +25,8 @@ import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/pr
 
 const coreFixture = (rel: string) =>
   privateFixtures(fileURLToPath(new URL(`../../../../packages/core/src/${rel}`, import.meta.url)))
+const altoSaxPage = coreFixture("orient/fixtures/straight-alto-sax.png")
+const fluteOboePage = coreFixture("split/fixtures/festtog-flute-oboe.png")
 
 const events: TimingEvent[] = []
 const stageCount = (stage: string) => events.filter((e) => e.stage === stage).length
@@ -45,7 +47,7 @@ function memoryStorage(): BlobStorage {
   } as unknown as BlobStorage
 }
 
-describe.skipIf(!hasTestDb || !hasPrivateFixtures)("preparePageAndStore rehearsal-mark detection (DB integration)", () => {
+describe.skipIf(!hasTestDb)("preparePageAndStore rehearsal-mark detection (DB integration)", () => {
   beforeAll(() => {
     connectTestDb()
     setMetricsSink({ record: (e) => void events.push(e) })
@@ -59,11 +61,11 @@ describe.skipIf(!hasTestDb || !hasPrivateFixtures)("preparePageAndStore rehearsa
     events.length = 0
   })
 
-  it("detects rehearsal marks once for an unsplit page", async () => {
+  it.skipIf(!hasFixtures(altoSaxPage))("detects rehearsal marks once for an unsplit page", async () => {
     const db = connectTestDb()
     const noteSetId = await seedNoteSet()
     const fileId = await seedFile({ noteSetId, status: "processing", withStages: true })
-    const page = await readFile(coreFixture("orient/fixtures/straight-alto-sax.png"))
+    const page = await readFile(altoSaxPage)
 
     await preparePageAndStore(
       { id: fileId, originalName: "alto-sax.png", sortOrder: 0 },
@@ -84,7 +86,7 @@ describe.skipIf(!hasTestDb || !hasPrivateFixtures)("preparePageAndStore rehearsa
     expect(stageCount("rehearsal.vlm")).toBeLessThanOrEqual(1)
   }, 240_000)
 
-  it("keeps the whole incoming page for every slice of a split page, apart from raw", async () => {
+  it.skipIf(!hasFixtures(fluteOboePage))("keeps the whole incoming page for every slice of a split page, apart from raw", async () => {
     const db = connectTestDb()
     const noteSetId = await seedNoteSet()
     await db.insert(ingestBatches).values({
@@ -97,7 +99,7 @@ describe.skipIf(!hasTestDb || !hasPrivateFixtures)("preparePageAndStore rehearsa
     await db.insert(ingestBatchDocuments).values({ id: "doc", batchId: "batch", name: "scan.png", sortStart: 0 })
     const fileId = await seedFile({ noteSetId, status: "processing", withStages: true })
     await db.update(files).set({ batchDocumentId: "doc" }).where(eq(files.id, fileId))
-    const page = await readFile(coreFixture("split/fixtures/festtog-flute-oboe.png"))
+    const page = await readFile(fluteOboePage)
     const storage = memoryStorage()
 
     await preparePageAndStore({ id: fileId, originalName: "scan.png", sortOrder: 0 }, noteSetId, page, storage)
@@ -111,11 +113,11 @@ describe.skipIf(!hasTestDb || !hasPrivateFixtures)("preparePageAndStore rehearsa
     }
   }, 240_000)
 
-  it("detects rehearsal marks once per voice slice for a stacked-voice page", async () => {
+  it.skipIf(!hasFixtures(fluteOboePage))("detects rehearsal marks once per voice slice for a stacked-voice page", async () => {
     const db = connectTestDb()
     const noteSetId = await seedNoteSet()
     const fileId = await seedFile({ noteSetId, status: "processing", withStages: true })
-    const page = await readFile(coreFixture("split/fixtures/festtog-flute-oboe.png"))
+    const page = await readFile(fluteOboePage)
 
     await preparePageAndStore(
       { id: fileId, originalName: "flute-oboe.png", sortOrder: 0 },

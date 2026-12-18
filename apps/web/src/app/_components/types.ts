@@ -1,3 +1,4 @@
+import type { PageImageLinks } from "@/lib/file-image"
 export interface SplitJob {
   jobId: string
   fileName: string
@@ -91,6 +92,9 @@ export interface AssignedInstrument {
    *  the OCR header or the template-detected page clef disambiguates between
    *  same-name parts (e.g. Baritone bass clef vs treble clef). */
   clef?: string
+  /** The part of a flex set the sheet plays ("3", "super", "solo 1"), see
+   *  lib/flex-parts.ts. */
+  part?: string
   pageIndex?: number
 }
 
@@ -105,6 +109,9 @@ export interface PageEntry {
    *  image URL after an in-place edit (crop/rotate). Absent on optimistic
    *  client entries that haven't been persisted yet. */
   updatedAt?: number
+  /** Signed links to the page's images (lib/page-image-links.ts). Absent on
+   *  optimistic entries and with local storage: the image route is used then. */
+  images?: PageImageLinks
   cleanStatus: PageCleanStatus
   activeStage: FileStageName | null
   errorMessage?: string
@@ -146,6 +153,9 @@ export interface PageEntry {
     /** Whether the page ends with a final barline. Missing on files that
      *  pre-date the detector. */
     hasFinalBarline?: boolean
+    /** How many numbered parts a flex score or the info sheet of a flex series
+     *  names (lib/flex-parts.ts). Missing on every other page. */
+    flexPartCount?: number
     /** Rehearsal-mark letters detected on the cleaned page. Empty array is
      *  a positive "no letters on this page" claim; `null` means no detector
      *  could analyse the page (letters unknown). Missing on files that
@@ -159,6 +169,6 @@ export interface PageEntry {
     /** What the page says about its place in its part, written by the
      *  analysis (lib/page-order.ts). Missing on pages analyzed before
      *  2026-11-12. */
-    pageOrder?: { page?: number; first?: boolean; bar?: number; manual?: boolean }
+    pageOrder?: { page?: number; songs?: number[]; first?: boolean; bar?: number; manual?: boolean }
   }
 }

@@ -6,7 +6,7 @@ import { notifyDemoSignup } from "@/lib/demo-signup-notify"
 
 /**
  * Switch the signed-in session's active organization. Used by the org picker
- * (multi-org users with no selection yet) and the header switcher.
+ * (multi-org users with no selection yet) and the user menu in the top bar.
  *
  * `switchToOrganization` re-mints the WorkOS session scoped to `orgId` and
  * redirects to `returnTo` itself. We validate membership first so a forged

@@ -7,8 +7,8 @@
  *
  *   npx tsx .claude/skills/diagnose/probe-regions.mts <image> [<image> ...]
  *
- * Feed it the CLEANED page (`files.cleaned_blob_url`, public S3, curl it to
- * the scratchpad): that is the extract stage's input. The extract result does
+ * Feed it the CLEANED page (`files.cleaned_blob_url`, saved to the scratchpad
+ * with blob-get.mts): that is the extract stage's input. The extract result does
  * not store `musicRegions`, so this is the only way to see them for a prod
  * page. It imports core's `dist/`, so run `pnpm --filter "@notegruva/core..." build`
  * after changing `detectMusicRegions`.

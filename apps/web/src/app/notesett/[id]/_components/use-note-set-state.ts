@@ -1,12 +1,22 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { getFileStatuses, getNoteSetStatus } from "../actions"
+import type { NoteSetProgress } from "@/lib/note-set-progress"
+import { useProcessingSteps, type StepView } from "@/app/_components/processing-steps"
+import {
+  EMPTY_SET_TICKS,
+  PROGRESS_FAST_MS,
+  applyProgress,
+  isFinished,
+  isTerminalPipeline,
+  pagesToAsk,
+  progressDelay,
+  refreshReason,
+  syncTrackedPages,
+} from "./progress-poll-model"
 import type {
   SplitJob,
   PageEntry,
-  PageCleanStatus,
-  FileStageName,
   UploadStats,
 } from "@/app/_components/types"
 
@@ -18,14 +28,6 @@ interface UploadBatchEntry {
   sentBytes: number
   done: boolean
 }
-
-const validStageNames = new Set<FileStageName>(["clean", "orient", "extract"])
-function toFileStageName(value: string | null): FileStageName | null {
-  if (value != null && validStageNames.has(value as FileStageName)) return value as FileStageName
-  return null
-}
-
-const TERMINAL_PIPELINE_STATUSES = new Set(["done", "failed"])
 
 export type PipelineStatus =
   | "file_processing"
@@ -85,6 +87,8 @@ export function useNoteSetState(
   initialServerPages: PageEntry[],
   serverPipelineStatus: PipelineStatus,
   onPipelineComplete?: () => void,
+  /** Render the page again on the server: pages were added, or the set moved to another phase. */
+  onRefresh?: () => void,
 ): NoteSetState {
   const [jobs, setJobs] = useState<SplitJob[]>([])
   // Seed with non-terminal server pages so polling resumes after page reload
@@ -95,12 +99,12 @@ export function useNoteSetState(
   )
   const [noteSetMeta, setNoteSetMeta] = useState<NoteSetMetaState | null>(null)
   const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus>(() =>
-    serverPipelineStatus != null && !TERMINAL_PIPELINE_STATUSES.has(serverPipelineStatus)
+    serverPipelineStatus != null && !isTerminalPipeline(serverPipelineStatus)
       ? serverPipelineStatus
       : null,
   )
   const [pipelineActive, setPipelineActive] = useState(() =>
-    serverPipelineStatus != null && !TERMINAL_PIPELINE_STATUSES.has(serverPipelineStatus),
+    serverPipelineStatus != null && !isTerminalPipeline(serverPipelineStatus),
   )
   const [splitPagesAccumulated, setSplitPagesAccumulated] = useState(0)
   // Byte-upload ledger for the current drop, keyed by jobId. Survives the
@@ -114,104 +118,191 @@ export function useNoteSetState(
   // terminal statuses from the server.
   const triggerGuardUntil = useRef<number>(0)
 
-  // Poll for status updates on non-terminal pages OR while pipeline is active
+  // Line the tracked pages up with each new server render: a finished copy
+  // gives way to the server's (it carries what analysis wrote since), and
+  // pages a split landed are tracked from now on.
   useEffect(() => {
-    const nonTerminal = pages.filter(
-      (p) => p.cleanStatus === "queued" || p.cleanStatus === "pending" || p.cleanStatus === "cleaning",
-    )
-    const hasFilesProcessing = nonTerminal.length > 0
-    const shouldPoll = hasFilesProcessing || pipelineActive
+    setPages((prev) => syncTrackedPages(prev, initialServerPages))
+  }, [initialServerPages])
 
+  // The one polling loop (docs/spec/processing-pipeline.md, *Client
+  // safe-to-leave contract*): one small request per tick to
+  // /api/ingest/progress, every 3 s for a minute and then every 10 s, nothing
+  // while the tab is hidden. The page is rendered again only when pages were
+  // added or the set moved to another phase.
+  const pagesRef = useRef(pages)
+  pagesRef.current = pages
+  const jobsRef = useRef(jobs)
+  jobsRef.current = jobs
+  const knownPageCountRef = useRef(initialServerPages.length)
+  knownPageCountRef.current = initialServerPages.length
+  const pipelineActiveRef = useRef(pipelineActive)
+  pipelineActiveRef.current = pipelineActive
+  const onPipelineCompleteRef = useRef(onPipelineComplete)
+  onPipelineCompleteRef.current = onPipelineComplete
+  const onRefreshRef = useRef(onRefresh)
+  onRefreshRef.current = onRefresh
+  // A set with no pages that stays empty stops asking (see EMPTY_SET_TICKS);
+  // the first page this tab adds starts the loop again.
+  const [emptyStopped, setEmptyStopped] = useState(false)
+  useEffect(() => {
+    if (pages.length > 0) setEmptyStopped(false)
+  }, [pages.length])
+
+  // The phase as the server last said it, for the other places that show the
+  // set's step (processing-steps.ts): not the optimistic status a click sets.
+  const [serverStep, setServerStep] = useState<string | null>(serverPipelineStatus)
+  useEffect(() => setServerStep(serverPipelineStatus), [serverPipelineStatus])
+  // Another place saw this set at another step while this page was not
+  // watching it (a run started in another tab, pages sorted in): ask once.
+  const [checkOnce, setCheckOnce] = useState(false)
+  const checkOnceRef = useRef(checkOnce)
+  checkOnceRef.current = checkOnce
+  // Ask now instead of at the next tick, while the loop runs.
+  const pollNowRef = useRef<(() => void) | null>(null)
+
+  const hasUnfinished = pages.some((p) => !isFinished(p.cleanStatus))
+  const shouldPoll = (hasUnfinished || pipelineActive || checkOnce) && !(emptyStopped && pages.length === 0)
+
+  useEffect(() => {
     if (!shouldPoll) return
+    let cancelled = false
+    let inFlight = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const startedAt = Date.now()
+    let lastPhase: string | null = null
+    let lastRefreshCount: number | null = null
+    let emptyTicks = 0
 
-    const interval = setInterval(async () => {
-      // During file processing: poll non-terminal pages
-      // During pipeline settling: poll ALL pages to pick up duplicateOfId, extract
-      const idsToCheck = hasFilesProcessing
-        ? nonTerminal.map((p) => p.id)
-        : pages.filter((p) => !p.id.startsWith("tmp-")).map((p) => p.id)
+    const poll = async (): Promise<boolean> => {
+      const res = await fetch("/api/ingest/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ noteSetId, ids: pagesToAsk(pagesRef.current) }),
+      })
+      if (!res.ok || cancelled) return true
+      const progress = (await res.json()) as NoteSetProgress
+      if (cancelled) return true
 
-      if (idsToCheck.length > 0) {
-        const statuses = await getFileStatuses(idsToCheck, noteSetId)
-        const statusMap = new Map(statuses.map((s) => [s.id, s]))
-
+      if (progress.pages.length > 0) {
+        const byId = new Map(progress.pages.map((p) => [p.id, p]))
         setPages((prev) =>
           prev.map((page) => {
-            const fresh = statusMap.get(page.id)
-            if (!fresh) return page
-
-            const statusMapping: Record<string, PageCleanStatus> = {
-              done: "done",
-              failed: "failed",
-              processing: "cleaning",
-              pending: "queued",
-            }
-
-            const newStatus = statusMapping[fresh.status] ?? page.cleanStatus
-            const isTerminal = newStatus === "done" || newStatus === "failed"
-
-            return {
-              ...page,
-              cleanStatus: newStatus,
-              activeStage: isTerminal ? null : toFileStageName(fresh.activeStage),
-              analysis:
-                fresh.status === "done"
-                  ? (fresh.cleanAnalysis as PageEntry["analysis"])
-                  : page.analysis,
-              errorMessage:
-                fresh.status === "failed"
-                  ? (fresh.errorMessage ?? "Ukjent feil")
-                  : page.errorMessage,
-              duplicateOfId: fresh.duplicateOfId,
-              ignoredAt: fresh.ignoredAt,
-              rescanRequestedAt: fresh.rescanRequestedAt,
-              pageApprovedAt: fresh.pageApprovedAt,
-              hasOriginal: fresh.hasOriginal,
-              scanCut: fresh.scanCut,
-              extract: fresh.extract as PageEntry["extract"],
-              pageCategory: fresh.pageCategory,
-              pageCategorySource: fresh.pageCategorySource,
-              assignedInstrument: fresh.assignedInstrument as PageEntry["assignedInstrument"],
-              assignedInstrumentSource: fresh.assignedInstrumentSource,
-            }
+            const fresh = byId.get(page.id)
+            return fresh ? applyProgress(page, fresh) : page
           }),
         )
       }
 
-      // Poll note-set pipeline status when files are all done
-      if (pipelineActive) {
-        const nsStatus = await getNoteSetStatus(noteSetId)
-        const serverStatus = nsStatus.pipelineStatus as PipelineStatus
-        const serverTerminal = serverStatus != null && TERMINAL_PIPELINE_STATUSES.has(serverStatus)
-        const inTriggerGuard = Date.now() < triggerGuardUntil.current
+      const uploading = jobsRef.current.some(
+        (j) => j.status === "queued" || j.status === "uploading" || j.status === "splitting",
+      )
+      if (progress.pageCount === 0 && pagesRef.current.length === 0 && !uploading) {
+        if (++emptyTicks >= EMPTY_SET_TICKS) {
+          setEmptyStopped(true)
+          return false
+        }
+      } else {
+        emptyTicks = 0
+      }
 
-        if (serverTerminal && inTriggerGuard) {
-          // Server hasn't reflected the user's reprocess trigger yet.
-          // Hold the optimistic client status so the spinner doesn't flash
-          // back to idle. We'll pick up the real state on the next poll.
-        } else {
-          // Once we've observed a non-terminal server state the trigger is
-          // live — clear the guard so the eventual "done" can land.
-          if (!serverTerminal) triggerGuardUntil.current = 0
-          setPipelineStatus(serverStatus)
-          setNoteSetMeta({
-            title: nsStatus.title,
-            composer: nsStatus.composer,
-            lyricist: nsStatus.lyricist,
-            arranger: nsStatus.arranger,
-            recordingArtist: nsStatus.recordingArtist,
-            metadata: nsStatus.metadata,
-          })
-          if (serverTerminal) {
-            setPipelineActive(false)
-            onPipelineComplete?.()
-          }
+      const serverStatus = progress.pipelineStatus as PipelineStatus
+      const serverTerminal = isTerminalPipeline(serverStatus)
+      setServerStep(serverStatus)
+      // Right after a reprocess click the server may still say "done" for a
+      // few seconds; hold the optimistic status until it catches up.
+      const inTriggerGuard = serverTerminal && Date.now() < triggerGuardUntil.current
+      if (inTriggerGuard) return true
+      if (!serverTerminal) triggerGuardUntil.current = 0
+      // Asked because another place saw the set being processed: watch it from
+      // here too. A set that turns out to be done is left as it is.
+      const joining = checkOnceRef.current && !pipelineActiveRef.current && !serverTerminal
+      if (checkOnceRef.current) setCheckOnce(false)
+      if (joining) setPipelineActive(true)
+
+      const reason = refreshReason({
+        knownPageCount: knownPageCountRef.current,
+        serverPageCount: progress.pageCount,
+        uploading,
+        lastPhase,
+        phase: progress.pipelineStatus,
+      })
+      lastPhase = progress.pipelineStatus
+      if (reason === "phase") {
+        onRefreshRef.current?.()
+      } else if (reason === "pages" && progress.pageCount !== lastRefreshCount) {
+        lastRefreshCount = progress.pageCount
+        onRefreshRef.current?.()
+      }
+
+      if (pipelineActiveRef.current || joining) {
+        setPipelineStatus(serverStatus)
+        setNoteSetMeta({
+          title: progress.title,
+          composer: progress.composer,
+          lyricist: progress.lyricist,
+          arranger: progress.arranger,
+          recordingArtist: progress.recordingArtist,
+          metadata: progress.metadata,
+        })
+        if (serverTerminal) {
+          setPipelineActive(false)
+          onPipelineCompleteRef.current?.()
+          return false
         }
       }
-    }, 3000)
+      return true
+    }
 
-    return () => clearInterval(interval)
-  }, [pages, pipelineActive, noteSetId, onPipelineComplete])
+    const tick = async () => {
+      if (cancelled || inFlight || document.hidden) return
+      inFlight = true
+      let again = true
+      try {
+        again = await poll()
+      } catch {
+        // Offline or a deploy: try again on the next tick.
+      } finally {
+        inFlight = false
+      }
+      if (again && !cancelled) timer = setTimeout(() => void tick(), progressDelay(Date.now() - startedAt))
+    }
+
+    // A hidden tab asks nothing; it catches up the moment it is shown.
+    const onVisible = () => {
+      if (document.hidden) return
+      clearTimeout(timer)
+      void tick()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    pollNowRef.current = onVisible
+    timer = setTimeout(() => void tick(), checkOnceRef.current ? 0 : PROGRESS_FAST_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      pollNowRef.current = null
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [shouldPoll, noteSetId])
+
+  // Keep the other places that show this set's step in step with this page
+  // (the activity pill, the list pages): each asks at once when the other
+  // sees another step. Left out while this tab still uploads into the set,
+  // which the pill does not count as processing.
+  const uploadingNow = jobs.some((j) => j.status === "queued" || j.status === "uploading" || j.status === "splitting")
+  const stepView = useMemo<StepView>(
+    () => (serverStep && !isTerminalPipeline(serverStep) && !uploadingNow ? { [noteSetId]: serverStep } : {}),
+    [serverStep, uploadingNow, noteSetId],
+  )
+  const askNow = useCallback(() => {
+    if (!pipelineActiveRef.current) {
+      checkOnceRef.current = true
+      setCheckOnce(true)
+    }
+    pollNowRef.current?.()
+  }, [])
+  const coversThisSet = useCallback((id: string) => id === noteSetId, [noteSetId])
+  useProcessingSteps(stepView, askNow, coversThisSet)
 
   // When all pages transition to done, activate pipeline polling
   useEffect(() => {

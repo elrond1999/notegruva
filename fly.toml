@@ -12,9 +12,9 @@
 #                Scale-to-zero, but the worker stops itself once the queue has
 #                been empty a while (lib/worker-loop.ts), like `sync`; Fly's
 #                autostop cut busy workers off mid-drain.
-#   - `sync`   — one small VM (dedicated CPU, see its [[vm]] below). Runs only the Styreportalen sync queue (a headless
-#                Chromium per upload), so a long upload never slows the pages on
-#                `web`. Woken over flycast by a kick from `web`; stops itself
+#   - `sync`   — one small VM (dedicated CPU, see its [[vm]] below). Runs the Styreportalen sync queue and every other
+#                headless Chromium (the check before an upload, the portal
+#                login), so none of them slows the pages on `web`. Woken over flycast by a kick from `web`; stops itself
 #                when the queue is empty (lib/external/sync-queue.ts).
 # All run the same image/command — the role is decided by which service routes
 # the request. Provision the pools once with:
@@ -260,13 +260,16 @@ kill_timeout = 60
   size = 'performance-4x'
   processes = ['worker']
 
-# Sync tier: Next plus one headless Chromium and the PDF it uploads. One
-# dedicated vCPU, not shared ones: Fly throttles a shared vCPU to 1/16 once
-# its burst balance is spent, and Chromium spends it in about 2 minutes. On
-# 2026-11-11 a 23-file sync ran throttled for 11 of its 13 minutes and the
-# last page load took over 78 s, which failed the sync at the Komplett step.
-# Raise memory to 4gb if `machine.life`/OOM shows it is tight.
+# Sync tier: Next plus up to two headless Chromiums (an upload, and a check
+# or a portal login beside it, lib/external/mutex.ts) and the PDF an upload
+# sends, so 4gb. It runs every Chromium the app starts: on `web` the check
+# before an upload spent the shared vCPU's balance in 2 minutes and froze the
+# app (2026-12-13). One dedicated vCPU, not shared ones: Fly throttles a
+# shared vCPU to 1/16 once its burst balance is spent, and Chromium spends it
+# in about 2 minutes. On 2026-11-11 a 23-file sync ran throttled for 11 of
+# its 13 minutes and the last page load took over 78 s, which failed the
+# sync at the Komplett step.
 [[vm]]
   size = 'performance-1x'
-  memory = '2gb'
+  memory = '4gb'
   processes = ['sync']

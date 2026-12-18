@@ -39,10 +39,9 @@ import {
 } from "@/app/_components/sync-steps"
 import type { IngestError, IngestWarning, SyncStoppedAt } from "@/app/_components/external-sync"
 import type { SyncQueueItem } from "@/app/_components/sync-queue-model"
-import { readSyncCheck, type SyncCheck } from "@/app/_components/sync-check-model"
+import { CHECK_STALE_MS, CHECK_UNTAKEN_MS, readSyncCheck, type SyncCheck } from "@/app/_components/sync-check-model"
 import { logger } from "@/lib/log"
 import { recordExternalSync, SyncStepClock, type ExternalSyncOutcome } from "@/lib/metrics/external"
-import { isApprovalCurrent } from "@/lib/note-set-approval"
 import { countPendingImageEdits } from "@/lib/image-edits"
 import { refreshVoiceSummary, voiceSummaryOf } from "@/lib/voice-summary"
 import { portalSink } from "./browser-sink"
@@ -54,7 +53,7 @@ import {
 } from "./errors"
 import { hasPartToSend, loadIngestFiles } from "./ingest-files"
 import { isShuttingDown } from "../shutdown"
-import { acquire } from "./mutex"
+import { acquire, JOB_BROWSER } from "./mutex"
 import { voicesComplete } from "./styreportalen/complete-flag"
 import { partsSentSince, readExternalParts } from "./styreportalen/notefil-plan"
 import { readSyncPages, type IngestPayload, type IngestProgress, type SyncPages } from "./types"
@@ -137,7 +136,7 @@ export function readSyncRequest(value: unknown): SyncRequest {
 }
 
 export interface SyncBlocker {
-  code: "NOT_READY" | "MISSING_TITLE" | "NOT_APPROVED"
+  code: "NOT_READY" | "MISSING_TITLE"
   error: string
 }
 
@@ -149,8 +148,7 @@ export async function syncBlocker(set: {
   id: string
   pipelineStatus: string
   title: string | null
-  approvedAt: Date | null
-  pagesAddedAt: Date | null
+  reviewReason: string | null
 }): Promise<SyncBlocker | null> {
   if (set.pipelineStatus !== "done") {
     return { code: "NOT_READY", error: "Note set pipeline must be done before ingest" }
@@ -163,11 +161,11 @@ export async function syncBlocker(set: {
   if ((await countPendingImageEdits(set.id)) > 0) {
     return { code: "NOT_READY", error: "Note set must be re-analysed after image edits before ingest" }
   }
-  // The human sign-off (docs/use-cases.md, *Workflow* → *5*): a set is only
-  // synced once a member approved it, and that approval still covers every
-  // page it has (pages that arrived later make it stale).
-  if (!(await isApprovalCurrent(set))) {
-    return { code: "NOT_APPROVED", error: "Note set must be approved before ingest" }
+  // A review decision is open (*Trenger tilsyn*): the director has not said
+  // yet where the pages belong. There is no sign-off on the set itself: the
+  // page verdicts decide what goes up (docs/use-cases.md, *Workflow* → *5*).
+  if (set.reviewReason) {
+    return { code: "NOT_READY", error: "Note set has an open review decision" }
   }
   return null
 }
@@ -397,19 +395,59 @@ async function hasClaimableSync(): Promise<boolean> {
   return rowsOf(result).length > 0
 }
 
-/** Whether any set is queued or running, live or not: work the sync machine must see to. */
+/**
+ * SQL for when a check not taken yet last counted as alive (ISO text): when
+ * the drain last saw it wait behind a job (`waitSeenAt`, check-queue.ts),
+ * else when it was started. As `readChecking` reads it.
+ */
+export function waitedFrom(col: string) {
+  const c = sql.raw(col)
+  return sql`coalesce(${c}->>'waitSeenAt', ${c}->>'startedAt')`
+}
+
+/**
+ * SQL that is true while some check before an upload is open for a machine
+ * to see to (check-queue.ts): not taken and not lost yet, or taken and not
+ * stale yet. ISO times in UTC sort as text.
+ */
+function openCheckSql(now = Date.now()) {
+  const untaken = new Date(now - CHECK_UNTAKEN_MS).toISOString()
+  const taken = new Date(now - CHECK_STALE_MS).toISOString()
+  const open = (col: string) => {
+    const c = sql.raw(col)
+    return sql`(
+      ${c}->>'state' = 'checking'
+      AND (
+        (${c}->>'takenAt' IS NULL AND ${waitedFrom(col)} > ${untaken})
+        OR ${c}->>'takenAt' > ${taken}
+      )
+    )`
+  }
+  return sql`(
+    EXISTS (SELECT 1 FROM note_sets WHERE ${open("external_sync_check")})
+    OR EXISTS (SELECT 1 FROM external_bulk_syncs WHERE ${open("run")})
+  )`
+}
+
+/**
+ * Whether there is work the sync machine must see to: a set queued or
+ * running, live or not, or an open check before an upload.
+ */
 async function hasPendingSync(): Promise<boolean> {
   const result = await db.execute(sql`
-    SELECT 1 FROM note_sets
-    WHERE external_ingest_status = 'queued'
-       OR (external_ingest_status = 'running' AND external_ingest_run_id IS NOT NULL)
-    LIMIT 1`)
+    SELECT 1 WHERE EXISTS (
+      SELECT 1 FROM note_sets
+      WHERE external_ingest_status = 'queued'
+         OR (external_ingest_status = 'running' AND external_ingest_run_id IS NOT NULL)
+    ) OR ${openCheckSql()}`)
   return rowsOf(result).length > 0
 }
 
 const STATE_KEY = Symbol.for("@notegruva/web#syncQueue")
 type QueueState = {
   draining: boolean
+  /** A forced kick came while the drain ran: it may have looked already, so look again after. */
+  again: boolean
   lastIdleKick: number
   lastForward: number
   recheck: ReturnType<typeof setTimeout> | null
@@ -423,6 +461,7 @@ function queueState(): QueueState {
   const g = globalThis as GlobalWithQueue
   g[STATE_KEY] ??= {
     draining: false,
+    again: false,
     lastIdleKick: 0,
     lastForward: 0,
     recheck: null,
@@ -479,15 +518,23 @@ export function kickSyncQueue(opts: { force?: boolean } = {}): void {
     forwardKick(state, opts)
     return
   }
-  if (state.draining) return
+  if (state.draining) {
+    if (opts.force) state.again = true
+    return
+  }
   if (!opts.force && Date.now() - state.lastIdleKick < IDLE_KICK_MS) return
   state.draining = true
+  state.again = false
   if (state.idleExit) clearTimeout(state.idleExit)
   state.idleExit = null
   void drain()
     .catch((err) => log.error("sync queue drain failed", err))
     .finally(() => {
       state.draining = false
+      if (state.again) {
+        kickSyncQueue({ force: true })
+        return
+      }
       scheduleIdleExit()
     })
 }
@@ -513,15 +560,33 @@ function forwardKick(state: QueueState, opts: { force?: boolean }): void {
   })().catch((err) => log.warn("sync kick forward failed", { error: String(err) }))
 }
 
+/** How often the drain tells the checks that wait that it is alive (check-queue.ts). */
+const WAIT_SEEN_MS = 60_000
+
+/**
+ * Run the queue's jobs one at a time until none is left (docs/spec/external-sync.md,
+ * *Sync queue* → *One job at a time*): an open check first, since a person
+ * waits for its answer, else the next upload. A check never runs beside an
+ * upload, and never stops one that has started.
+ */
 async function drain(): Promise<void> {
   const state = queueState()
-  if (await hasClaimableSync()) {
+  const { markChecksWaiting, runNextCheck } = await import("./check-queue")
+  const seen = setInterval(() => {
+    markChecksWaiting().catch((err: unknown) => log.warn("could not mark waiting checks", { error: String(err) }))
+  }, WAIT_SEEN_MS)
+  seen.unref?.()
+  try {
     for (;;) {
+      if (await runNextCheck()) continue
+      if (!(await hasClaimableSync())) break
       const runId = randomUUID()
       const claimed = await claimNextSync(runId)
       if (!claimed) break
       await runClaimedSync(claimed, runId)
     }
+  } finally {
+    clearInterval(seen)
   }
   state.lastIdleKick = Date.now()
   await scheduleRecheck()
@@ -641,9 +706,9 @@ export async function runClaimedSync(claimed: ClaimedSync, runId: string): Promi
     const request = readSyncRequest(noteSet.externalSyncRequest)
     const target = noteSet.externalId ?? (await targetEntry(orgId, request))
 
-    // One Chromium per machine: a voice check or a login on this machine
-    // finishes first.
-    const mutex = await acquire("browser")
+    // The queue's Chromium, one job per machine. A login has a slot of its
+    // own (`LOGIN_BROWSER`) and does not wait for this one.
+    const mutex = await acquire(JOB_BROWSER)
     try {
       await runSink({ noteSet, request, target, runId, abort })
     } finally {
@@ -988,7 +1053,7 @@ function checkItem(
   const base = { id: r.id, title: r.title, progress: null, externalUrl: r.externalUrl, leftOut: 0 }
   switch (check.state) {
     case "checking":
-      return { ...base, status: "checking", error: null, finishedAt: null }
+      return { ...base, status: "checking", waiting: !check.takenAt, error: null, finishedAt: null }
     case "confirm":
       return {
         ...base,

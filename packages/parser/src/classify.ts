@@ -40,6 +40,7 @@ function hasCredits(credits: Credits): boolean {
  *   page of a flex score, whose staves are numbered parts; every other
  *   such page is an overview, the instrument list. Without a layout (no
  *   line positions) the page stays an overview, as before scores had a type.
+ *   The info sheet of a flex series is an overview too, with no instruments.
  * - **instrument**: at least one instrument detected (typically 1 for a part page)
  * - **cover**: has a title or credits but no instruments
  * - **null**: nothing useful detected
@@ -51,6 +52,10 @@ export function classifyPage(
   raw: string,
   layout: ScoreLayout = NO_SCORE_LAYOUT,
 ): PageType | null {
+  // The info sheet of a flex series: kept in sight as an overview. It is no
+  // list of the set's parts, so `parse` drops the instruments it names.
+  if (layout.seriesSheet) return "overview"
+
   // A page of a flex score: its staves are numbered parts, so it may name few
   // instruments or none.
   if (layout.partStaves && !layout.instrumentList) return "score"

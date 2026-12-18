@@ -1,6 +1,6 @@
 ---
 name: workos-docs
-description: Knowledge about how Notegruva uses WorkOS (AuthKit login, organizations, roles, members) and what WorkOS offers around it (Widgets). Load before changing auth, org membership, roles or member management, or before researching WorkOS.
+description: Knowledge about how Notegruva uses WorkOS (AuthKit login, organizations, roles, members) and what WorkOS offers around it (Widgets). Also how to see which orgs and demos exist and are active. Load before changing auth, org membership, roles or member management, or before researching WorkOS.
 ---
 # WorkOS in Notegruva
 
@@ -23,8 +23,11 @@ To research WorkOS docs, start from https://workos.com/docs/llms.txt: it lists e
 | doc | covers |
 |-----|--------|
 | widgets.md | `@workos-inc/widgets`: how our members page embeds `UsersManagement`, token, dashboard setup, theming, the English-only i18n gap |
-| user-management API → https://workos.com/docs/reference/user-management (not captured yet) | invitations, update/delete organization membership, role slugs: the calls a self-built members page would use |
+| invitations.md | invitations a person received: list by email, accept (check the email yourself), revoke as "decline", the same-domain gotcha |
+| user-management API → https://workos.com/docs/reference/user-management (not captured yet) | update user (name), update/delete organization membership, role slugs |
+| UserProfile / UserSecurity / UserSessions widgets → https://workos.com/docs/widgets/user-profile.md (and user-security.md, user-sessions.md; not captured yet) | name, email change, password/MFA, sessions. No permission needed for UserProfile. English only, like the members table |
 | metadata → https://workos.com/docs/authkit/metadata (not captured yet) | org/user metadata: max 10 keys, keys ≤40 chars, values ≤600 chars, no secrets; editable in the dashboard since 2026-03 (https://workos.com/changelog/edit-metadata-from-the-dashboard). We use the org key `plan` |
 | roles & permissions → https://workos.com/docs/authkit/roles-and-permissions (not captured yet) | defining roles/permissions in the dashboard, the `role` session claim |
 | Vault → https://workos.com/docs/vault/quick-start.md, https://workos.com/docs/vault/key-context.md (not captured yet; read 2026-10-28) | encrypted key-value secrets: `workos.vault.createObject({ name, value, context: { organizationId } })`, read by id or name, update, delete, versions. One key per context value (500 per environment by default, so key by org, never per record). The API key sees every org's objects: our server must check the org itself. Price not public. We store the Styreportalen login here: `lib/external/saved-login.ts`. SDK `@workos-inc/node` 9.3.1 (via authkit-nextjs `getWorkOS().vault`); key context passes through as-is, so use `organization_id` (what BYOK matches on); a missing object throws an error with `status` 404 |
 | feature-flags.md | WorkOS's own *Feature Flags* product, where our org flags live: which server call answers for one org, what it returns, the SDK version trap, how to look at it read-only |
+| org-activity.md | which orgs exist and which are active, for following up demos: `demo-orgs.mts` (WorkOS) plus the production tables, and how to read them |

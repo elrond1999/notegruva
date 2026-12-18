@@ -13,7 +13,7 @@ matching, re-ingest). This skill holds what the spec does not: portal facts foun
 | voices.md | the band's voice list (`/notearchive/voices`): where it lives, the create form, hidden voices, how it feeds the upload page's Stemmer panel |
 | login.md | the one login (headless email + password form), why mobile/Tutti are not supported (the noVNC bridge was removed 2026-10-28), testing a login without the app |
 | sync-queue.md | the server-side sync queue in prod: SQL to see what is queued/running/stale, the `sync` machine (how it wakes and stops, what its log lines mean), why a sync on `web` made users see the "Vi oppdaterer" splash |
-| debugging.md | a sync or voice check failed: find the step and locator (Sentry, `sync-debug.mts` bundle, trace), fix, prove; trace viewer gotchas |
+| debugging.md | a sync or voice check failed: find the step and locator (Sentry, `sync-debug.mts` bundle, trace), fix, prove; trace viewer gotchas; what the question before a re-sync says about a set and why (`resync-preview.mts`) |
 | entry.md | the entry page (`/notearchive/noteset/<id>`): file list grid, file ids, "Rediger notefil", how a deleted id looks |
 
 The Notearkiv list (`/notearchive`, every entry, read before a first upload to find the song
@@ -87,6 +87,24 @@ Skjult`) works as `band.txt` as is; only its header row reads as one extra voice
 when a director says "these should reuse our voices": in Nov 2026 every part matched, and the
 real problem was the confirm step's "Nye" list (new *files* in the entry, not new voices)
 showing our labels. That list now shows the band's names (`nameChanges` in `voice-plan.ts`).
+
+## Gotcha: one dot in an upload's filename
+
+The upload page (`NotefileUploadPage` chunk) disables a staged file's row checkbox and shows
+a rename warning when `name.split(".").length !== 2`. A name like `Baritone B.C..pdf` can
+never be tagged, so Playwright times out on a disabled checkbox. `buildNotefilFilename`
+drops dots for this (found 2026-12-14 by reading the portal's JS bundle).
+
+## Read the portal's code: `bundle.sh`
+
+The front-end JS is public, so its rules (when a button is disabled, what a name must look
+like) can be read with no login and no Chrome. Use it when a page object times out on a
+disabled or missing element:
+
+```sh
+.claude/skills/styreportalen-docs/bundle.sh chunks upload          # chunk names (one per page)
+.claude/skills/styreportalen-docs/bundle.sh grep NotefileUpload 'disabled' 200
+```
 
 ## Drive the live portal: `portal.mts`
 

@@ -1,4 +1,4 @@
-import { parse, type Clef, type LineGeometry, type ParseResult } from "@notegruva/parser"
+import { parse, type Clef, type LineGeometry, type ParseResult, type TurnedLine } from "@notegruva/parser"
 import type { OcrLine } from "./extract-stage.js"
 
 export interface ParseFileInput {
@@ -12,6 +12,8 @@ export interface ParseFileInput {
   /** Clef detected by template matching against the staff system. Used as a
    *  fallback when the OCR text doesn't carry a clef disambiguator. */
   detectedClef?: Clef
+  /** Lines OCR read with the page turned (extract stage, `turnedLines`). */
+  turnedLines?: TurnedLine[]
 }
 
 export interface ParseFileResult {
@@ -59,6 +61,7 @@ export function parsePageFile(file: ParseFileInput): ParseResult {
         ? file.rawLines.map((l) => l.centerY / file.pageHeight)
         : undefined,
       geometry: lineGeometry(file.rawLines),
+      ...(file.turnedLines ? { turnedLines: file.turnedLines.map((l) => l.text) } : {}),
     }
     : undefined
 

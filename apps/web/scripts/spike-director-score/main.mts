@@ -22,6 +22,7 @@ import { INSTRUMENT_GROUPS } from "../../../../packages/parser/src/groups.ts"
 import { analyzePage, overlay, type Gray, type PageLayout } from "./detect.mts"
 import { readMarks, type BarMarks } from "./numbers.mts"
 import { headerWidth } from "./header.mts"
+import { getStorage } from "../../src/lib/storage/index.js"
 
 interface Instrument {
   name?: string
@@ -100,9 +101,8 @@ async function loadRows(noteSetId: string): Promise<PageRow[]> {
 async function fetchPage(cacheDir: string, row: PageRow): Promise<Buffer> {
   const file = path.join(cacheDir, `${row.id}.png`)
   if (!existsSync(file)) {
-    const res = await fetch(row.url)
-    if (!res.ok) throw new Error(`fetch ${row.url}: ${res.status}`)
-    await writeFile(file, Buffer.from(await res.arrayBuffer()))
+    // The bucket is private: read with the app's key, never a plain fetch.
+    await writeFile(file, await getStorage("remote").readBlobUrl(row.url))
   }
   return readFile(file)
 }

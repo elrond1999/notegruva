@@ -6,6 +6,7 @@ import { PageThumbnail } from "@/app/_components/page-thumbnail"
 import { useMultiSelect } from "@/app/_components/use-multi-select"
 import type { PageEntry } from "@/app/_components/types"
 import type { LightboxSelection } from "@/app/_components/lightbox-selection"
+import type { Gathered } from "@/app/_components/use-text-gather"
 import { pageAfterRemoval } from "./staging-open-page"
 import { NoteSetPicker, pickableSetLabel, type PickableSet } from "@/app/notesett/_components/note-set-picker"
 import { ScanCutNotice } from "@/app/_components/scan-cut-notice"
@@ -47,6 +48,7 @@ function toEntry(page: StagingPage, ignored: boolean, ocrTextByPageId: StagingAr
             : "queued",
     activeStage: null,
     updatedAt: page.updatedAt ?? undefined,
+    images: page.images,
     hasOriginal: page.hasOriginal,
     scanCut: page.scanCut ? true : null,
     ocrText: ocrTextByPageId[page.id],
@@ -124,7 +126,8 @@ export function StagingAreaView({
   onIgnore: (fileIds: string[], ignored: boolean) => Promise<{ changed: number }>
   /** "Trenger ny skann" (true) or "Fjern merket" (false). */
   onRescan: (fileIds: string[], requested: boolean) => Promise<{ changed: number }>
-  lightbox?: (props: StagingLightboxProps) => ReactNode
+  /** `onGathered` is for pages gathered in the lightbox by a line of text. */
+  lightbox?: (props: StagingLightboxProps, onGathered: (result: Gathered) => void) => ReactNode
   LinkComponent?: LinkLike
 }) {
   const { suggestions, sections, ocrTextByPageId } = area
@@ -576,20 +579,23 @@ export function StagingAreaView({
 
       {open !== null &&
         open >= 0 &&
-        lightbox?.({
-          pages: entries,
-          index: open,
-          onClose: () => setOpenId(null),
-          onNavigate: (i) => setOpenId(ids[i] ?? null),
-          onMovePage: (id) => setPickerFor({ ids: [id], candidateIds: [] }),
-          moveOverLightbox: true,
-          selection: {
-            isSelected: multi.isSelected,
-            toggle: (id) => multi.toggle(id),
-            count,
-            onMoveSelected: () => setPickerFor({ ids: [...multi.selected], candidateIds: [] }),
+        lightbox?.(
+          {
+            pages: entries,
+            index: open,
+            onClose: () => setOpenId(null),
+            onNavigate: (i) => setOpenId(ids[i] ?? null),
+            onMovePage: (id) => setPickerFor({ ids: [id], candidateIds: [] }),
+            moveOverLightbox: true,
+            selection: {
+              isSelected: multi.isSelected,
+              toggle: (id) => multi.toggle(id),
+              count,
+              onMoveSelected: () => setPickerFor({ ids: [...multi.selected], candidateIds: [] }),
+            },
           },
-        })}
+          ({ noteSetId, moved, isNew }) => done(noteSetId, moved, isNew),
+        )}
 
       <NoteSetPicker
         open={pickerFor !== null}

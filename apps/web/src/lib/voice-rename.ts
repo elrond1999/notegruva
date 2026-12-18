@@ -81,6 +81,7 @@ export async function saveVoiceName(r: VoiceRename): Promise<string | null> {
       key: r.instrument.key ?? "",
       voice: r.instrument.voice ?? 1,
       ...(r.instrument.clef ? { clef: r.instrument.clef } : {}),
+      ...(r.instrument.part ? { part: r.instrument.part } : {}),
       ...(r.instrument.group ? { group: r.instrument.group } : {}),
     },
     detectedName: r.detectedName,
@@ -145,6 +146,7 @@ export async function mergeVoice(m: VoiceMerge): Promise<number> {
     key: m.target.key ?? "",
     voice: m.target.voice ?? 1,
     ...(m.target.clef ? { clef: m.target.clef } : {}),
+    ...(m.target.part ? { part: m.target.part } : {}),
     // A hand-made target keeps the label and section stored for it.
     ...(custom?.label ? { label: custom.label } : {}),
     group: voiceGroupOf({ name: m.target.name, group: custom?.group }),
@@ -191,6 +193,7 @@ export async function mergeVoice(m: VoiceMerge): Promise<number> {
         key: m.instrument.key ?? "",
         voice: m.instrument.voice ?? 1,
         ...(m.instrument.clef ? { clef: m.instrument.clef } : {}),
+        ...(m.instrument.part ? { part: m.instrument.part } : {}),
         ...(m.instrument.group ? { group: m.instrument.group } : {}),
       },
       detectedName: m.detectedName,

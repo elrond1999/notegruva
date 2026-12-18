@@ -11,6 +11,10 @@ Users, organizations, memberships and roles all live in WorkOS; the database sto
 - **Language**: English only for now (WorkOS has not published its widget translation package). Switch to Norwegian once the SDK supports it.
 - **WorkOS dashboard setup** (per environment): the `admin` role must hold the `widgets:users-table:manage` permission, and each app origin (`https://app.notegruva.no`, `http://localhost:3000`) must be an allowed web origin (Sessions tab), or the widget's browser calls fail CORS.
 - **Membership cache**: `listMemberships` caches a user's memberships for 60 seconds. Changes made in the widget never pass through our server, so the short TTL is what bounds how long a removed member keeps resolving into the org.
+- **Profile** (UC-7b) is `/profil`, our own page (not WorkOS's `UserProfile` widget, which is English only). It reads the user from `withAuth()` and the memberships from `listMemberships`. **Lagre** is the `updateProfile` server action (`profil/actions.ts`): it trims both names, caps them at 100 characters, and calls `userManagement.updateUser` for the session's own user id, never one from the form. AuthKit's session keeps the old name until it refreshes, so the page reads the user from WorkOS (`getUser`) after a save.
+- **Received invitations** (UC-7b) live in WorkOS. `listPendingInvitations(user)` in `lib/invitations.ts` calls `userManagement.listInvitations({ email })` and keeps those that are `pending`, belong to an organization the user is not already in, and match the signed-in email exactly (case ignored). It adds the org's name (`getOrganizationName`) and the inviter's name when `inviterUserId` is set. The result is cached 60 seconds per user, because the menu's count reads it on every page; accepting or declining drops it, and `forgetMemberships` too.
+- **Bli med** is `acceptInvitation(id)` and **Avslå** is `declineInvitation(id)` (`_components/invitation-actions.ts`). Both fetch the invitation by id first and refuse unless it is pending and its email is the signed-in email. Accept calls `userManagement.acceptInvitation`, then `switchToOrganization` into its org. Decline calls `userManagement.revokeInvitation` (WorkOS has no decline).
+- `/invitasjoner` lists them for a user with an active org; `OrgPicker` and `DemoOffer` list them above themselves for a user with none.
 
 ### Demo orgs
 
@@ -42,21 +46,50 @@ Only the org's own answer counts. The app asks WorkOS for the flags enabled for 
 
 A flag is one entry in `ORG_FEATURES`: `{ key, scope? }`. The org's enabled flags come from `getOrgFeatureFlags(orgId)` in `lib/auth.ts`, one cached WorkOS lookup for all of them (60 seconds, per machine; the plan has its own), so a change in the dashboard reaches every machine within a minute. If WorkOS cannot be reached, the machine's last answer for the org is used for another minute, so a short outage changes nothing. With no earlier answer the flag counts as disabled and a warning is logged.
 
+`gather` enables gathering pages by a line of text (*Batch ingestion* → *Gathering pages by a line of text*). It has no `scope` and no setting for directors: nothing happens until a person presses a button. A flag that is removed hides it within a minute, and pages already gathered stay where they are.
+
+### Model vendors get text, never a page
+
+Sheet music is licensed. No page image goes to an AI model vendor: not a full
+page, a band, a crop or a masked copy. This holds for every org, with or without
+the `ai` feature flag, and it has no setting.
+
+What may go to a vendor is **text outside the music**: the words OCR read
+outside the music regions (title, credits, part names, headings). Words inside
+the music regions, where lyrics stand, stay on our machines. Whether an org's
+text goes at all is the org's choice (*AI is opt-in per organization*).
+
+A task that must see the page runs on a model on our own machines, like the
+music reader (*Music reading is opt-in per organization*), or not at all. No
+such model is installed, so nothing reads a page with a vision model today: OCR
+is Paddle and Tesseract, clefs and key signatures come from template matching,
+and rehearsal marks come from the local detector.
+
+**How it is enforced.** `packages/vlm` holds no provider that calls a vendor. A
+`VlmProvider` is a model on our own machines, and the vision tasks in
+`packages/core/src/vlm-tasks/` call nothing else. One file may import a vendor
+SDK, the analyze stage, for its text call.
+`packages/vlm/src/vendor-sdk-imports.test.ts` lists it and fails when any other
+file under `packages/`, `apps/` or `scripts/` imports a vendor SDK or names a
+vendor's API host, when another package depends on one, or when the analyze
+stage holds an image payload. CI runs it on every run of `ci.yml`, whatever
+packages the change touches.
+
 ### AI is opt-in per organization
 
-Sheet music is licensed, so an org's pages and OCR text go to an AI model vendor only when the org has opted in. The owner agrees with the org first, then serves the org the `ai` feature flag (see *Organization feature flags*) with a rule for that org. *Everyone else* must stay False for this flag: True would send every org's pages to the vendor without their consent, and nothing in the code stops it. A demo org starts without it.
+An org's text (see *Model vendors get text, never a page*) goes to an AI model vendor only when the org has opted in. The owner agrees with the org first, then serves the org the `ai` feature flag (see *Organization feature flags*) with a rule for that org. *Everyone else* must stay False for this flag: True would send every org's text to the vendor without their consent, and nothing in the code stops it. A demo org starts without it.
 
-**What the flag gates.** The Notestudio order described below and all three pipeline model calls: `ocr-vision` and `rehearsal-marks` (the page image, `packages/core/src/vlm-tasks/`) and `analyze-metadata` (OCR text, the analyze stage). Without the flag the pipeline runs as it does with no provider configured: OCR is Paddle and Tesseract only, rehearsal marks come from the local detector only, and the title and credits come from the heuristic. Analysis records no `llmError` for this, since nothing failed.
+**What the flag gates.** The one vendor call: `analyze-metadata` (the header lines of the cover and overview pages, in the analyze stage). Without the flag the title and credits come from the heuristic. Analysis records no `llmError` for this, since nothing failed.
 
 **How it is enforced.** The packages know nothing about orgs. They have an ambient AI policy (`packages/vlm/src/ai-policy.ts`, re-exported as `@notegruva/core/ai-policy`): `runWithAi(allowed, fn)` scopes a piece of work with `AsyncLocalStorage`, and each model call asks `aiAllowed()` right before it calls. `runWithAi` is the `ai` flag's `scope`, so `withOrgFeature(orgId, "ai", fn)` runs `fn` with the org's answer. Outside any scope the answer is the process default, and that is **not allowed, everywhere**: in the web app (`instrumentation.ts` also says `setAiDefault(false)`), in the CLI, in a script and in a test. So a code path nobody wrapped sends nothing, instead of leaking, and running the pipeline on real pages on a developer's machine with an API key in the environment sends nothing either. A test of a model task registers a fake provider and allows calls for its own file (`setAiDefault(true)`).
 
-**Where the web app opens a scope:** each claimed page in `drainQueue` (which covers the re-extract and "Kjør AI OCR" re-runs, read on the workers) and `runAnalyze`. `rerunVisionOcr` returns at once for an org without the flag, so it queues nothing. A new feature that sends org data to a model must run inside one of these scopes, or open its own.
+**Where the web app opens a scope:** `runAnalyze`, and each claimed page in `drainQueue`. No model call runs on a claimed page today; the scope stays so that a vision task on a local model is covered the day one exists. A new feature that sends org data to a model must run inside one of these scopes, or open its own.
 
 ### Music reading is opt-in per organization
 
 Reading the notes on a page costs machine time and is new, so it runs only for an org with the `music` feature flag (on WorkOS's *Feature Flags* page, see *Organization feature flags*). The owner sets it. The reader is homr, on our own machine (`docs/spec/architecture.md`, *OMR service*). It is no AI vendor: no page leaves our machines, and the `ai` flag has nothing to do with it.
 
-**What the flag gates.** The music pass after a batch is grouped, the pages it places and the suggestions it makes (*Batch ingestion* → *Matching by music*). Without the flag no page is read, no bar facts are stored, no page is placed by music and no music suggestion is made or shown. The staff width of a page is measured for every org: it is our own pixel code, costs 0.14 s a page and shows nothing.
+**What the flag gates.** The music pass after a batch is grouped, the pages it places or moves and the suggestions it makes (*Batch ingestion* → *Matching by music*). Without the flag no page is read, no bar facts are stored, no page is placed by music and no music suggestion is made or shown. The staff width of a page is measured for every org: it is our own pixel code, costs 0.14 s a page and shows nothing.
 
 **How it is enforced.** The pass asks `orgHasFeature(orgId, "music")` before it queues anything, and `loadStaged` asks again before it shows a stored match, so a flag that is removed hides the suggestions within a minute. Pages already placed stay where they are. The flag has no `scope`: nothing below the web app asks about it.
 
@@ -100,5 +133,11 @@ The order is S3, then the database in one transaction, then WorkOS (the Vault ob
 
 Not covered: blobs no row points to (counted as "unknown org" by the storage count), `external-debug` bundles (no org, swept after 30 days), and copies at vendors (backups, logs), which expire on their own schedule.
 
-### Notestudio pilot
-Notestudio uses the active organization's existing set and voice identities. Directors explicitly order the displayed list of page IDs. OpenAI requires the organization’s `ai` flag, director role, explicit confirmation and `store: false`. The confirmation distinguishes response storage from possible abuse monitoring logs. Local homr requires a configured reader and music permission. Jobs and versioned MusicXML are private PostgreSQL rows that cascade on set deletion. No automatic paid retry. Opening the library or importing a file never orders a reading.
+### Fork exception for Notestudio on staging
+
+Only the fork's Fly app `notegruva-elrond1999` with `NOTESTUDIO_ENABLED=true`
+can submit page images to OpenAI. This requires the organization's AI flag,
+an explicit order and confirmation of the estimate. The worker rechecks
+access before sending and uses `store: false`. This disables response storage,
+without promising zero vendor retention. Homr stays local. The automatic OCR
+registry has no vendor provider. This exception is specific to the staging fork.

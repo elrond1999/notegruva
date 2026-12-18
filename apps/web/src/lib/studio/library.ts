@@ -1,3 +1,4 @@
+import { stagingStudioEnabled } from "@notegruva/vlm"
 import { setTitleForDisplay } from "@/lib/set-title"
 import { and, eq, desc, sql, isNotNull, isNull, getTableColumns } from "drizzle-orm"
 import { db } from "@/db"
@@ -16,6 +17,7 @@ export async function readerBlock(org: string, source: string) {
       : "Organisasjonen må aktivere musikklesing for homr."
   }
   if (!(await orgHasFeature(org, "ai"))) return "Organisasjonen må aktivere AI-lesing."
+  if (!stagingStudioEnabled()) return "OpenAI-lesing er bare tilgjengelig på staging."
   return process.env.OPENAI_API_KEY?.trim() ? "" : "OpenAI-nøkkel mangler på serveren."
 }
 export async function voices(setId: string, org: string) {

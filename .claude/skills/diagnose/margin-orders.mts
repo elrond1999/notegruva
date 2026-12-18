@@ -4,7 +4,7 @@
  * and optionally add the numbers to a saved batch replay so grouping can be
  * tried with them. Pages extracted before 2026-11-20 have no `marginLines`,
  * so this is how to see what the pass would read on them. Read-only: it only downloads the
- * cleaned images (public S3 URLs).
+ * cleaned images (bucket addresses, read with the app key by blob-read.mts).
  *
  *   # 1. the pages, as CSV: sort_order, file id, cleaned image URL
  *   .claude/skills/diagnose/prod-sql.sh --csv "select f.sort_order, f.id, f.cleaned_blob_url from files f join ingest_batch_documents d on d.id = f.batch_document_id where d.batch_id = '<batchId>' order by f.sort_order" > $D/pages.csv
@@ -22,6 +22,7 @@ import path from "node:path"
 import { detectWithPaddle } from "../../../packages/ocr/src/index.js"
 import { marginFingerprints } from "../../../packages/parser/src/index.js"
 import { readMarginLines } from "../../../packages/core/src/pipeline/stages/margin-lines.js"
+import { readBlob } from "./blob-read.mts"
 
 const args = process.argv.slice(2)
 const showText = args.includes("--text")
@@ -40,12 +41,12 @@ const maskEmail = (s: string) => s.replace(/[\w.+-]+@[\w.-]+/g, "<email>")
 for (const [sort, id, url] of rows) {
   const file = path.join(cache, `${id}.png`)
   if (!existsSync(file)) {
-    const res = await fetch(url)
-    if (!res.ok) {
-      console.error(`skip ${sort}: HTTP ${res.status}`)
-      continue
-    }
-    writeFileSync(file, Buffer.from(await res.arrayBuffer()))
+    const buf = await readBlob(url).catch((e: Error) => {
+      console.error(`skip ${sort}: ${e.message}`)
+      return null
+    })
+    if (!buf) continue
+    writeFileSync(file, buf)
   }
   const margin = await readMarginLines(readFileSync(file), detectWithPaddle)
   const fingerprint = marginFingerprints(margin)[0]

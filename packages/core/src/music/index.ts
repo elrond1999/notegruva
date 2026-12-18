@@ -10,17 +10,34 @@ export type { MusicFeatures, MusicPile } from "./match.js"
 export {
   MUSIC_CLOSE,
   MUSIC_PLACE,
+  MUSIC_SHARED,
   MUSIC_SUGGEST,
+  MUSIC_SUGGEST_OTHER,
+  OTHER_REFERENCE_PAGES,
   REFERENCE_PAGES,
   STAFF_WIDTH_TOLERANCE,
   judgeMusic,
   namedPages,
+  otherSetReads,
   pagesToRead,
+  pagesToScore,
+  pairKey,
   planMusicPass,
   scoreMusicPlan,
+  sharedMusic,
   suggestedSets,
 } from "./pass.js"
-export type { MusicCandidateSet, MusicPage, MusicPlanEntry, MusicVerdict, NamedPageEvidence } from "./pass.js"
+export type {
+  MusicCandidate,
+  MusicCandidateSet,
+  MusicJudgeContext,
+  MusicPage,
+  MusicPassPage,
+  MusicPlanEntry,
+  MusicSetKind,
+  MusicVerdict,
+  NamedPageEvidence,
+} from "./pass.js"
 
 // The staff detector, for scripts in the web app: clients import from core,
 // never from the leaf packages.

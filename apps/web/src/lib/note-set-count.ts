@@ -10,6 +10,7 @@
  * The status comes from `noteSetStatus()` itself, so the two places cannot
  * disagree.
  */
+import { latestApprovalSql, unreviewedPagesSql } from "@/lib/note-set-review-sql"
 import { db } from "@/db/index"
 import { files, ingestBatches, noteSets } from "@/db/schema"
 import { and, count, eq, gt, isNull, ne, or, sql } from "drizzle-orm"
@@ -46,13 +47,14 @@ export async function countSyncedNoteSets(orgId: string): Promise<number> {
         id: noteSets.id,
         pipelineStatus: noteSets.pipelineStatus,
         voiceSummary: noteSets.voiceSummary,
-        approvedAt: noteSets.approvedAt,
         pagesAddedAt: noteSets.pagesAddedAt,
         uploadingUntil: noteSets.uploadingUntil,
         externalIngestStatus: noteSets.externalIngestStatus,
         externalIngestedAt: noteSets.externalIngestedAt,
         fileCount: count(files.id),
         latestPageAt: sql<Date | string | null>`max(${files.createdAt})`,
+        unreviewedPages: unreviewedPagesSql,
+        latestApprovalAt: latestApprovalSql,
       })
       .from(noteSets)
       .leftJoin(files, and(eq(files.noteSetId, noteSets.id), isNull(files.ignoredAt)))
@@ -87,7 +89,8 @@ export async function countSyncedNoteSets(orgId: string): Promise<number> {
       fileCount: s.fileCount,
       collecting: batchStatus === "open" || (s.uploadingUntil != null && s.uploadingUntil.getTime() > now),
       voiceSummary: parseVoiceSummary(s.voiceSummary),
-      approvedAt: s.approvedAt,
+      unreviewedPages: s.unreviewedPages,
+      latestApprovalAt: toDate(s.latestApprovalAt),
       pagesAddedAt: s.pagesAddedAt,
       latestPageAt: toDate(s.latestPageAt),
       externalIngestStatus: s.externalIngestStatus,

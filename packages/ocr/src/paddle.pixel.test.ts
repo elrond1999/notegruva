@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createPaddleV5Service, installBoxPixelCrop } from "./paddle.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../test-support/private-fixtures.js"
 
 interface Region {
   x: number
@@ -81,9 +81,10 @@ describe("installBoxPixelCrop", () => {
   })
 })
 
-describe.skipIf(!hasPrivateFixtures)("box-pixel crop on the real PP-OCRv5 service", () => {
-  const pagePath = join(privateFixtures(fileURLToPath(new URL("./fixtures", import.meta.url))), "trumpet-treble-clef.png")
-  const page = hasPrivateFixtures ? readFileSync(pagePath) : Buffer.alloc(0)
+const pagePath = join(privateFixtures(fileURLToPath(new URL("./fixtures", import.meta.url))), "trumpet-treble-clef.png")
+
+describe.skipIf(!hasFixtures(pagePath))("box-pixel crop on the real PP-OCRv5 service", () => {
+  const page = hasFixtures(pagePath) ? readFileSync(pagePath) : Buffer.alloc(0)
   const pageBytes = (): ArrayBuffer => {
     const ab = new ArrayBuffer(page.byteLength)
     new Uint8Array(ab).set(page)

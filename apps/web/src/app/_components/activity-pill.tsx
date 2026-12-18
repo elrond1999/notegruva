@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { answerBulkRun, cancelBulkRun, cancelSync, queueSync, type EntryTargets } from "./external-sync"
@@ -14,9 +14,14 @@ import {
   type ActivityPill as Pill,
 } from "./activity-model"
 import { ActivityPillView } from "./activity-pill-view"
+import { useProcessingSteps, type StepView } from "./processing-steps"
 
-/** How often the pill looks while something runs, and while nothing does. */
-const BUSY_POLL_MS = 3_000
+/**
+ * How often the pill looks while something runs, and while nothing does. Every
+ * open tab polls, and each poll is a request on the `web` machine, so not
+ * faster than this (docs/spec/processing-pipeline.md, *Client safe-to-leave contract*).
+ */
+const BUSY_POLL_MS = 10_000
 const IDLE_POLL_MS = 30_000
 /** Finished uploads this browser has seen in the popover (`finishedKey`), so their pill does not come back. */
 const SEEN_KEY = "notegruva.sync-queue.seen"
@@ -57,6 +62,9 @@ function parseActivity(body: unknown): Activity {
  */
 export function ActivityPill({ canCancel }: { canCancel: boolean }) {
   const [activity, setActivity] = useState<Activity>(NO_ACTIVITY)
+  // Whether the pill has its first answer, so the empty start is not taken
+  // for "nothing is being processed".
+  const [loaded, setLoaded] = useState(false)
   const [seen, setSeen] = useState<Set<string>>(() => new Set())
   const [now, setNow] = useState(0)
   const [open, setOpen] = useState(false)
@@ -98,6 +106,7 @@ export function ActivityPill({ canCancel }: { canCancel: boolean }) {
           if (res.ok && !cancelled && mine === generation) {
             const fresh = parseActivity(await res.json())
             setActivity(fresh)
+            setLoaded(true)
             setNow(Date.now())
             if (isBusy(fresh)) next = BUSY_POLL_MS
           }
@@ -120,6 +129,14 @@ export function ActivityPill({ canCancel }: { canCancel: boolean }) {
       document.removeEventListener("visibilitychange", onVisible)
     }
   }, [pathname])
+
+  // The sets being read, in step with the set's page and the list pages
+  // (processing-steps.ts): a step one of them sees first makes the pill ask at once.
+  const stepView = useMemo<StepView | null>(
+    () => (loaded ? Object.fromEntries(activity.processing.map((item) => [item.id, item.pipelineStatus])) : null),
+    [activity.processing, loaded],
+  )
+  useProcessingSteps(stepView, nudgeSyncQueue)
 
   const pill = activityPill(activity, seen, now)
   const shown = pill ?? (open ? held : null)

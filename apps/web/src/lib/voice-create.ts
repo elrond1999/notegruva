@@ -129,6 +129,7 @@ export async function createVoiceForPage(input: CreateVoiceInput): Promise<Creat
             group: resolved.instrument.group,
             raw: "",
             label: resolved.instrument.label,
+            ...(instrument.part ? { part: instrument.part } : {}),
             source: "manual",
           }
         : null
@@ -146,6 +147,7 @@ export async function createVoiceForPage(input: CreateVoiceInput): Promise<Creat
                     AND COALESCE(e->>'key', '') = ''
                     AND COALESCE(e->>'voice', '1') = '1'
                     AND COALESCE(e->>'clef', '') = ''
+                    AND COALESCE(e->>'part', '') = ${entry.part ?? ""}
                 ) THEN ${noteSets.expectedInstruments}
                 WHEN jsonb_typeof(${noteSets.expectedInstruments}) = 'array'
                   THEN ${noteSets.expectedInstruments} || ${JSON.stringify([entry])}::jsonb
@@ -169,6 +171,7 @@ export async function createVoiceForPage(input: CreateVoiceInput): Promise<Creat
         key: instrument.key,
         voice: instrument.voice,
         ...(instrument.clef ? { clef: instrument.clef } : {}),
+        ...(instrument.part ? { part: instrument.part } : {}),
         ...(instrument.group ? { group: instrument.group } : {}),
       },
       // The parser found no voice on the page, so there is no detected name.
@@ -194,7 +197,7 @@ async function assignedFor(
   if (resolved.kind === "known") {
     return { ...resolved.instrument, group: voiceGroupOf(resolved.instrument) }
   }
-  const { name, key, voice, clef } = resolved.voice.instrument
+  const { name, key, voice, clef, part } = resolved.voice.instrument
   const label = (resolved.voice.instrument as StoredVoice).label?.trim().slice(0, 200)
   const custom = await loadStoredCustomVoice(noteSetId, resolved.voice.instrument)
   const shown = custom?.label ?? label
@@ -203,6 +206,7 @@ async function assignedFor(
     key: key ?? "",
     voice: voice ?? 1,
     ...(clef ? { clef } : {}),
+    ...(part ? { part } : {}),
     ...(shown ? { label: shown } : {}),
     group: voiceGroupOf({ name, group: custom?.group }),
   }

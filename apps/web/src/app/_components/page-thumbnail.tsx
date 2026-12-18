@@ -3,7 +3,7 @@
 import { SCAN_CUT_PAGE_HINT } from "@/lib/scan-cut-rules"
 import { useEffect, useRef, useState } from "react"
 import { Badge, Box, Checkbox, Text } from "@radix-ui/themes"
-import { fileImageUrl } from "@/lib/file-image"
+import { fallBackToImageRoute, pageImageSrc } from "@/lib/file-image"
 import { pageVerdict } from "@/lib/page-verdict"
 import type { FileStageName, PageEntry, PageCategory } from "./types"
 import type { MultiSelectCheckboxProps, MultiSelectItemProps } from "./use-multi-select"
@@ -71,7 +71,7 @@ export function PageThumbnail({ page, onClick, selection, showCategory = true, c
   // so it has no blob yet; requesting one would 404 for every queued page. Direct
   // image uploads carry a client-side `localPreviewUrl` we can show immediately.
   const hasImage = isCleaned || page.localPreviewUrl != null
-  const rawSrc = page.localPreviewUrl ?? fileImageUrl(page.id, "raw", v)
+  const rawSrc = page.localPreviewUrl ?? pageImageSrc(page, "raw")
 
   const selected = selection?.checkbox.checked ?? false
 
@@ -130,12 +130,17 @@ export function PageThumbnail({ page, onClick, selection, showCategory = true, c
       >
         {hasImage ? (
           <img
-            draggable={false}
-            src={isCleaned ? fileImageUrl(page.id, "preview", v) : rawSrc}
+          draggable={false}
+            src={isCleaned ? pageImageSrc(page, "preview") : rawSrc}
             srcSet={
               isCleaned
-                ? `${fileImageUrl(page.id, "preview", v)} 600w, ${fileImageUrl(page.id, "cleaned", v)} 2000w`
+                ? `${pageImageSrc(page, "preview")} 600w, ${pageImageSrc(page, "cleaned")} 2000w`
                 : undefined
+            }
+            onError={
+              page.localPreviewUrl && !isCleaned
+                ? undefined
+                : fallBackToImageRoute(page.id, isCleaned ? "preview" : "raw", v)
             }
             sizes={isCleaned ? "(max-width: 600px) 150px, 300px" : undefined}
             alt={page.name}

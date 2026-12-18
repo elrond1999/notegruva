@@ -7,6 +7,10 @@
  * The angle of the top edge (top-left → top-right) gives the text line's
  * rotation relative to horizontal.
  *
+ * Only the v4 fallback engine gives turned boxes. The v5 engine's boxes are
+ * upright (`paddle.ts` builds them from x, y, width and height), so on its
+ * lines the answer is 0 at any tilt: "not measured", not "level".
+ *
  * Filters aggressively to only use genuine text labels:
  * - Minimum text length (filters "p", "mp", "24" etc.)
  * - Minimum bounding box width (geometric precision)

@@ -58,13 +58,16 @@ export async function GET(
     return storage.serve(storage.getUrl(id, "original"), version)
   }
 
-  // Redirect to blob URL (raw falls back to cleaned since new files skip raw upload)
+  // Redirect to blob URL (raw falls back to cleaned since new files skip raw upload,
+  // and display to cleaned until the page has one: storeDisplayImage)
   const blobUrl =
     variant === "preview"
       ? file.previewBlobUrl
-      : variant === "cleaned"
-        ? file.cleanedBlobUrl
-        : file.rawBlobUrl ?? file.cleanedBlobUrl
+      : variant === "display"
+        ? file.displayBlobUrl ?? file.cleanedBlobUrl
+        : variant === "cleaned"
+          ? file.cleanedBlobUrl
+          : file.rawBlobUrl ?? file.cleanedBlobUrl
 
   if (blobUrl) {
     // The image editor draws the cleaned image on a canvas and reads it back,

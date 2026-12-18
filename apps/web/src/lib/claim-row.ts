@@ -13,8 +13,9 @@ export interface ClaimedFile {
   /** Source-PDF fan-out: render this page of the shared source doc. */
   sourceId: string | null
   sourcePageNumber: number | null
-  /** A re-run by hand: how to read the page again (lib/rerun-pages.ts). */
-  rerunMode: "raw" | "vision" | null
+  /** A re-run by hand: read the page again from its raw scan
+   *  (lib/rerun-pages.ts). Any other value on the row reads as none. */
+  rerunMode: "raw" | null
   /** This claim took the page over from a worker that died or stalled. */
   takenOver: boolean
   /** Take-overs of this page so far, this one included. */
@@ -58,7 +59,7 @@ export function firstClaimRow(result: unknown): ClaimedFile | null {
     cleanAnalysis: row.clean_analysis,
     sourceId: row.source_id,
     sourcePageNumber: row.source_page_number,
-    rerunMode: row.rerun_mode === "raw" || row.rerun_mode === "vision" ? row.rerun_mode : null,
+    rerunMode: row.rerun_mode === "raw" ? "raw" : null,
     takenOver: row.taken_over === true,
     ...(row.image_edited_at != null ? { imageEdited: true } : {}),
     staleClaims: row.stale_claims ?? 0,

@@ -31,6 +31,8 @@ const LEGACY_PAGE_STAGES = [
   "preview",
   "upload.cleaned",
   "upload.preview",
+  "display",
+  "upload.display",
 ]
 
 /** Note-set stages (Phase 2) that run on the worker after the drain. */

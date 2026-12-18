@@ -12,12 +12,26 @@ import { isSyncLocked } from "@/lib/sync-lock"
  * and has a worker run it (`kickReadyCheck`).
  */
 export async function rerunNoteSetPipeline(noteSetId: string, orgId: string): Promise<void> {
+  if (!(await resetForRerun(noteSetId, orgId))) return
+
+  // The ready-check re-creates the note-set stage_runs and runs Phase 2, on
+  // a worker in prod: never on the web machine, which this is called from
+  // ("Kjør på nytt → Analyse", a page category change).
+  kickReadyCheck(noteSetId, orgId)
+}
+
+/**
+ * The reset alone, with nothing started: for a script on a laptop, which
+ * cannot reach the workers. The recovery sweep (lib/ingest-recovery.ts) then
+ * starts the analysis on a worker. False when a sync holds the set.
+ */
+export async function resetForRerun(noteSetId: string, orgId: string): Promise<boolean> {
   // A set the Styreportalen sync holds is left alone (lib/sync-lock.ts).
   const set = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
     columns: { externalIngestStatus: true },
   })
-  if (isSyncLocked(set?.externalIngestStatus)) return
+  if (isSyncLocked(set?.externalIngestStatus)) return false
 
   // Abort any in-progress pipeline for this note set
   await abortPipelineRun(noteSetId, orgId)
@@ -31,11 +45,7 @@ export async function rerunNoteSetPipeline(noteSetId: string, orgId: string): Pr
     .update(noteSets)
     .set({ pipelineStatus: "file_processing", updatedAt: new Date() })
     .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-
-  // The ready-check re-creates the note-set stage_runs and runs Phase 2, on
-  // a worker in prod: never on the web machine, which this is called from
-  // ("Kjør på nytt → Analyse", a page category change).
-  kickReadyCheck(noteSetId, orgId)
+  return true
 }
 
 /**

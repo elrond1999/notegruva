@@ -1,6 +1,8 @@
 import { hammingDistance } from "@notegruva/image"
 import { textSimilarity, normalizeOcrText } from "../../text/similarity.js"
 import { detectBoilerplateLines, stripBoilerplateLines } from "../../text/boilerplate.js"
+import { CLIPPED_MARGIN, lettersGained, preferWholeCopies } from "../clipped-copy.js"
+import { preferCleanCopies } from "../pencil-copy.js"
 import type { Clef } from "@notegruva/parser"
 import { pageDifference, readPageIdentity, type PageIdentity } from "../page-identity.js"
 
@@ -20,6 +22,10 @@ export interface VoiceDedupeFileInput {
    *  music: another song of a song book, or another part that got the same
    *  voice (`page-identity.ts`). Such pages are never merged. */
   rawLines?: readonly string[]
+  /** The page's header and footer lines (`edgeLines` in clipped-copy.ts),
+   *  where a copy cut before scanning shows its cut. Without them the copy
+   *  takes no part in that rank. */
+  edgeLines?: readonly string[]
   /** Pre-computed dHash hex from the extract stage. Optional — pages without
    *  a hash fall back to text similarity only. */
   imageHash?: string
@@ -27,6 +33,11 @@ export interface VoiceDedupeFileInput {
    *  check*). Of two scans of one page, a cut one never becomes the primary
    *  over one that is not: it lacks what the other shows. */
   scanCut?: boolean
+  /** Pencil stroke pixels on the scan (`files.pencil_marks`, docs/spec.md
+   *  *Dedupe*: **Copies with pencil marks lose canonical**), or undefined
+   *  when it was not measured. Of two copies that rank the same on approval,
+   *  scanner cut and clipped text, the clean one is the primary. */
+  pencil?: number
   /** When a member approved this scan (`files.page_approved_at`), in
    *  milliseconds since epoch. An approved scan becomes the primary over any
    *  that is not, the latest approval first: the member chose this version. */
@@ -216,7 +227,9 @@ function hasDistinctClef(
  *
  * Pure / sync / stateless. Primary in each cluster is a scan a member
  * approved (the latest approval), then a scan the scanner did not cut, then
- * the earliest file by `(sortOrder, createdAtMs, fileId)`. An
+ * the least clipped copy (`preferWholeCopies`, by at least `CLIPPED_MARGIN`
+ * letters: a photocopy cut before scanning), then the earliest file by
+ * `(sortOrder, createdAtMs, fileId)`. An
  * earlier scan in too small a format would otherwise hide a later, complete
  * rescan of the same page (set `4AiMZ2mamfd97EJ2UltwG`, 2026-11-09).
  */
@@ -457,5 +470,32 @@ export function executeVoiceDedupeStage(
     }
   }
 
-  return { duplicates }
+  // Of the copies of one page, the least clipped one is the primary, when it
+  // ranks the same on approval and scanner cut (clipped-copy.ts): a photocopy
+  // cut before scanning has no `scanCut`, but its text lacks letters.
+  const byId = new Map(input.files.map((f) => [f.fileId, f]))
+  const sameRankBeforeClipped = (inUse: string, candidate: string): boolean => {
+    const a = byId.get(inUse)
+    const b = byId.get(candidate)
+    return !!a && !!b && a.approvedAtMs === undefined && b.approvedAtMs === undefined && !!a.scanCut === !!b.scanCut
+  }
+  const { duplicates: whole } = preferWholeCopies(duplicates, {
+    textOf: (id) => {
+      const lines = byId.get(id)?.edgeLines
+      return lines ? { lines } : undefined
+    },
+    sameRank: sameRankBeforeClipped,
+  })
+  // Then the clean one (pencil-copy.ts): a copy written on in pencil loses
+  // to one that is not, unless that one is clipped against it.
+  const { duplicates: settled } = preferCleanCopies(whole, {
+    pencilOf: (id) => byId.get(id)?.pencil,
+    sameRank: (inUse, candidate) => {
+      if (!sameRankBeforeClipped(inUse, candidate)) return false
+      const a = byId.get(inUse)?.edgeLines
+      const b = byId.get(candidate)?.edgeLines
+      return !a || !b || lettersGained({ id: inUse, lines: a }, { id: candidate, lines: b }) > -CLIPPED_MARGIN
+    },
+  })
+  return { duplicates: settled }
 }

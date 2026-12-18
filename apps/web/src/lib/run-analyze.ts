@@ -1,10 +1,11 @@
 import { db } from "@/db/index"
+import { saveAnalyzedMetadata } from "@/lib/typed-metadata"
 import { files, stageRuns, noteSets } from "@/db/schema"
-import { brokenTitle, filenameTitle } from "@/lib/set-title"
+import { filenameTitle } from "@/lib/set-title"
 import { and, eq, isNull, inArray, asc, or, sql } from "drizzle-orm"
 import { executeAnalyzeStage } from "@notegruva/core/pipeline/stages/analyze-stage"
 import { executeExtractStage } from "@notegruva/core/pipeline/stages/extract-stage"
-import { sameTitle, type AnalyzeFileInput, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
+import { edgeLines, type AnalyzeFileInput, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import type { ImageType } from "@notegruva/core"
 import {
@@ -24,7 +25,9 @@ import { pipelineLog, pipelineTimed, checkAborted } from "@/lib/pipeline-log"
 import { logger } from "@/lib/log"
 import { withOrgFeature } from "@/lib/org-features"
 import { getStorage } from "@/lib/storage"
+import { storedExtract } from "@/lib/stored-extract"
 import { reconcileKeysWithinVoice } from "@/lib/key-consensus"
+import { reconcileClefsWithinVoice } from "@/lib/clef-consensus"
 import { refreshVoiceSummary } from "@/lib/voice-summary"
 import {
   computeExpectedWithVariants,
@@ -32,8 +35,11 @@ import {
   type ExpectedInstrument,
   type ScanInstrument,
 } from "@/lib/expected-variants"
-import type { Clef, InstrumentGroupKey, PageType } from "@notegruva/parser"
+import type { Clef, InstrumentGroupKey, PageType, TurnedLine } from "@notegruva/parser"
+import { hasVariableClef } from "@notegruva/parser"
 import { voiceSlot } from "@/lib/voice-slot"
+import { missingPageParts, moveMergedIds, moveVoiceIds, voiceIdsWithPart } from "@/lib/flex-parts"
+import { parseVoiceNameId, readMergedVoices, readVoiceNames, voiceNameId } from "@/lib/voice-names"
 import { isFirstPage } from "@/lib/page-order"
 import { categoryRulesOutVoice, placedByHand } from "@/lib/voice-unassigned"
 
@@ -50,6 +56,7 @@ interface StoredInstrument {
   clef?: Clef
   group?: InstrumentGroupKey
   label?: string
+  part?: string
   pageIndex?: number
 }
 
@@ -121,11 +128,12 @@ async function persistAnalyzeResults(
     // What the page says about its place in its part (lib/page-order.ts).
     // It belongs to the page, not to its voice, so it is written also when
     // a person set the voice, and replaced on every run. The mark of an
-    // order a person dragged the pages into is kept.
+    // order a person dragged the pages into is kept. The number of parts a
+    // flex score or info sheet names goes with it (lib/flex-parts.ts).
     await db
       .update(files)
       .set({
-        cleanAnalysis: sql`jsonb_set(${files.cleanAnalysis}, '{pageOrder}', ${JSON.stringify(page.pageOrder ?? {})}::jsonb || case when ${files.cleanAnalysis} #>> '{pageOrder,manual}' = 'true' then '{"manual":true}'::jsonb else '{}'::jsonb end)`,
+        cleanAnalysis: sql`jsonb_set(${files.cleanAnalysis}, '{pageOrder}', ${JSON.stringify(page.pageOrder ?? {})}::jsonb || case when ${files.cleanAnalysis} #>> '{pageOrder,manual}' = 'true' then '{"manual":true}'::jsonb else '{}'::jsonb end) - 'flexPartCount'::text || ${JSON.stringify(page.partCount ? { flexPartCount: page.partCount } : {})}::jsonb`,
       })
       .where(and(eq(files.id, page.fileId), sql`jsonb_typeof(${files.cleanAnalysis}) = 'object'`))
 
@@ -139,6 +147,7 @@ async function persistAnalyzeResults(
             group: page.group,
             ...(page.label ? { label: page.label } : {}),
             ...(page.clef ? { clef: page.clef } : {}),
+            ...(page.part ? { part: page.part } : {}),
             ...(page.pageIndex !== undefined ? { pageIndex: page.pageIndex } : {}),
           }
           : null
@@ -225,7 +234,8 @@ async function persistAnalyzeResults(
 }
 
 /**
- * Cross-file key consensus within a voice. Publishers sometimes drop the
+ * Cross-file key and clef consensus within a voice (`clef-consensus.ts` for
+ * the clef). Publishers sometimes drop the
  * key designator from page-2 running headers ("1st Alto Saxophone - 2"
  * instead of "1st Eb Alto Saxophone - 2"), so the parser stores an empty
  * key for that page and the two scans split into separate UI rows. Inherit
@@ -273,21 +283,92 @@ async function applyKeyConsensus(noteSetId: string): Promise<number> {
     })
   }
 
-  const updates = reconcileKeysWithinVoice(inputs)
-  for (const u of updates) {
-    const row = rows.find((r) => r.id === u.fileId)
+  // Clef first: a baritone or euphonium page 2 with no clef joins page 1's
+  // voice, and the key consensus below then sees one voice.
+  const changes = new Map<string, { key?: string; clef?: Clef }>()
+  for (const u of reconcileClefsWithinVoice(inputs, hasVariableClef)) {
+    changes.set(u.fileId, { clef: u.newClef })
+  }
+  const withClefs = inputs.map((i) => {
+    const clef = changes.get(i.fileId)?.clef
+    return clef ? { ...i, clef } : i
+  })
+  for (const u of reconcileKeysWithinVoice(withClefs)) {
+    changes.set(u.fileId, { ...changes.get(u.fileId), key: u.newKey })
+  }
+  for (const [fileId, change] of changes) {
+    const row = rows.find((r) => r.id === fileId)
     if (!row) continue
     const inst = row.assignedInstrument as StoredInst | null
     if (!inst) continue
     await db
       .update(files)
       .set({
-        assignedInstrument: { ...inst, key: u.newKey },
+        assignedInstrument: { ...inst, ...change },
         updatedAt: new Date(),
       })
-      .where(eq(files.id, u.fileId))
+      .where(eq(files.id, fileId))
   }
-  return updates.length
+  return changes.size
+}
+
+/**
+ * Finish the parts of a flex set (lib/flex-parts.ts): give a page with no part
+ * number the part of its voice, and let the names and merges a person gave the
+ * voices follow them to their new ids. Any other set is left as it is.
+ *
+ * Runs after `applyKeyConsensus`, since a voice is known by its key too, and
+ * before `runVoiceDedupe`, so a later page is compared with its own part.
+ */
+async function applyFlexPageParts(noteSetId: string, orgId: string, output: AnalyzeStageOutput): Promise<void> {
+  if (!output.isFlex) return
+  const readById = new Map(output.pages.map((p) => [p.fileId, p]))
+  const rows = await db
+    .select({
+      id: files.id,
+      assignedInstrument: files.assignedInstrument,
+      assignedInstrumentSource: files.assignedInstrumentSource,
+    })
+    .from(files)
+    .where(and(eq(files.noteSetId, noteSetId), isNull(files.duplicateOfId), isNull(files.ignoredAt)))
+  const pages = rows.flatMap((r) => {
+    const inst = r.assignedInstrument as StoredInstrument | null
+    if (!inst?.name) return []
+    const read = r.assignedInstrumentSource === "manual" ? readById.get(r.id) : undefined
+    return [{ fileId: r.id, voice: { ...inst, name: inst.name }, ...(read ? { read: { name: read.instrument, part: read.part } } : {}) }]
+  })
+
+  const found = missingPageParts(pages)
+  for (const [fileId, part] of found) {
+    await db
+      .update(files)
+      .set({
+        assignedInstrument: sql`${files.assignedInstrument} || ${JSON.stringify({ part })}::jsonb`,
+        updatedAt: new Date(),
+      })
+      .where(eq(files.id, fileId))
+  }
+  if (found.size > 0) pipelineLog("analyze", noteSetId, "flex parts filled on later pages", { count: found.size })
+
+  const moved = voiceIdsWithPart(pages.map((p) => ({ ...p.voice, part: p.voice.part ?? found.get(p.fileId) })))
+  const where = and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId))
+  const set = await db.query.noteSets.findFirst({ where, columns: { voiceNames: true, mergedVoices: true, expectedInstruments: true } })
+  if (!set || moved.size === 0) return
+  // A voice made by hand has its own line in the list, so that gets the part
+  // too. The other lines are rebuilt from the pages (augmentExpectedWithScans).
+  const expected = ((set.expectedInstruments as ExpectedInstrument[] | null) ?? []).map((e) => {
+    const part = e.source === "manual" ? parseVoiceNameId(moved.get(voiceNameId(e)) ?? "")?.part : undefined
+    return part ? { ...e, part } : e
+  })
+  await db
+    .update(noteSets)
+    .set({
+      ...(set.expectedInstruments ? { expectedInstruments: expected } : {}),
+      ...(set.voiceNames ? { voiceNames: moveVoiceIds(readVoiceNames(set.voiceNames), moved) } : {}),
+      ...(set.mergedVoices ? { mergedVoices: moveMergedIds(readMergedVoices(set.mergedVoices), moved) } : {}),
+      updatedAt: new Date(),
+    })
+    .where(where)
 }
 
 /**
@@ -391,6 +472,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       sortOrder: files.sortOrder,
       createdAt: files.createdAt,
       scanCut: files.scanCut,
+      pencilMarks: files.pencilMarks,
       pageApprovedAt: files.pageApprovedAt,
       rescanRequestedAt: files.rescanRequestedAt,
       pageCategory: files.pageCategory,
@@ -413,6 +495,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
     slot: string
     scanCut: boolean
     placedByHand: boolean
+    pencil?: number
     approvedAtMs?: number
     sortOrder: number
     createdAtMs: number
@@ -429,6 +512,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       slot: cluster === undefined ? voiceSlot(inst) : `${cluster}|${voiceSlot(inst)}`,
       scanCut: r.scanCut != null,
       placedByHand: placedByHand(r),
+      ...(r.pencilMarks != null ? { pencil: r.pencilMarks } : {}),
       ...(r.pageApprovedAt ? { approvedAtMs: r.pageApprovedAt.getTime() } : {}),
       sortOrder: r.sortOrder,
       createdAtMs: r.createdAt.getTime(),
@@ -454,16 +538,26 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
 
   const ocrById = new Map<string, string>()
   const rawLinesById = new Map<string, string[]>()
+  const edgeLinesById = new Map<string, string[]>()
   const fullTextById = new Map<string, string>()
   const soft = new Set<string>()
   const hashById = new Map<string, string>()
   for (const r of extractRows) {
     if (!r.fileId || !r.result) continue
-    const result = r.result as { ocrText?: string; rawLines?: Array<{ text?: string }>; imageHash?: string; softStaffLines?: boolean }
+    const result = r.result as {
+      ocrText?: string
+      rawLines?: Array<{ text?: string; centerY?: number }>
+      pageHeight?: number
+      imageHash?: string; softStaffLines?: boolean
+    }
     if (result.softStaffLines) soft.add(r.fileId)
     if (result.ocrText) ocrById.set(r.fileId, result.ocrText)
     const rawLines = (result.rawLines ?? []).map((l) => l.text ?? "")
     if (rawLines.length > 0) rawLinesById.set(r.fileId, rawLines)
+    if (rawLines.length > 0) {
+      const lines = (result.rawLines ?? []).map((l) => ({ text: l.text ?? "", centerY: l.centerY }))
+      edgeLinesById.set(r.fileId, edgeLines(lines, result.pageHeight))
+    }
     const fullText = rawLines.join("\n")
     if (fullText) fullTextById.set(r.fileId, fullText)
     if (result.imageHash) hashById.set(r.fileId, result.imageHash)
@@ -473,6 +567,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
     const imageHash = hashById.get(c.id)
     const fullText = fullTextById.get(c.id)
     const rawLines = rawLinesById.get(c.id)
+    const edges = edgeLinesById.get(c.id)
     return {
       fileId: c.id,
       slot: c.slot,
@@ -480,6 +575,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       scanCut: c.scanCut,
       placedByHand: c.placedByHand,
       softStaffLines: soft.has(c.id),
+      ...(c.pencil !== undefined ? { pencil: c.pencil } : {}),
       ...(c.approvedAtMs !== undefined ? { approvedAtMs: c.approvedAtMs } : {}),
       sortOrder: c.sortOrder,
       createdAtMs: c.createdAtMs,
@@ -488,6 +584,7 @@ async function runVoiceDedupe(noteSetId: string, clusters: string[][] | null): P
       // The numbered titles and part lines are read from these: another song
       // of a song book or another part is never a second scan.
       ...(rawLines ? { rawLines } : {}),
+      ...(edges ? { edgeLines: edges } : {}),
       ...(c.pageIndex !== undefined ? { pageIndex: c.pageIndex } : {}),
       ...(c.firstPage ? { firstPage: true } : {}),
       ...(c.clef !== undefined ? { clef: c.clef } : {}),
@@ -645,6 +742,7 @@ async function augmentExpectedWithScans(noteSetId: string, orgId: string): Promi
       clef?: Clef
       group?: string
       label?: string
+      part?: string
     } | null
     if (!inst?.name) continue
     scans.push({
@@ -652,6 +750,7 @@ async function augmentExpectedWithScans(noteSetId: string, orgId: string): Promi
       key: inst.key ?? "",
       voice: inst.voice ?? 1,
       ...(inst.clef ? { clef: inst.clef as Clef } : {}),
+      ...(inst.part ? { part: inst.part } : {}),
       group: inst.group ?? "",
       ...(inst.label ? { label: inst.label } : {}),
     })
@@ -675,22 +774,6 @@ async function augmentExpectedWithScans(noteSetId: string, orgId: string): Promi
       scanOnly,
     })
   }
-}
-
-interface StoredTitles {
-  title: string | null
-  ingestTitle: string | null
-}
-
-/**
- * Last-resort title when analysis found none on any page: the title batch
- * grouping read off the pages or the email subject (`ingest_title`), which
- * is stored normalized, so it is sentence-cased here. Only for a set that
- * has no title yet, so a title someone typed is never replaced.
- */
-function ingestTitleFallback(stored: StoredTitles | undefined): string {
-  if (!stored?.ingestTitle || !brokenTitle(stored.title)) return ""
-  return stored.ingestTitle.charAt(0).toUpperCase() + stored.ingestTitle.slice(1)
 }
 
 export async function runAnalyze(
@@ -758,10 +841,10 @@ async function runAnalyzeScoped(
         ),
       )
 
-    const extractMap = new Map<string, { ocrText: string; lines: OcrLine[]; rawLines?: OcrLine[]; pageHeight: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef }>()
+    const extractMap = new Map<string, { ocrText: string; lines: OcrLine[]; rawLines?: OcrLine[]; pageHeight: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef; turnedLines?: TurnedLine[] }>()
     for (const run of extractRuns) {
       if (run.fileId && run.result) {
-        const r = run.result as { ocrText?: string; lines?: OcrLine[]; rawLines?: OcrLine[]; pageHeight?: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef }
+        const r = run.result as { ocrText?: string; lines?: OcrLine[]; rawLines?: OcrLine[]; pageHeight?: number; imageHash?: string; ocrUpscaled?: boolean; detectedClef?: Clef; turnedLines?: TurnedLine[] }
         extractMap.set(run.fileId, {
           ocrText: r.ocrText ?? "",
           lines: r.lines ?? [],
@@ -770,6 +853,7 @@ async function runAnalyzeScoped(
           imageHash: r.imageHash,
           ocrUpscaled: r.ocrUpscaled,
           detectedClef: r.detectedClef,
+          turnedLines: r.turnedLines,
         })
       }
     }
@@ -803,7 +887,7 @@ async function runAnalyzeScoped(
             await db
               .update(stageRuns)
               .set({
-                result: { ocrText: fresh.ocrText, lines: fresh.lines, rawLines: fresh.rawLines, pageHeight: fresh.pageHeight, pageWidth: fresh.pageWidth, symbolSource: fresh.symbolSource, imageHash: fresh.imageHash, softStaffLines: fresh.softStaffLines, ocrUpscaled: fresh.ocrUpscaled, detectedClef: fresh.detectedClef },
+                result: storedExtract(fresh),
                 updatedAt: new Date(),
               })
               .where(
@@ -823,6 +907,7 @@ async function runAnalyzeScoped(
             imageHash: fresh.imageHash,
             ocrUpscaled: fresh.ocrUpscaled,
             detectedClef: fresh.detectedClef,
+            turnedLines: fresh.turnedLines,
           })
         } catch (err) {
           pipelineLog("analyze", noteSetId, `re-extract failed for ${fileId}`, { error: err instanceof Error ? err.message : "unknown" })
@@ -848,6 +933,7 @@ async function runAnalyzeScoped(
         imageHash: extract.imageHash,
         imageType: cleanAnalysis?.imageType,
         detectedClef: extract.detectedClef,
+        turnedLines: extract.turnedLines,
         ...(f.sourceId && f.sourcePageNumber !== null && !SPLIT_PAGE_NAME.test(f.originalName)
           ? { sheet: { sourceId: f.sourceId, pageNumber: f.sourcePageNumber } }
           : {}),
@@ -899,6 +985,8 @@ async function runAnalyzeScoped(
       })
     }
 
+    await pipelineTimed("analyze", noteSetId, "applyFlexPageParts", () => applyFlexPageParts(noteSetId, orgId, output))
+
     // Does the set hold more than one piece? Stored for the set's page to
     // offer a split; while the suggestion stands, voice-dedupe runs per
     // piece so the second piece's parts are not hidden as duplicates.
@@ -930,48 +1018,8 @@ async function runAnalyzeScoped(
       () => augmentExpectedWithScans(noteSetId, orgId),
     )
 
-    // Update note set metadata from analyze result
-    const metadataUpdate: Record<string, unknown> = {
-      updatedAt: new Date(),
-    }
-    const stored = await db.query.noteSets.findFirst({
-      where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
-      columns: { title: true, ingestTitle: true, titleManual: true },
-    })
-    const title = !brokenTitle(output.title) ? output.title
-      : !brokenTitle(stored?.title) ? ""
-      : !brokenTitle(stored?.ingestTitle) ? ingestTitleFallback(stored)
-      : output.title?.trim() || stored?.title?.trim() ? filenameTitle(fileRows) : null
-    if (title && !stored?.titleManual) {
-      // A correction can land after the SELECT while analysis is finishing.
-      metadataUpdate.title = sql`case when ${noteSets.titleManual} then ${noteSets.title} else ${title} end`
-      // A title that names another piece than before is new evidence for the
-      // duplicate check (lib/note-set-duplicates.ts), which otherwise runs
-      // once: a set checked under a wrong first title, or before its siblings
-      // were named, gets checked again under this one.
-      if (!sameTitle(stored?.title, title)) {
-        metadataUpdate.duplicateCheckedAt = null
-      }
-    }
-    if (output.credits.composers.length > 0) {
-      metadataUpdate.composer = output.credits.composers
-    }
-    if (output.credits.lyricists.length > 0) {
-      metadataUpdate.lyricist = output.credits.lyricists
-    }
-    if (output.credits.arrangers.length > 0) {
-      metadataUpdate.arranger = output.credits.arrangers
-    }
-    if (output.credits.recordingArtists.length > 0) {
-      metadataUpdate.recordingArtist = output.credits.recordingArtists
-    }
-    if (Object.keys(output.metadata).length > 0) {
-      metadataUpdate.metadata = output.metadata
-    }
-    await db
-      .update(noteSets)
-      .set(metadataUpdate)
-      .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
+    // Title and credits, except the ones a member typed
+    await saveAnalyzedMetadata(noteSetId, orgId, output, filenameTitle(fileRows))
 
     // Advance store stage_run to pending
     const storeRun = await db.query.stageRuns.findFirst({

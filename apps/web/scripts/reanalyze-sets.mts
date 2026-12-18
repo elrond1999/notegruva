@@ -14,7 +14,7 @@
 // minutes after the reset at the earliest and within about 30 when idle. The
 // sweep only looks at the sets of a batch sorted in the last 24 hours, so the
 // script refuses any other set (press the button on its page), and also a set
-// that is approved, being sent to the archive, or still has pages in work.
+// that is being sent to the archive or still has pages in work.
 // Written 2026-11-17 for the sets of the 2026-11-16 printer scans after the
 // stored header text was rebuilt (backfill-header-lines.mts).
 //
@@ -67,7 +67,6 @@ const sets = await db
     orgId: noteSets.orgId,
     title: noteSets.title,
     pipelineStatus: noteSets.pipelineStatus,
-    approvedAt: noteSets.approvedAt,
     externalIngestStatus: noteSets.externalIngestStatus,
   })
   .from(noteSets)
@@ -112,8 +111,6 @@ for (const id of ids) {
       ? "the staging set of its batch (a one-song batch keeps it as the note set): the recovery sweep skips those, press \"Kjør på nytt → Analyse\""
       : anyBatch && autoPages === 0
         ? "no finished page with an automatic label: the reset would stamp nothing, and the recovery sweep would not see it"
-      : set.approvedAt
-      ? "approved"
       : isSyncLocked(set.externalIngestStatus)
         ? "being sent to the archive"
         : busyPages > 0

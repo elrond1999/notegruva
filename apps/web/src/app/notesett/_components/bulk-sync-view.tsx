@@ -3,17 +3,12 @@
 import { Button, Callout, Flex, Text } from "@radix-ui/themes"
 import { PortalLogin } from "@/app/_components/portal-login"
 import { SyncCheckCard } from "@/app/_components/sync-flow-card"
-import type { EntryTargets, LoginResult, SyncPages } from "@/app/_components/external-sync"
+import type { EntryTargets, LoginResult } from "@/app/_components/external-sync"
 import { SyncConfirm } from "@/app/_components/sync-confirm"
-import { UploadButton } from "@/app/_components/upload-button"
 import type { BulkSyncState } from "./use-bulk-sync"
 
 interface BulkSyncViewProps {
-  /** Approved sets waiting for the archive right now. */
-  approvedCount: number
   state: BulkSyncState
-  /** Asks first: only approved voices, or all of them. */
-  onStart: (pages: SyncPages) => void
   onConfirmVoices: (keys: string[], targets: EntryTargets) => void
   onCancel: () => void
   onDismiss: () => void
@@ -22,15 +17,14 @@ interface BulkSyncViewProps {
 }
 
 /**
- * "Last opp alle godkjente" on the home page and the run it starts: the
- * login form, the voice check and confirmation for every set at once. While
+ * The run that "Last opp til Styreportalen" in the selection bar starts for
+ * the ticked sets: the login form, the voice check and confirmation for every
+ * set at once. While
  * the sets upload, the header's queue pill shows them. Presentational, so
  * every phase can be storied.
  */
 export function BulkSyncView({
-  approvedCount,
   state,
-  onStart,
   onConfirmVoices,
   onCancel,
   onDismiss,
@@ -38,30 +32,14 @@ export function BulkSyncView({
 }: BulkSyncViewProps) {
   const { phase } = state
 
-  if (phase === "idle") {
-    if (approvedCount === 0) return null
-    return (
-      <Flex align="center" gap="3" wrap="wrap">
-        <UploadButton
-          label={`Last opp alle godkjente (${approvedCount})`}
-          disabled={false}
-          onStart={onStart}
-        />
-        <Text size="2" color="gray">
-          {approvedCount === 1
-            ? "1 godkjent notesett venter på å bli lastet opp til Styreportalen."
-            : `${approvedCount} godkjente notesett venter på å bli lastet opp til Styreportalen.`}
-        </Text>
-      </Flex>
-    )
-  }
+  if (phase === "idle") return null
 
   if (phase === "logging-in") {
     return <PortalLogin onDone={onLoginDone} onCancel={onCancel} />
   }
 
   if (phase === "checking-voices") {
-    return <SyncCheckCard note={`(${state.items.length} notesett)`} onCancel={onCancel} />
+    return <SyncCheckCard note={`(${state.items.length} notesett)`} waiting={state.waiting} onCancel={onCancel} />
   }
 
   if (phase === "confirm-voices") {
@@ -128,7 +106,7 @@ function RunError({ state }: { state: BulkSyncState }) {
   if (error?.sessionExpired) {
     return (
       <>
-        <strong>Sesjon utløpt.</strong> Klikk «Last opp alle godkjente» igjen. Du blir bedt om å
+        <strong>Sesjon utløpt.</strong> Velg notesettene og klikk «Last opp til Styreportalen» igjen. Du blir bedt om å
         logge inn på nytt, og opplastingen fortsetter med notesettene som gjenstår.
       </>
     )

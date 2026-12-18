@@ -1,10 +1,11 @@
 "use client"
 
-import type { AnchorHTMLAttributes, ComponentType } from "react"
+import { useState, type AnchorHTMLAttributes, type ComponentType } from "react"
 import { Button, Flex, Text } from "@radix-ui/themes"
 import { PageThumbnail } from "@/app/_components/page-thumbnail"
 import type { StagingPage } from "@/lib/staging-area"
 import { pagesText, suggestionBannerTitle } from "@/lib/staging-suggestion-text"
+import { SuggestionPagePreview } from "./suggestion-page-preview"
 
 // Takes every anchor attribute, so `Button asChild` can style it.
 type LinkLike = ComponentType<AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }>
@@ -17,7 +18,9 @@ const SHOWN = 6
  * Pages in the staging area (*Usorterte sider*) that may belong to this set,
  * by the same catalog number or the same title (docs/use-cases.md, UC-7).
  * Offers to add them, to look at them where they lie, or to say they do not
- * belong here. Presentational; unsorted-suggestion-item.tsx wires the server
+ * belong here. A thumbnail opens a small preview on this page
+ * (suggestion-page-preview.tsx) that steps through every suggested page.
+ * Presentational; unsorted-suggestion-item.tsx wires the server
  * actions, so this stays storyable.
  */
 export function UnsortedSuggestionBanner({
@@ -42,6 +45,11 @@ export function UnsortedSuggestionBanner({
   LinkComponent?: LinkLike
 }) {
   const more = pages.length - SHOWN
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null)
+  const closeThen = (action: () => void) => () => {
+    setPreviewIndex(null)
+    action()
+  }
   return (
     <Flex
       gap="4"
@@ -69,36 +77,31 @@ export function UnsortedSuggestionBanner({
             </Text>
           )}
         </Flex>
-        <Link
-          href={seeHref}
-          aria-label={`Se ${pagesText(pages.length)} i Usorterte sider`}
-          style={{ width: "fit-content" }}
-        >
-          <Flex gap="2" align="center" wrap="wrap">
-            {pages.slice(0, SHOWN).map((page) => (
-              <div key={page.id} style={{ width: 48, flexShrink: 0 }}>
-                <PageThumbnail
-                  compact
-                  showCategory={false}
-                  onClick={() => undefined}
-                  page={{
-                    id: page.id,
-                    name: page.name,
-                    jobId: "",
-                    cleanStatus: page.status === "done" ? "done" : page.status === "failed" ? "failed" : "queued",
-                    activeStage: null,
-                    updatedAt: page.updatedAt ?? undefined,
-                  }}
-                />
-              </div>
-            ))}
-            {more > 0 && (
-              <Text size="1" color="gray">
-                +{more}
-              </Text>
-            )}
-          </Flex>
-        </Link>
+        <Flex gap="2" align="center" wrap="wrap">
+          {pages.slice(0, SHOWN).map((page, i) => (
+            <div key={page.id} style={{ width: 48, flexShrink: 0 }}>
+              <PageThumbnail
+                compact
+                showCategory={false}
+                onClick={() => setPreviewIndex(i)}
+                page={{
+                  id: page.id,
+                  name: page.name,
+                  jobId: "",
+                  cleanStatus: page.status === "done" ? "done" : page.status === "failed" ? "failed" : "queued",
+                  activeStage: null,
+                  updatedAt: page.updatedAt ?? undefined,
+                  images: page.images,
+                }}
+              />
+            </div>
+          ))}
+          {more > 0 && (
+            <Button size="1" variant="ghost" color="gray" onClick={() => setPreviewIndex(SHOWN)}>
+              +{more}
+            </Button>
+          )}
+        </Flex>
       </Flex>
       <Flex gap="2" align="center" wrap="wrap" style={{ flexShrink: 0 }}>
         <Button size="1" variant="ghost" color="gray" disabled={busy} onClick={onDismiss}>
@@ -111,6 +114,15 @@ export function UnsortedSuggestionBanner({
           Legg til {pagesText(pages.length)}
         </Button>
       </Flex>
+      <SuggestionPagePreview
+        pages={pages}
+        index={previewIndex}
+        onIndexChange={setPreviewIndex}
+        onClose={() => setPreviewIndex(null)}
+        busy={busy}
+        onAccept={closeThen(onAccept)}
+        onDismiss={closeThen(onDismiss)}
+      />
     </Flex>
   )
 }

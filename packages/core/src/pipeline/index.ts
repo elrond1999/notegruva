@@ -22,7 +22,25 @@ export {
   usableTitle,
 } from "./group-pages.js"
 export { clusterStagedPages, groupSuggestions, suggestSetsForStagedPages } from "./staging-match.js"
+export { CLIPPED_MARGIN, clippedLetters, edgeLines, lettersGained, preferWholeCopies, replaceInUse } from "./clipped-copy.js"
+export { PENCIL_MARGIN, preferCleanCopies } from "./pencil-copy.js"
+export type { PreferCleanOptions } from "./pencil-copy.js"
+export type { CopyText, DuplicateLink, PreferWholeOptions, PreferWholeResult } from "./clipped-copy.js"
 export { HEADER_BAND, runningTitles } from "./running-titles.js"
+export {
+  countGatherSongs,
+  GATHER_CONFIRM_PAGES,
+  GATHER_CONFIRM_SETS,
+  GATHER_MAX_SONGS,
+  GATHER_TOP_BAND,
+  gatherFits,
+  gatherTextOf,
+  gatherVerdict,
+  indexGatherPage,
+  needsGatherConfirmation,
+  readGatherPick,
+} from "./text-gather.js"
+export type { GatherIndex, GatherPick, GatherText, GatherVerdict } from "./text-gather.js"
 export type {
   PageSuggestion,
   StagedCluster,
