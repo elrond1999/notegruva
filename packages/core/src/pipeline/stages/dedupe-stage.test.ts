@@ -5,7 +5,7 @@ import { computeDHash, hammingDistance, DHASH_THRESHOLD } from "@notegruva/image
 import { textSimilarity, TEXT_SIMILARITY_THRESHOLD } from "../../text/similarity.js"
 import { executeDedupeStage } from "./dedupe-stage.js"
 import { boxesOf, loadScoreScans, type ScoreScanName } from "./fixtures/score-page-scans.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../../test-support/private-fixtures.js"
 
 const fixturesDir = privateFixtures(join(import.meta.dirname, "fixtures"))
 const dupl1 = join(fixturesDir, "dupl-1.png")
@@ -24,7 +24,7 @@ const ocrText2 = "Trumpet in Bb 3 Den store stjerna Svein Gundersen Trygve Hoff 
 
 describe("dedupe-stage", () => {
   describe("image hashing (dHash)", () => {
-    it.skipIf(!hasPrivateFixtures)("similar but distinct pages have hamming distance above threshold", async () => {
+    it.skipIf(!hasFixtures(dupl1, dupl2))("similar but distinct pages have hamming distance above threshold", async () => {
       const buf1 = readFileSync(dupl1)
       const buf2 = readFileSync(dupl2)
       const [h1, h2] = await Promise.all([computeDHash(buf1), computeDHash(buf2)])
@@ -33,7 +33,7 @@ describe("dedupe-stage", () => {
       expect(dist).toBeGreaterThan(DHASH_THRESHOLD)
     })
 
-    it.skipIf(!hasPrivateFixtures)("identical images have hamming distance of 0", async () => {
+    it.skipIf(!hasFixtures(dupl1))("identical images have hamming distance of 0", async () => {
       const buf = readFileSync(dupl1)
       const [h1, h2] = await Promise.all([computeDHash(buf), computeDHash(buf)])
       expect(hammingDistance(h1, h2)).toBe(0)
@@ -56,7 +56,7 @@ describe("dedupe-stage", () => {
   })
 
   describe("executeDedupeStage", () => {
-    it.skipIf(!hasPrivateFixtures)("does NOT mark similar-but-distinct pages as duplicates", async () => {
+    it.skipIf(!hasFixtures(dupl1, dupl2))("does NOT mark similar-but-distinct pages as duplicates", async () => {
       const buf1 = readFileSync(dupl1)
       const buf2 = readFileSync(dupl2)
 
@@ -70,7 +70,7 @@ describe("dedupe-stage", () => {
       expect(result.duplicates).toHaveLength(0)
     })
 
-    it.skipIf(!hasPrivateFixtures)("marks true duplicates (identical image and text)", async () => {
+    it.skipIf(!hasFixtures(dupl1))("marks true duplicates (identical image and text)", async () => {
       const buf = readFileSync(dupl1)
 
       const result = await executeDedupeStage({
@@ -87,7 +87,7 @@ describe("dedupe-stage", () => {
       })
     })
 
-    it.skipIf(!hasPrivateFixtures)("flags duplicates when text is identical even if images differ", async () => {
+    it.skipIf(!hasFixtures(dupl1, dupl2))("flags duplicates when text is identical even if images differ", async () => {
       const buf1 = readFileSync(dupl1)
       const buf2 = readFileSync(dupl2)
 
@@ -102,7 +102,7 @@ describe("dedupe-stage", () => {
       expect(result.duplicates).toHaveLength(1)
     })
 
-    it.skipIf(!hasPrivateFixtures)("does not flag pages with different instrument identities as duplicates even if identical", async () => {
+    it.skipIf(!hasFixtures(dupl1))("does not flag pages with different instrument identities as duplicates even if identical", async () => {
       const buf = readFileSync(dupl1)
 
       const result = await executeDedupeStage({
@@ -125,7 +125,7 @@ describe("dedupe-stage", () => {
       expect(result.duplicates).toHaveLength(0)
     })
 
-    it.skipIf(!hasPrivateFixtures)("still flags true duplicates when instruments match", async () => {
+    it.skipIf(!hasFixtures(dupl1))("still flags true duplicates when instruments match", async () => {
       const buf = readFileSync(dupl1)
 
       const result = await executeDedupeStage({
@@ -161,7 +161,7 @@ describe("dedupe-stage", () => {
     const ocrRescan3 =
       "Clarinet in B 3 Den store stjema Svein Gundersen Trygve Hoff Torskangerpol Moderato 10 59 71 92 Molto rit"
 
-    it.skipIf(!hasPrivateFixtures)("marks re-scans of the same page as duplicates despite OCR variation", async () => {
+    it.skipIf(!hasFixtures(rescan1, rescan2, rescan3))("marks re-scans of the same page as duplicates despite OCR variation", async () => {
       const buf1 = readFileSync(rescan1)
       const buf2 = readFileSync(rescan2)
       const buf3 = readFileSync(rescan3)
@@ -187,7 +187,7 @@ describe("dedupe-stage", () => {
     // scan quality/positioning. After orient+clean+preview, dHash distances
     // can reach 4-5 on the WebP preview. The graduated text threshold must
     // allow these through when OCR text matches.
-    it.skipIf(!hasPrivateFixtures)("marks clarinet re-scans as duplicates with matching OCR text", async () => {
+    it.skipIf(!hasFixtures(clarinetRescan1, clarinetRescan2, clarinetRescan3))("marks clarinet re-scans as duplicates with matching OCR text", async () => {
       const buf1 = readFileSync(clarinetRescan1)
       const buf2 = readFileSync(clarinetRescan2)
       const buf3 = readFileSync(clarinetRescan3)
@@ -210,7 +210,7 @@ describe("dedupe-stage", () => {
       )
     })
 
-    it.skipIf(!hasPrivateFixtures)("marks pages with identical text as duplicates even when images differ", async () => {
+    it.skipIf(!hasFixtures(dupl1, dupl2))("marks pages with identical text as duplicates even when images differ", async () => {
       const buf1 = readFileSync(dupl1)
       const buf2 = readFileSync(dupl2)
       const ocrText = "Flute\nDen store stjerna\nSvein Gundersen/Trygve Hoff\nArr: Idar Torskangerpoll"
@@ -232,7 +232,7 @@ describe("dedupe-stage", () => {
       })
     })
 
-    it.skipIf(!hasPrivateFixtures)("does not flag pages with identical text but different instruments as duplicates", async () => {
+    it.skipIf(!hasFixtures(dupl1))("does not flag pages with identical text but different instruments as duplicates", async () => {
       const buf = readFileSync(dupl1)
       const ocrText = "Den store stjerna\nSvein Gundersen/Trygve Hoff\nArr: Idar Torskangerpoll"
 
@@ -256,7 +256,7 @@ describe("dedupe-stage", () => {
       expect(result.duplicates).toHaveLength(0)
     })
 
-    it.skipIf(!hasPrivateFixtures)("does not flag duplicates when only images match but text differs", async () => {
+    it.skipIf(!hasFixtures(dupl1))("does not flag duplicates when only images match but text differs", async () => {
       const buf = readFileSync(dupl1)
 
       const result = await executeDedupeStage({
@@ -287,7 +287,7 @@ describe("dedupe-stage", () => {
     const buildPage = (uniqueLine: string): string =>
       `${uniqueLine}\n${sharedHeader}`
 
-    it.skipIf(!hasPrivateFixtures)("does not collapse different instruments that share boilerplate", async () => {
+    it.skipIf(!hasFixtures(rescan1, rescan2, rescan3, dupl1, dupl2))("does not collapse different instruments that share boilerplate", async () => {
       const buf1 = readFileSync(rescan1)
       const buf2 = readFileSync(rescan2)
       const buf3 = readFileSync(rescan3)
@@ -313,7 +313,7 @@ describe("dedupe-stage", () => {
       expect(result.boilerplateLines).not.toContain("1st oboe")
     })
 
-    it.skipIf(!hasPrivateFixtures)("still flags genuine rescans embedded in a boilerplate-heavy set", async () => {
+    it.skipIf(!hasFixtures(clarinetRescan1, clarinetRescan2, clarinetRescan3, dupl1))("still flags genuine rescans embedded in a boilerplate-heavy set", async () => {
       const buf1 = readFileSync(clarinetRescan1)
       const buf2 = readFileSync(clarinetRescan2)
       const buf3 = readFileSync(clarinetRescan3)
@@ -339,7 +339,7 @@ describe("dedupe-stage", () => {
       expect(dupTargets.has("other-2")).toBe(false)
     })
 
-    it.skipIf(!hasPrivateFixtures)("does not collapse different pages that strip to empty + dHash 3-5", async () => {
+    it.skipIf(!hasFixtures(dupl1, dupl2))("does not collapse different pages that strip to empty + dHash 3-5", async () => {
       // After boilerplate stripping both pages have nothing unique left,
       // so textSim is mechanically 1.0 (empty == empty). The dHash between
       // these two unrelated pages is well within the normal threshold
@@ -381,7 +381,7 @@ describe("dedupe-stage", () => {
       expect(dupTargets.has("labeled-2")).toBe(false)
     })
 
-    it.skipIf(!hasPrivateFixtures)("emits no boilerplate set when nothing recurs across the set", async () => {
+    it.skipIf(!hasFixtures(dupl1, dupl2))("emits no boilerplate set when nothing recurs across the set", async () => {
       // Two pages — below the 3-page minimum; the heuristic stays off
       const buf1 = readFileSync(dupl1)
       const buf2 = readFileSync(dupl2)

@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import sharp from "sharp"
 import { detectPhotoRegions, maskPhotoRegions } from "@notegruva/image"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 const FIXTURES_DIR = privateFixtures(path.resolve(import.meta.dirname, "fixtures"))
+const photoCollageCover = path.join(FIXTURES_DIR, "cover-festtog-photos.png")
 
 describe("detectPhotoRegions", () => {
   it("returns no regions for a blank white page", async () => {
@@ -31,8 +32,8 @@ describe("detectPhotoRegions", () => {
     expect(result.coverage).toBe(0)
   })
 
-  it.skipIf(!hasPrivateFixtures)("detects multiple photo regions on a photo-collage cover", async () => {
-    const buf = await readFile(path.join(FIXTURES_DIR, "cover-festtog-photos.png"))
+  it.skipIf(!hasFixtures(photoCollageCover))("detects multiple photo regions on a photo-collage cover", async () => {
+    const buf = await readFile(photoCollageCover)
 
     const result = await detectPhotoRegions(buf)
 

@@ -8,7 +8,7 @@ import { PDFDocument } from "pdf-lib"
 import sharp from "sharp"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb } from "../test/db.js"
 import { files } from "../db/schema.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 // A scan's whole way through: batch intake, the real worker (orient, clean, OCR)
 // on real local blobs, then the image route and the sweep. Only the things that
@@ -31,12 +31,14 @@ const { GET } = await import("../app/api/files/[id]/image/route.js")
 const fixture = (rel: string) =>
   join(privateFixtures(fileURLToPath(new URL("../../../../packages/core/src/orient/fixtures", import.meta.url))), rel)
 
+const altoSaxPage = fixture("straight-alto-sax.png")
+
 const originalOf = (id: string) =>
   GET(new Request(`http://app/api/files/${id}/image?variant=original`), {
     params: Promise.resolve({ id }),
   })
 
-describe.skipIf(!hasTestDb || !hasPrivateFixtures)("original scans, from intake to expiry (DB integration)", () => {
+describe.skipIf(!hasTestDb || !hasFixtures(altoSaxPage))("original scans, from intake to expiry (DB integration)", () => {
   let blobDir = ""
   let png: Buffer
 
@@ -46,7 +48,7 @@ describe.skipIf(!hasTestDb || !hasPrivateFixtures)("original scans, from intake 
     process.env.LOCAL_BLOB_DIR = blobDir
     process.env.BLOB_PATH_PREFIX = "test"
     process.env.DEFAULT_STORAGE_MODE = "local"
-    png = await readFile(fixture("straight-alto-sax.png"))
+    png = await readFile(altoSaxPage)
   })
   afterAll(async () => {
     await disconnectTestDb()

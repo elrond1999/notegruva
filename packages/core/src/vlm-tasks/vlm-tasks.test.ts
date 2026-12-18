@@ -5,9 +5,10 @@ import { describe, it, expect, afterAll, afterEach, beforeAll } from "vitest"
 import { registerVlmProvider, runWithAi, setAiDefault, type VlmProvider, type VlmRequest } from "@notegruva/vlm"
 import { LLM_CALL_STAGE, resetMetricsSink, setMetricsSink, type TimingEvent } from "@notegruva/telemetry"
 import { detectWithVision, detectRehearsalMarksWithVision } from "./index.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 const FIXTURES = privateFixtures(join(dirname(fileURLToPath(import.meta.url)), "../orient/fixtures"))
+const baritonePage = join(FIXTURES, "loch-lomond-baritone-2-flipped.png")
 
 /**
  * Swappability proof: register a fake VlmProvider and assert that both
@@ -100,9 +101,9 @@ describe("detectRehearsalMarksWithVision bands large pages", () => {
   // A real prod-sized scan (4676×6613), far over the ~1.15MP per-image
   // budget of a model that resamples, so the detector must split it into
   // two bands.
-  const page = hasPrivateFixtures ? readFileSync(join(FIXTURES, "loch-lomond-baritone-2-flipped.png")) : Buffer.alloc(0)
+  const page = hasFixtures(baritonePage) ? readFileSync(baritonePage) : Buffer.alloc(0)
 
-  it.skipIf(!hasPrivateFixtures)("queries two overlapping bands and unions their letters in order", async () => {
+  it.skipIf(!hasFixtures(baritonePage))("queries two overlapping bands and unions their letters in order", async () => {
     let call = 0
     const seen = useFake(async () => (call++ === 0 ? '["K", "L"]' : '["L", "M", "N"]'))
     const result = await detectRehearsalMarksWithVision(page)
@@ -116,7 +117,7 @@ describe("detectRehearsalMarksWithVision bands large pages", () => {
     expect(result).toEqual(["K", "L", "M", "N"])
   })
 
-  it.skipIf(!hasPrivateFixtures)("fails the whole page when any band call fails", async () => {
+  it.skipIf(!hasFixtures(baritonePage))("fails the whole page when any band call fails", async () => {
     let call = 0
     useFake(async () => {
       if (call++ === 0) return '["A", "B"]'
@@ -183,9 +184,9 @@ describe("with no vision model installed", () => {
 })
 
 describe("an organization that has not opted in to AI", () => {
-  it.skipIf(!hasPrivateFixtures)("sends no page to the provider from either vision task", async () => {
+  it.skipIf(!hasFixtures(baritonePage))("sends no page to the provider from either vision task", async () => {
     const seen = useFake(async () => '["A"]')
-    const png = readFileSync(join(FIXTURES, "loch-lomond-baritone-2-flipped.png"))
+    const png = readFileSync(baritonePage)
     const [text, marks] = await runWithAi(false, () =>
       Promise.all([detectWithVision(png), detectRehearsalMarksWithVision(png)]),
     )

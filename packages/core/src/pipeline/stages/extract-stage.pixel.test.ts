@@ -3,13 +3,20 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { executeExtractStage, detectMusicRegions, truncateAtMusicAnnotations, isMusicNoiseLine, filterMusicNoiseLines, mergeRawLines } from "./extract-stage.js"
 import type { OcrLine } from "./extract-stage.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../../test-support/private-fixtures.js"
 
 const FIXTURES_DIR = privateFixtures(path.resolve(import.meta.dirname, "../../ocr/fixtures"))
+const christmasJoy = path.join(FIXTURES_DIR, "christmas-joy.png")
+const titleBlockAboveStaff = path.join(FIXTURES_DIR, "title-block-above-staff.png")
+const lochLomondOverview = path.join(FIXTURES_DIR, "loch-lomond-overview.png")
+const festtogPhotosCover = path.join(
+  privateFixtures(path.resolve(import.meta.dirname, "../../clean/fixtures")),
+  "cover-festtog-photos.png",
+)
 
 describe("music region detection", () => {
-  it.skipIf(!hasPrivateFixtures)("detects music block on christmas-joy fixture", async () => {
-    const buf = await readFile(path.join(FIXTURES_DIR, "christmas-joy.png"))
+  it.skipIf(!hasFixtures(christmasJoy))("detects music block on christmas-joy fixture", async () => {
+    const buf = await readFile(christmasJoy)
     const regions = await detectMusicRegions(buf)
 
     // Should find at least one contiguous music block
@@ -24,12 +31,12 @@ describe("music region detection", () => {
     expect(mainRegion.bottomFrac).toBeLessThan(1.0)
   })
 
-  it.skipIf(!hasPrivateFixtures)("keeps a title block above the first staff out of the music", async () => {
+  it.skipIf(!hasFixtures(titleBlockAboveStaff))("keeps a title block above the first staff out of the music", async () => {
     // "When Christmas Comes to Town", Clarinet 1 (printer scan, 2026-11-16).
     // The header (part label at 4%, title, subtitle, credits down to 11%)
     // splits into thin ink bands like a staff, and was read as music: the
     // title survived only in rawLines. The first staff starts at about 13%.
-    const buf = await readFile(path.join(FIXTURES_DIR, "title-block-above-staff.png"))
+    const buf = await readFile(titleBlockAboveStaff)
     const regions = await detectMusicRegions(buf)
 
     expect(regions.length).toBeGreaterThanOrEqual(1)
@@ -49,12 +56,8 @@ describe("music region detection", () => {
 })
 
 describe("executeExtractStage with photo masking on cover", () => {
-  it.skipIf(!hasPrivateFixtures)("extracts the title without photo-collage distractions", { timeout: 30_000 }, async () => {
-    const fixturePath = path.join(
-      privateFixtures(path.resolve(import.meta.dirname, "../../clean/fixtures")),
-      "cover-festtog-photos.png",
-    )
-    const buf = await readFile(fixturePath)
+  it.skipIf(!hasFixtures(festtogPhotosCover))("extracts the title without photo-collage distractions", { timeout: 30_000 }, async () => {
+    const buf = await readFile(festtogPhotosCover)
 
     const result = await executeExtractStage({ cleanedBuffer: buf, imageType: "cover" })
 
@@ -96,8 +99,8 @@ describe("executeExtractStage on a dense multi-column overview", () => {
   // Lock in that every column line of the instrumentation is captured so
   // future OCR / multi-pass merge tweaks can't regress the dense-overview
   // case again.
-  it.skipIf(!hasPrivateFixtures)("captures every instrument line from the Loch Lomond overview page", { timeout: 60_000 }, async () => {
-    const buf = await readFile(path.join(FIXTURES_DIR, "loch-lomond-overview.png"))
+  it.skipIf(!hasFixtures(lochLomondOverview))("captures every instrument line from the Loch Lomond overview page", { timeout: 60_000 }, async () => {
+    const buf = await readFile(lochLomondOverview)
 
     const result = await executeExtractStage({ cleanedBuffer: buf, imageType: "sheet" })
 
@@ -149,8 +152,8 @@ describe("executeExtractStage on a dense multi-column overview", () => {
 })
 
 describe("executeExtractStage with music region filtering", () => {
-  it.skipIf(!hasPrivateFixtures)("preserves header text and drops bottom half on christmas-joy fixture", { timeout: 30_000 }, async () => {
-    const buf = await readFile(path.join(FIXTURES_DIR, "christmas-joy.png"))
+  it.skipIf(!hasFixtures(christmasJoy))("preserves header text and drops bottom half on christmas-joy fixture", { timeout: 30_000 }, async () => {
+    const buf = await readFile(christmasJoy)
 
     const result = await executeExtractStage({ cleanedBuffer: buf })
 
@@ -179,11 +182,13 @@ describe("executeExtractStage with music region filtering", () => {
 })
 
 const DEDUPE_FIXTURES_DIR = privateFixtures(path.resolve(import.meta.dirname, "fixtures"))
+const fluteScan1 = path.join(DEDUPE_FIXTURES_DIR, "flute-scan-1.png")
+const fluteScan2 = path.join(DEDUPE_FIXTURES_DIR, "flute-scan-2.png")
 
 describe("consistent OCR across scans of the same page", () => {
-  it.skipIf(!hasPrivateFixtures)("produces the same header lines for two flute scans", { timeout: 60_000 }, async () => {
-    const buf1 = await readFile(path.join(DEDUPE_FIXTURES_DIR, "flute-scan-1.png"))
-    const buf2 = await readFile(path.join(DEDUPE_FIXTURES_DIR, "flute-scan-2.png"))
+  it.skipIf(!hasFixtures(fluteScan1, fluteScan2))("produces the same header lines for two flute scans", { timeout: 60_000 }, async () => {
+    const buf1 = await readFile(fluteScan1)
+    const buf2 = await readFile(fluteScan2)
 
     const [result1, result2] = await Promise.all([
       executeExtractStage({ cleanedBuffer: buf1 }),

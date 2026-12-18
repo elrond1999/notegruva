@@ -5,12 +5,13 @@ import { executeAnalyzeStage } from "./analyze-stage.js"
 import { executeExtractStage } from "./extract-stage.js"
 import { orient } from "../../orient/index.js"
 import { clean } from "../../clean/index.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../../test-support/private-fixtures.js"
 
 // The one analyze test that runs real OCR on a page image. It lives in a
 // `.pixel.` file so CI runs it with the other slow image tests, and the rest
 // of the analyze tests (analyze-stage.test.ts) stay fast.
 const FIXTURES_DIR = privateFixtures(path.resolve(import.meta.dirname, "fixtures"))
+const overviewPage = path.join(FIXTURES_DIR, "den-store-stjerna-overview.png")
 
 describe("overview instrument detection from real OCR", () => {
   const originalEnv = process.env
@@ -24,10 +25,10 @@ describe("overview instrument detection from real OCR", () => {
     process.env = originalEnv
   })
 
-  it.skipIf(!hasPrivateFixtures)("finds 25 voices on den-store-stjerna conductor score", { timeout: 120_000 }, async () => {
+  it.skipIf(!hasFixtures(overviewPage))("finds 25 voices on den-store-stjerna conductor score", { timeout: 120_000 }, async () => {
     // Run the full file pipeline (orient → clean → extract) to match
     // what the live application does — not just extract on the raw image.
-    const rawBuf = await readFile(path.join(FIXTURES_DIR, "den-store-stjerna-overview.png"))
+    const rawBuf = await readFile(overviewPage)
     const { outputBuffer: orientedBuf, analysis: orientAnalysis } = await orient(rawBuf)
     const { outputBuffer: cleanedBuf } = orientAnalysis.isBlank
       ? { outputBuffer: orientedBuf }

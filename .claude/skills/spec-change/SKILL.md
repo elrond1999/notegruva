@@ -195,8 +195,8 @@ feedback", which was a GIF) and went straight to `Status: done`.
   and `join(...Fixtures`), leave out covers that may show people, and put the
   rules in the README (only for testing Notegruva, never committed, never
   opened by an AI model). Unpack it and run the tests with
-  `NOTEGRUVA_FIXTURES=<folder>` before handing it over: `detect-photos.test.ts`
-  fails, not skips, without its covers (2026-12-18).
+  `NOTEGRUVA_FIXTURES=<folder>` before handing it over: every test whose
+  pages are missing must skip (the `hasFixtures` gate, common skill).
 - Find them: `gh pr list --state all --json number,author,files` and filter out
   the owner's login.
 

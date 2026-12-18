@@ -4,10 +4,13 @@ import path from "node:path"
 import sharp from "sharp"
 import { detectMusicalSymbols, formatDetectionTokens } from "./clef-detect.js"
 import { matchTemplateInROI, matchTemplateMultiScale } from "@notegruva/image"
-import { hasPrivateFixtures, privateFixtures } from "../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../test-support/private-fixtures.js"
 
 const FIXTURES_DIR = privateFixtures(path.resolve(import.meta.dirname, "fixtures"))
 const TEMPLATES_DIR = path.resolve(import.meta.dirname, "templates")
+const baritoneBassClef = path.join(FIXTURES_DIR, "baritone-bass-clef.png")
+const baritoneBassClefPage2 = path.join(FIXTURES_DIR, "baritone-bass-clef-page-2.png")
+const trumpetTrebleClef = path.join(FIXTURES_DIR, "trumpet-treble-clef.png")
 
 describe("NCC template matching", () => {
   it("finds a template placed at a known location in synthetic data", () => {
@@ -76,8 +79,9 @@ describe("isolated F clef template matching", () => {
   ]
 
   for (const fixture of fClefFixtures) {
-    it.skipIf(!hasPrivateFixtures)(`bass-clef template scores highest on ${fixture}`, async () => {
-      const imageBuf = await readFile(path.join(FIXTURES_DIR, fixture))
+    const fixturePath = path.join(FIXTURES_DIR, fixture)
+    it.skipIf(!hasFixtures(fixturePath))(`bass-clef template scores highest on ${fixture}`, async () => {
+      const imageBuf = await readFile(fixturePath)
 
       // Normalize to ~60px height (close to template sizes) like the real
       // pipeline does when it crops a staff-system ROI
@@ -123,8 +127,9 @@ describe("isolated G clef template matching", () => {
   const gClefFixtures = ["g-clef-1.png"]
 
   for (const fixture of gClefFixtures) {
-    it.skipIf(!hasPrivateFixtures)(`treble-clef template scores highest on ${fixture}`, async () => {
-      const imageBuf = await readFile(path.join(FIXTURES_DIR, fixture))
+    const fixturePath = path.join(FIXTURES_DIR, fixture)
+    it.skipIf(!hasFixtures(fixturePath))(`treble-clef template scores highest on ${fixture}`, async () => {
+      const imageBuf = await readFile(fixturePath)
 
       const TARGET_H = 60
       const meta = await sharp(imageBuf).metadata()
@@ -170,8 +175,9 @@ describe("isolated C clef template matching", () => {
   const cClefFixtures = ["c-clef-1.png"]
 
   for (const fixture of cClefFixtures) {
-    it.skipIf(!hasPrivateFixtures)(`c-clef template scores highest on ${fixture}`, async () => {
-      const imageBuf = await readFile(path.join(FIXTURES_DIR, fixture))
+    const fixturePath = path.join(FIXTURES_DIR, fixture)
+    it.skipIf(!hasFixtures(fixturePath))(`c-clef template scores highest on ${fixture}`, async () => {
+      const imageBuf = await readFile(fixturePath)
 
       const TARGET_H = 60
       const meta = await sharp(imageBuf).metadata()
@@ -215,8 +221,9 @@ describe("isolated percussion clef template matching", () => {
   const percClefFixtures = ["perc-clef-1.png"]
 
   for (const fixture of percClefFixtures) {
-    it.skipIf(!hasPrivateFixtures)(`percussion-clef template scores highest on ${fixture}`, async () => {
-      const imageBuf = await readFile(path.join(FIXTURES_DIR, fixture))
+    const fixturePath = path.join(FIXTURES_DIR, fixture)
+    it.skipIf(!hasFixtures(fixturePath))(`percussion-clef template scores highest on ${fixture}`, async () => {
+      const imageBuf = await readFile(fixturePath)
 
       const TARGET_H = 60
       const meta = await sharp(imageBuf).metadata()
@@ -257,8 +264,8 @@ describe("isolated percussion clef template matching", () => {
 })
 
 describe("clef detection", () => {
-  it.skipIf(!hasPrivateFixtures)("detects bass clef on baritone fixture", { timeout: 30_000 }, async () => {
-    const imagePath = path.join(FIXTURES_DIR, "baritone-bass-clef.png")
+  it.skipIf(!hasFixtures(baritoneBassClef))("detects bass clef on baritone fixture", { timeout: 30_000 }, async () => {
+    const imagePath = baritoneBassClef
     const buffer = await readFile(imagePath)
 
     const result = await detectMusicalSymbols(buffer)
@@ -278,14 +285,14 @@ describe("clef detection", () => {
     expect(tokens).toContain("[key:F]")
   })
 
-  it.skipIf(!hasPrivateFixtures)("detects bass clef on a part-page 2 where edge ranking is unreliable", { timeout: 30_000 }, async () => {
+  it.skipIf(!hasFixtures(baritoneBassClefPage2))("detects bass clef on a part-page 2 where edge ranking is unreliable", { timeout: 30_000 }, async () => {
     // Real scan from Christmas Joy / Baritone (Bass Clef) page 2. Edge-based
     // ranking flipped the per-system winner to treble on two of three systems
     // even though every system's grayscale winner was bass — only 1/3 voted
     // bass on edges, so the old consensus check dropped `confident` to false.
     // The per-system gray vote (alongside the edge vote) restores the bass
     // majority.
-    const imagePath = path.join(FIXTURES_DIR, "baritone-bass-clef-page-2.png")
+    const imagePath = baritoneBassClefPage2
     const buffer = await readFile(imagePath)
 
     const result = await detectMusicalSymbols(buffer)
@@ -295,13 +302,13 @@ describe("clef detection", () => {
     expect(result.confident).toBe(true)
   })
 
-  it.skipIf(!hasPrivateFixtures)("detects treble clef on a densely-engraved trumpet part", { timeout: 30_000 }, async () => {
+  it.skipIf(!hasFixtures(trumpetTrebleClef))("detects treble clef on a densely-engraved trumpet part", { timeout: 30_000 }, async () => {
     // The trumpet 2 part has short staff systems (~48-52px at analysis
     // resolution). Before the ROI vertical-padding fix, the treble template
     // (30x70) could not fit at any scale and the bass template (40x44) won
     // by default — every treble instrument across the den-store-stjerna
     // upload came back tagged as bass clef.
-    const imagePath = path.join(FIXTURES_DIR, "trumpet-treble-clef.png")
+    const imagePath = trumpetTrebleClef
     const buffer = await readFile(imagePath)
 
     const result = await detectMusicalSymbols(buffer)

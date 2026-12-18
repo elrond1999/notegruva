@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest"
-import { existsSync } from "node:fs"
 import { join } from "node:path"
 import sharp from "sharp"
 import { detectOrientationHough } from "./hough-lines.js"
@@ -8,7 +7,7 @@ import { detectSkewFromOcrLines } from "./ocr-skew.js"
 import { detectWithPaddle } from "@notegruva/ocr"
 import { writeFile, unlink, mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 const fixturesDir = privateFixtures(join(import.meta.dirname, "fixtures"))
 const upsideDownClarinet = join(fixturesDir, "upside-down-clarinet.png")
@@ -80,9 +79,7 @@ describe("structural orientation detection", () => {
 // ---------------------------------------------------------------------------
 
 describe("OCR-based skew detection", () => {
-  it.skipIf(!hasPrivateFixtures)("detects skew on tilted christmas joy image", async () => {
-    if (!existsSync(tiltedChristmasJoy)) return
-
+  it.skipIf(!hasFixtures(tiltedChristmasJoy))("detects skew on tilted christmas joy image", async () => {
     // Run PaddleOCR on the image
     const tempDir = await mkdtemp(join(tmpdir(), "gruva-skew-test-"))
     const tempPath = join(tempDir, "tilted.png")
@@ -119,9 +116,7 @@ describe("OCR-based skew detection", () => {
 // ---------------------------------------------------------------------------
 
 describe("upside-down clarinet sheet music", () => {
-  it.skipIf(!hasPrivateFixtures)("OCR comparison detects 180° needed", async () => {
-    if (!existsSync(upsideDownClarinet)) return
-
+  it.skipIf(!hasFixtures(upsideDownClarinet))("OCR comparison detects 180° needed", async () => {
     const pngBuffer = await sharp(upsideDownClarinet).png().toBuffer()
     const ocrResult = await detectOrientationOcr(pngBuffer)
     console.log("clarinet OCR signal:", JSON.stringify(ocrResult))
@@ -130,9 +125,7 @@ describe("upside-down clarinet sheet music", () => {
     expect(ocrResult.confidence).toBeGreaterThan(0.1)
   })
 
-  it.skipIf(!hasPrivateFixtures)("orient() detects 180° correction needed", async () => {
-    if (!existsSync(upsideDownClarinet)) return
-
+  it.skipIf(!hasFixtures(upsideDownClarinet))("orient() detects 180° correction needed", async () => {
     const { orient } = await import("./index.js")
     const pngBuffer = await sharp(upsideDownClarinet).png().toBuffer()
 
@@ -142,7 +135,7 @@ describe("upside-down clarinet sheet music", () => {
     expect(result.analysis.corrected).toBe(true)
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("orient() flips a continuation page where coarse rotates but tess+struct disagree with paddle", async () => {
+  it.skipIf(!hasFixtures(upsideDownClarinet2))("orient() flips a continuation page where coarse rotates but tess+struct disagree with paddle", async () => {
     // Real upside-down "1st Bb Clarinet - 2" continuation page from
     // note set N5TW40Sr94SGb5f04J84k (184245 side 20). The page has
     // sparse text (only a footer code and instrument-label header)
@@ -153,7 +146,6 @@ describe("upside-down clarinet sheet music", () => {
     // struct+tess overrule paddle, cancelling the coarse rotation
     // and shipping the page upside down. Locks in the gate that
     // keeps a credible paddle reading authoritative.
-    if (!existsSync(upsideDownClarinet2)) return
 
     const { orient } = await import("./index.js")
     const pngBuffer = await sharp(upsideDownClarinet2).png().toBuffer()
@@ -194,10 +186,9 @@ describe("loch lomond sparse continuation pages", () => {
   const lochLomondBaritone = join(fixturesDir, "loch-lomond-baritone-2-flipped.png")
   const lochLomondStringBass = join(fixturesDir, "loch-lomond-string-bass-2-flipped.png")
 
-  it.skipIf(!hasPrivateFixtures)("flips the Baritone p2 page where paddle+tesseract outvote a confident structural dissent", async () => {
+  it.skipIf(!hasFixtures(lochLomondBaritone))("flips the Baritone p2 page where paddle+tesseract outvote a confident structural dissent", async () => {
     // Signals on this page: paddle 0.067@180, structural 1.0@0 (wrong),
     // tesseract ~0.073@180. The weak OCR pair must beat structural.
-    if (!existsSync(lochLomondBaritone)) return
 
     const { orient } = await import("./index.js")
     const result = await orient(lochLomondBaritone)
@@ -212,10 +203,9 @@ describe("loch lomond sparse continuation pages", () => {
     expect(result.analysis.corrected).toBe(true)
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("flips the String Bass p2 page where tesseract+structural outvote a paddle dissent", async () => {
+  it.skipIf(!hasFixtures(lochLomondStringBass))("flips the String Bass p2 page where tesseract+structural outvote a paddle dissent", async () => {
     // Signals on this page: paddle 0.086@0 (wrong), structural 0.018@180,
     // tesseract ~0.128@180. Majority-of-two must overrule the weak paddle.
-    if (!existsSync(lochLomondStringBass)) return
 
     const { orient } = await import("./index.js")
     const result = await orient(lochLomondStringBass)
@@ -245,16 +235,14 @@ describe("instrumentation / overview text page", () => {
   const flex7Cw = join(fixturesDir, "flex7-overview-text-page.png")
   const flex7Ccw = join(fixturesDir, "flex7-overview-rotated-270.png")
 
-  it.skipIf(!hasPrivateFixtures)("orient() recovers a 90° rotation on an OCR-illegible text page", async () => {
-    if (!existsSync(flex7Cw)) return
+  it.skipIf(!hasFixtures(flex7Cw))("orient() recovers a 90° rotation on an OCR-illegible text page", async () => {
     const { orient } = await import("./index.js")
     const result = await orient(await sharp(flex7Cw).png().toBuffer())
     console.log("flex7-overview (cw) orient:", JSON.stringify(result.analysis))
     expect(result.analysis.correction).toBe(90)
   }, 60_000)
 
-  it.skipIf(!hasPrivateFixtures)("orient() recovers a 270° rotation on an OCR-illegible text page", async () => {
-    if (!existsSync(flex7Ccw)) return
+  it.skipIf(!hasFixtures(flex7Ccw))("orient() recovers a 270° rotation on an OCR-illegible text page", async () => {
     const { orient } = await import("./index.js")
     const result = await orient(await sharp(flex7Ccw).png().toBuffer())
     console.log("flex7-overview (ccw) orient:", JSON.stringify(result.analysis))
@@ -278,7 +266,7 @@ describe("small sheet on a large scan", () => {
   // The same, and 3.1° off straight: the tilt alone smears the staff lines.
   const horn2Tilted = join(fixturesDir, "a4-on-a3-horn-2-sideways-tilted.png")
 
-  it.skipIf(!hasPrivateFixtures)("counts the staves of the sheet, not of the whole scan", async () => {
+  it.skipIf(!hasFixtures(clarinet2))("counts the staves of the sheet, not of the whole scan", async () => {
     const { orient } = await import("./index.js")
     const result = await orient(clarinet2)
     console.log("a4-on-a3 clarinet 2 orient:", JSON.stringify(result.analysis))
@@ -289,7 +277,7 @@ describe("small sheet on a large scan", () => {
     expect(result.analysis.correction).toBe(90)
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("counts the staves of a sheet that is also tilted", async () => {
+  it.skipIf(!hasFixtures(horn2Tilted))("counts the staves of a sheet that is also tilted", async () => {
     const { orient } = await import("./index.js")
     const result = await orient(horn2Tilted)
     console.log("a4-on-a3 horn 2 orient:", JSON.stringify(result.analysis))
@@ -357,9 +345,7 @@ describe("countStaffSystems tilt tolerance", () => {
 // ---------------------------------------------------------------------------
 
 describe("den-store-stjerna sheet music", () => {
-  it.skipIf(!hasPrivateFixtures)("does not flip upright version", async () => {
-    if (!existsSync(denStoreStjerna)) return
-
+  it.skipIf(!hasFixtures(denStoreStjerna))("does not flip upright version", async () => {
     const { orient } = await import("./index.js")
     const pngBuffer = await sharp(denStoreStjerna).png().toBuffer()
     const result = await orient(pngBuffer)
@@ -370,9 +356,7 @@ describe("den-store-stjerna sheet music", () => {
     expect(Math.abs(result.analysis.skewDeg)).toBeLessThan(3)
   })
 
-  it.skipIf(!hasPrivateFixtures)("orient() detects 180° correction on flipped version", async () => {
-    if (!existsSync(denStoreStjernaFlipped)) return
-
+  it.skipIf(!hasFixtures(denStoreStjernaFlipped))("orient() detects 180° correction on flipped version", async () => {
     const { orient } = await import("./index.js")
     const pngBuffer = await sharp(denStoreStjernaFlipped).png().toBuffer()
 
@@ -535,9 +519,7 @@ describe("vote()", () => {
 // ---------------------------------------------------------------------------
 
 describe("notes flipped image", () => {
-  it.skipIf(!hasPrivateFixtures)("OCR comparison detects 180° needed", async () => {
-    if (!existsSync(notesFlipped)) return
-
+  it.skipIf(!hasFixtures(notesFlipped))("OCR comparison detects 180° needed", async () => {
     const pngBuffer = await sharp(notesFlipped).png().toBuffer()
     const ocrResult = await detectOrientationOcr(pngBuffer)
     console.log("notes OCR signal:", JSON.stringify(ocrResult))
@@ -546,9 +528,7 @@ describe("notes flipped image", () => {
     expect(ocrResult.confidence).toBeGreaterThan(0.1)
   })
 
-  it.skipIf(!hasPrivateFixtures)("orient() detects 180° correction needed", async () => {
-    if (!existsSync(notesFlipped)) return
-
+  it.skipIf(!hasFixtures(notesFlipped))("orient() detects 180° correction needed", async () => {
     const { orient } = await import("./index.js")
     const pngBuffer = await sharp(notesFlipped).png().toBuffer()
 
@@ -564,9 +544,7 @@ describe("notes flipped image", () => {
 // ---------------------------------------------------------------------------
 
 describe("orient with tilted image", () => {
-  it.skipIf(!hasPrivateFixtures)("detects and corrects significant skew via OCR (bass clarinet ~9°)", async () => {
-    if (!existsSync(tiltedChristmasJoy)) return
-
+  it.skipIf(!hasFixtures(tiltedChristmasJoy))("detects and corrects significant skew via OCR (bass clarinet ~9°)", async () => {
     const { orient } = await import("./index.js")
     const pngBuffer = await sharp(tiltedChristmasJoy).png().toBuffer()
 
@@ -578,9 +556,7 @@ describe("orient with tilted image", () => {
     expect(result.analysis.corrected).toBe(true)
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("detects and corrects subtle skew via OCR (horns ~1-2°)", async () => {
-    if (!existsSync(tiltedHorns)) return
-
+  it.skipIf(!hasFixtures(tiltedHorns))("detects and corrects subtle skew via OCR (horns ~1-2°)", async () => {
     const { orient } = await import("./index.js")
     const pngBuffer = await sharp(tiltedHorns).png().toBuffer()
     const result = await orient(pngBuffer)
@@ -591,9 +567,7 @@ describe("orient with tilted image", () => {
     expect(result.analysis.corrected).toBe(true)
   }, 30_000)
 
-  it.skipIf(!hasPrivateFixtures)("full pipeline: orient → clean on PDF-split horns (upside-down + tilted)", async () => {
-    if (!existsSync(pdfSplitHorns)) return
-
+  it.skipIf(!hasFixtures(pdfSplitHorns))("full pipeline: orient → clean on PDF-split horns (upside-down + tilted)", async () => {
     const { orient } = await import("./index.js")
     const { clean } = await import("../clean/index.js")
 
@@ -610,9 +584,7 @@ describe("orient with tilted image", () => {
     expect(cleanResult.analysis.isBlank).toBe(false)
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("full pipeline: orient → clean on PDF-split trumpet (right-side-up, slight skew)", async () => {
-    if (!existsSync(pdfSplitTrumpet)) return
-
+  it.skipIf(!hasFixtures(pdfSplitTrumpet))("full pipeline: orient → clean on PDF-split trumpet (right-side-up, slight skew)", async () => {
     const { orient } = await import("./index.js")
     const { clean } = await import("../clean/index.js")
 
@@ -628,9 +600,7 @@ describe("orient with tilted image", () => {
     expect(cleanResult.analysis.isBlank).toBe(false)
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("full pipeline: orient → clean on raw upside-down tilted basses (~8-10° tilt)", async () => {
-    if (!existsSync(rawBassesChristmasJoy)) return
-
+  it.skipIf(!hasFixtures(rawBassesChristmasJoy))("full pipeline: orient → clean on raw upside-down tilted basses (~8-10° tilt)", async () => {
     const { orient } = await import("./index.js")
     const { clean } = await import("../clean/index.js")
 
@@ -645,9 +615,7 @@ describe("orient with tilted image", () => {
     expect(cleanResult.analysis.isBlank).toBe(false)
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("full pipeline: orient → clean on raw upside-down clarinet (no skew, just flip)", async () => {
-    if (!existsSync(rawClarinetScan)) return
-
+  it.skipIf(!hasFixtures(rawClarinetScan))("full pipeline: orient → clean on raw upside-down clarinet (no skew, just flip)", async () => {
     const { orient } = await import("./index.js")
     const { clean } = await import("../clean/index.js")
 
@@ -668,9 +636,7 @@ describe("orient with tilted image", () => {
 // ---------------------------------------------------------------------------
 
 describe("straight image skew over-correction", () => {
-  it.skipIf(!hasPrivateFixtures)("does not introduce skew on an already-straight alto sax sheet", async () => {
-    if (!existsSync(straightAltoSax)) return
-
+  it.skipIf(!hasFixtures(straightAltoSax))("does not introduce skew on an already-straight alto sax sheet", async () => {
     const { orient } = await import("./index.js")
     const result = await orient(straightAltoSax)
     console.log("straight-alto-sax orient:", JSON.stringify(result.analysis))

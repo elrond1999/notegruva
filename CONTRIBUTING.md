@@ -94,6 +94,14 @@ touch the documents.
   the next free number from `main` when you rebase.
 - **Tests.** Run `pnpm test`. A test that runs OCR or heavy pixel work on a page
   image is named `*.pixel.test.ts`, and CI runs those separately.
+- **Tests on real pages.** Many image tests read real scanned pages. They are
+  licensed, so they are not in the repository, and CI does not have them
+  either: those tests skip. A change to image cleanup, orientation, splitting
+  or OCR can pass CI and still break on real pages. Say in your pull request
+  that you could not run them, and the owner runs them before merging. If you
+  work on such an area, ask the owner for the pages it needs; you get them with
+  rules for their use, and you point the tests at them with
+  `NOTEGRUVA_FIXTURES=<folder>`. A test whose pages are missing skips.
 - **Conventions.** TypeScript strict mode, no `any`, ESM. The project's
   conventions are in [`CLAUDE.md`](CLAUDE.md) and the files under
   [`.claude/skills/`](.claude/skills/). They are written for coding agents, but

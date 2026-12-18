@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import sharp from "sharp"
 import { detectVerticalSplits } from "./index.js"
 import { orient } from "../orient/index.js"
 import { clean } from "../clean/index.js"
 import { executeExtractStage } from "../pipeline/stages/extract-stage.js"
-import { hasPrivateFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
+import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
 
 const fixturesDir = privateFixtures(join(import.meta.dirname, "fixtures"))
 const festtog = join(fixturesDir, "festtog-flute-oboe.png")
@@ -31,8 +31,7 @@ async function prepCleanedPage(buffer: Buffer): Promise<Buffer> {
 }
 
 describe("detectVerticalSplits", () => {
-  it.skipIf(!hasPrivateFixtures)("splits the festtog flute+oboe sheet into two halves", async () => {
-    if (!existsSync(festtog)) return
+  it.skipIf(!hasFixtures(festtog))("splits the festtog flute+oboe sheet into two halves", async () => {
     const cleaned = await prepCleanedPage(readFileSync(festtog))
 
     const result = await detectVerticalSplits(cleaned)
@@ -61,8 +60,7 @@ describe("detectVerticalSplits", () => {
     expect(totalHeight).toBe(h)
   }, 60_000)
 
-  it.skipIf(!hasPrivateFixtures)("splits a second festtog flute+oboe scan (taller scan, narrower margins)", async () => {
-    if (!existsSync(festtog2)) return
+  it.skipIf(!hasFixtures(festtog2))("splits a second festtog flute+oboe scan (taller scan, narrower margins)", async () => {
     const cleaned = await prepCleanedPage(readFileSync(festtog2))
 
     const result = await detectVerticalSplits(cleaned)
@@ -78,8 +76,7 @@ describe("detectVerticalSplits", () => {
     expect(cut).toBeLessThan(h * 0.6)
   }, 60_000)
 
-  it.skipIf(!hasPrivateFixtures)("end-to-end (festtog 2): each split part OCRs to its own voice (Flute / Oboe)", async () => {
-    if (!existsSync(festtog2)) return
+  it.skipIf(!hasFixtures(festtog2))("end-to-end (festtog 2): each split part OCRs to its own voice (Flute / Oboe)", async () => {
     const cleaned = await prepCleanedPage(readFileSync(festtog2))
 
     const result = await detectVerticalSplits(cleaned)
@@ -108,8 +105,7 @@ describe("detectVerticalSplits", () => {
     expect(bottomText).not.toMatch(/flute/i)
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("end-to-end (festtog sax): each split part OCRs to its own voice (Tenor Sax / Baritone Sax)", async () => {
-    if (!existsSync(festtogSax)) return
+  it.skipIf(!hasFixtures(festtogSax))("end-to-end (festtog sax): each split part OCRs to its own voice (Tenor Sax / Baritone Sax)", async () => {
     const cleaned = await prepCleanedPage(readFileSync(festtogSax))
 
     const result = await detectVerticalSplits(cleaned)
@@ -168,8 +164,7 @@ describe("detectVerticalSplits", () => {
     expect(result.parts).toHaveLength(0)
   })
 
-  it.skipIf(!hasPrivateFixtures)("end-to-end: each split part OCRs to its own voice (Flute / Oboe)", async () => {
-    if (!existsSync(festtog)) return
+  it.skipIf(!hasFixtures(festtog))("end-to-end: each split part OCRs to its own voice (Flute / Oboe)", async () => {
     const cleaned = await prepCleanedPage(readFileSync(festtog))
 
     const result = await detectVerticalSplits(cleaned)
@@ -289,7 +284,7 @@ describe("detectVerticalSplits", () => {
     expect(result.parts).toHaveLength(0)
   })
 
-  it.skipIf(!hasPrivateFixtures)("does not split a single-voice Percussion page with 'Sleigh Bells' inline annotations (Christmas Joy, real scan)", async () => {
+  it.skipIf(!hasFixtures(christmasJoyPercussion))("does not split a single-voice Percussion page with 'Sleigh Bells' inline annotations (Christmas Joy, real scan)", async () => {
     // Real-world regression from note set JTCbzhJaDMhgC1X0Xel7s: a single
     // "Percussion - 2" page (one staff cluster across two columns of
     // rehearsal sections, F–L) was being cut between sections G and H,
@@ -300,7 +295,6 @@ describe("detectVerticalSplits", () => {
     // inside the bottom cluster's music region, not at the top of a new
     // voice. The bottom-cluster-top boundary check rejects this case
     // (matched label sits past the first staff of the lower cluster).
-    if (!existsSync(christmasJoyPercussion)) return
     const cleaned = readFileSync(christmasJoyPercussion)
 
     const result = await detectVerticalSplits(cleaned)
@@ -309,7 +303,7 @@ describe("detectVerticalSplits", () => {
     expect(result.cuts).toHaveLength(0)
   }, 60_000)
 
-  it.skipIf(!hasPrivateFixtures)("does not split a page of a full score (Rail Riffs, real scan)", async () => {
+  it.skipIf(!hasFixtures(railRiffsScorePage))("does not split a page of a full score (Rail Riffs, real scan)", async () => {
     // Real-world regression from note set D_W2--6-eCTW3Z5tDM7mq: score
     // page 30 has wide gaps between its staff groups, and the staff labels
     // below the gap after "B. Sax." ("Tpts.", "Hns.") passed the gap check
@@ -318,13 +312,12 @@ describe("detectVerticalSplits", () => {
     // list) holds no part of its own, so it is never cut. The fixture is
     // the cleaned page rebuilt from the two stored slices; it is cut
     // without that check.
-    if (!existsSync(railRiffsScorePage)) return
     const result = await detectVerticalSplits(readFileSync(railRiffsScorePage))
     expect(result.split).toBe(false)
     expect(result.cuts).toHaveLength(0)
   }, 120_000)
 
-  it.skipIf(!hasPrivateFixtures)("does not split a single-voice Bb Bass Clarinet page (Loch Lomond, real scan)", async () => {
+  it.skipIf(!hasFixtures(lochBbBassClarinet))("does not split a single-voice Bb Bass Clarinet page (Loch Lomond, real scan)", async () => {
     // Real-world regression from note set _tnHDGlywi0I1Du8FQHMZ: a single
     // Bb Bass Clarinet page (one instrument label at top, eight music
     // staves below, copyright footer) was being cut between the title
@@ -333,7 +326,6 @@ describe("detectVerticalSplits", () => {
     // music onto del 2. The fixture is the post-orient+clean buffer
     // (3268×4354) reconstructed from the two stored slices, so it's fed
     // directly to detectVerticalSplits without re-running orient/clean.
-    if (!existsSync(lochBbBassClarinet)) return
     const cleaned = readFileSync(lochBbBassClarinet)
 
     const result = await detectVerticalSplits(cleaned)
@@ -342,7 +334,7 @@ describe("detectVerticalSplits", () => {
     expect(result.cuts).toHaveLength(0)
   }, 60_000)
 
-  it.skipIf(!hasPrivateFixtures)("does not split a multi-song Percussion II page (A Christmas Suite, real scan)", async () => {
+  it.skipIf(!hasFixtures(christmasSuitePercussionII))("does not split a multi-song Percussion II page (A Christmas Suite, real scan)", async () => {
     // Real-world regression from note set Dxs3xoHScXP3nFWei6ykt: a suite
     // part page stacks two movements ("O Come, Little Children" /
     // "Christmas Eve Canon"), each with its own bold title header. The
@@ -354,7 +346,6 @@ describe("detectVerticalSplits", () => {
     // as the below-cut label. The fixture is the post-orient+clean buffer
     // reconstructed from the two stored slices, fed directly to
     // detectVerticalSplits without re-running orient/clean.
-    if (!existsSync(christmasSuitePercussionII)) return
     const cleaned = readFileSync(christmasSuitePercussionII)
 
     const result = await detectVerticalSplits(cleaned)
@@ -363,7 +354,7 @@ describe("detectVerticalSplits", () => {
     expect(result.cuts).toHaveLength(0)
   }, 60_000)
 
-  it.skipIf(!hasPrivateFixtures)("does not split a 1st Cornet page at a cue label (Snow White Fantasy, real scan)", async () => {
+  it.skipIf(!hasFixtures(snowWhiteCornet))("does not split a 1st Cornet page at a cue label (Snow White Fantasy, real scan)", async () => {
     // Note set 51GBbI5eD30FSGACdKHTv, 2026-12-03: the last systems of the
     // page stand under a wide gap, and the first of them carries a rehearsal
     // letter and a cue label ("G 1st Horn": what the horn plays, printed
@@ -371,7 +362,6 @@ describe("detectVerticalSplits", () => {
     // filed as a horn part. A second part would print the piece's heading
     // again; this label stands alone. The fixture is the cleaned page,
     // rebuilt from the two stored slices.
-    if (!existsSync(snowWhiteCornet)) return
     const cleaned = readFileSync(snowWhiteCornet)
 
     const result = await detectVerticalSplits(cleaned)
