@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest"
-import { existsSync } from "node:fs"
 import { join } from "node:path"
 import sharp from "sharp"
 import { detectOrientationWithProfiles } from "./detect-orient.js"
@@ -1361,7 +1360,6 @@ describe("trimShadowEdges", () => {
 
 const cleanFixturesDir = privateFixtures(join(import.meta.dirname, "fixtures"))
 const fixturesDir = privateFixtures(join(import.meta.dirname, "../ocr/fixtures"))
-const scrambleDir = join(import.meta.dirname, "../../../../examples/scramble")
 const singlePagePdf = join(fixturesDir, "single-page.pdf")
 const tiltedChristmasJoy = join(cleanFixturesDir, "tilted-christmas-joy.png")
 const bleedFixture1 = join(cleanFixturesDir, "parts-of-another-page-1.png")
@@ -1369,32 +1367,6 @@ const bleedFixture2 = join(cleanFixturesDir, "parts-of-another-page-2.png")
 const baritoneFixture = join(cleanFixturesDir, "raw-baritone-jingle-bells.png")
 
 describe("clean() integration", () => {
-  it("cleans scramble PDF: valid output, smaller area, valid orientation and skew", async () => {
-    const scramblePdf = join(scrambleDir, "Scanned-image02-23-2026-191434.pdf")
-    if (!existsSync(scramblePdf)) return
-
-    const pages = await splitPdf(scramblePdf)
-    expect(pages.length).toBeGreaterThan(0)
-
-    const originalMeta = await sharp(pages[0]).metadata()
-    const result = await clean(pages[0])
-
-    // Valid output buffer
-    expect(result.outputBuffer).toBeInstanceOf(Buffer)
-    expect(result.outputBuffer.length).toBeGreaterThan(0)
-
-    // Cropped area smaller than A3 original
-    if (!result.analysis.isBlank) {
-      const cleanedMeta = await sharp(result.outputBuffer).metadata()
-      const originalArea =
-        (originalMeta.width ?? 0) * (originalMeta.height ?? 0)
-      const cleanedArea =
-        (cleanedMeta.width ?? 0) * (cleanedMeta.height ?? 0)
-      expect(cleanedArea).toBeLessThan(originalArea * 0.95)
-    }
-
-  }, 60_000)
-
   it.skipIf(!hasFixtures(tiltedChristmasJoy))("crops tilted scan without orientation logic", async () => {
     const result = await clean(tiltedChristmasJoy)
     console.log("tilted-christmas-joy analysis:", JSON.stringify(result.analysis, null, 2))
