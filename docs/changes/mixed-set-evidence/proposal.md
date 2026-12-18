@@ -9,7 +9,7 @@ Page numbers attached to names and stray OCR fragments can make a single work lo
 
 ## What changes
 
-Strip page-number noise from automatic credits without editing manually entered metadata. Require two supporting pages for a title used as cluster evidence. Restrict publisher evidence to copyright and publishing lines. Retain supported cover boundaries. Hide a stale split suggestion when each group shares the same filename-derived header on at least half its pages and there are no corroborated competing titles. Keep manual splitting available.
+Strip page-number noise from automatic credits without editing manually entered metadata. Require two supporting pages for a title used as cluster evidence. Restrict publisher evidence to copyright and publishing lines. Retain supported cover boundaries. Hide a stale split suggestion only if every group shares a filename-derived header and there are no corroborated competing titles. Require matches on at least half the pages of each group or on at least five pages covering two thirds of the set. A separated page counter may follow a matching title. Preserve numbers embedded in work titles. Keep manual splitting available.
 
 ## Out of scope
 
