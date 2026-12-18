@@ -32,6 +32,7 @@ const byOrg = (table: string): OrgRowSet => ({ table, where: (orgId) => sql`org_
 export const ORG_ROW_SETS: readonly OrgRowSet[] = [
   byOrg("staging_suggestion_dismissals"),
   byOrg("page_gathers"),
+  byOrg("note_exports"),
   {
     table: "stage_runs",
     where: (orgId) => sql`note_set_id in ${orgSets(orgId)} or file_id in ${orgFiles(orgId)}`,
@@ -112,6 +113,7 @@ export async function orgBusyReason(orgId: string): Promise<string | null> {
 export interface OrgBlobIds {
   /** Page ids: the per-page categories. */
   files: Set<string>
+  downloads: Set<string>
   /** Source-PDF ids: `source`. */
   sources: Set<string>
   /** Held email attachments: `email-hold`. */
@@ -138,7 +140,11 @@ export async function readOrgBlobIds(orgId: string): Promise<OrgBlobIds> {
   const holds = rowsOf<{ held_files: unknown }>(
     await db.execute(sql`select held_files from email_deliveries where org_id = ${orgId} and held_files is not null`),
   )
+  const downloads = rowsOf<{ blob_id: string }>(
+    await db.execute(sql`select blob_id from note_exports where org_id = ${orgId} and blob_id is not null`),
+  )
   return {
+    downloads: new Set(downloads.map(d => d.blob_id)),
     files: new Set(pages.map((p) => p.id)),
     sources: new Set(pages.flatMap((p) => (p.source_id ? [p.source_id] : []))),
     held: new Set(holds.flatMap((h) => parseHeldFiles(h.held_files).map((f) => f.blobId))),
@@ -156,6 +162,7 @@ export function orgBlobCategory(key: string, prefix: string, ids: OrgBlobIds): B
   const category = parts[1] as BlobCategory
   const id = parts[2].replace(/\.[^.]+$/, "")
   if (PAGE_CATEGORIES.has(category)) return ids.files.has(id) ? category : null
+  if (category === "download") return ids.downloads.has(id) ? category : null
   if (category === "source") return ids.sources.has(id) ? category : null
   if (category === "email-hold") return ids.held.has(id) ? category : null
   return null

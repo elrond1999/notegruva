@@ -55,6 +55,7 @@ import type { VoiceFilter } from "./voice-filter";
 import { computeVoiceValidationSummary, hasApprovedPage, voiceRowPages } from "./voice-validation-summary";
 import { flattenDuplicateChains, orderSetPages } from "@/app/_components/lightbox-strip-model";
 import { MoreActionsButton } from "./more-actions-button";
+import { DownloadButton } from "./download-button";
 import { UploadButton } from "@/app/_components/upload-button";
 import { ScanCutNotice } from "@/app/_components/scan-cut-notice";
 import { confirmedScanCut, isScanCut } from "@/lib/scan-cut-rules";
@@ -1105,6 +1106,7 @@ export function NoteSetDetail({
                 />
                 )}
                 </div>
+                {activePages.length > 0 && <DownloadButton key={noteSet.id} noteSetId={noteSet.id} />}
                 <FeedbackButton noteSetId={noteSet.id} />
                 <MoreActionsButton
                   noteSetId={noteSet.id}

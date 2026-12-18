@@ -1,3 +1,4 @@
+import { runExport } from "./download-worker"
 import { db } from "@/db/index"
 import { noteSets } from "@/db/schema"
 import { getStorage } from "@/lib/storage"
@@ -158,6 +159,7 @@ export function startWorkerLoop(): void {
   const deps: WorkerTickDeps = {
     runner: getDrainRunner(),
     findQueued: () => findQueuedNoteSets(),
+    runExport: () => runExport(),
     busy: busyState,
     shuttingDown: isShuttingDown,
     stop: stopSelf,

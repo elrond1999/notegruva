@@ -784,3 +784,16 @@ export const stageRunsRelations = relations(stageRuns, ({ one }) => ({
     references: [noteSets.id],
   }),
 }))
+
+// Disposable work, independent of review, processing and archive status.
+export const noteExports = pgTable("note_exports", {
+  id: text("id").primaryKey(),
+  noteSetId: text("note_set_id").notNull().references(() => noteSets.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull(),
+  format: text("format").$type<"pdf" | "zip" | "part">().notNull(),
+  part: text("part"),
+  revision: text("revision").notNull(),
+  status: text("status").$type<"pending" | "running" | "ready" | "failed" | "changed">().notNull().default("pending"),
+  blobId: text("blob_id"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+})

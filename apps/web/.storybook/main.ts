@@ -47,6 +47,15 @@ const fakeFileImages: Plugin = {
   name: "storybook-fake-file-images",
   configureServer(server) {
     server.middlewares.use((req, res, next) => {
+      if (req.url?.startsWith("/api/notesett/demo-download/download?")) {
+        res.setHeader("Content-Type", "application/json")
+        if (req.method === "POST") return res.end(JSON.stringify({ job: "sample" }))
+        if (req.url.includes("job=")) return res.end(JSON.stringify({ status: "ready", lifetime: 900000 }))
+        return res.end(JSON.stringify({
+          omitted: 1,
+          parts: [{ id: "a", name: "Forside", count: 1 }, { id: "b", name: "Fløyte 1", count: 2 }],
+        }))
+      }
       const m = req.url?.match(/^\/api\/files\/([^/?]+)\/image/)
       if (!m) return next()
       const id = decodeURIComponent(m[1])

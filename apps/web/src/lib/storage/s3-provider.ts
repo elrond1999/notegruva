@@ -50,6 +50,7 @@ export class S3BlobStorage implements BlobStorage {
         Key: k,
         Body: buffer,
         ContentType: contentType,
+        ...(category === "download" ? { CacheControl: "private, no-store" } : {}),
       }),
     )
     return this.publicUrl(k)

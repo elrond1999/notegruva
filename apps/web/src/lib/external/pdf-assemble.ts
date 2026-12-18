@@ -10,8 +10,8 @@ const A4_WIDTH = 595.28
 const A4_HEIGHT = 841.89
 
 export interface PdfPageInput {
-  /** Raw PNG bytes for one page. */
-  png: Buffer
+  /** Read on demand so downloading a full set holds only one PNG at a time. */
+  png: Buffer | (() => Promise<Buffer>)
 }
 
 export async function assemblePdf(pages: ReadonlyArray<PdfPageInput>): Promise<Buffer> {
@@ -28,7 +28,7 @@ export async function assemblePdf(pages: ReadonlyArray<PdfPageInput>): Promise<B
     // Flatten any alpha onto white so transparent regions don't render
     // black, and disable chroma subsampling so musical notation stays
     // crisp.
-    const jpeg = await sharp(page.png)
+    const jpeg = await sharp(typeof page.png === "function" ? await page.png() : page.png)
       .flatten({ background: { r: 255, g: 255, b: 255 } })
       .jpeg({ quality: 88, chromaSubsampling: "4:4:4" })
       .toBuffer()

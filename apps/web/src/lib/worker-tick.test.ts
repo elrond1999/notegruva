@@ -142,3 +142,14 @@ describe("workerTick", () => {
     })
   })
 })
+
+it("runs downloads on idle workers after queued pages and before stopping", async () => {
+  const runExport = vi.fn(async () => true)
+  const active = setup({ queued: ["a"] })
+  await workerTick({ ...active.deps, runExport })
+  expect(runExport).not.toHaveBeenCalled()
+  const idle = setup({ busy: { lastPageDone: 0, lastWarm: 0 } })
+  expect(await workerTick({ ...idle.deps, runExport })).toBe("draining")
+  expect(runExport).toHaveBeenCalledOnce()
+  expect(idle.stop).not.toHaveBeenCalled()
+})

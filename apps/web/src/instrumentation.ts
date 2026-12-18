@@ -806,6 +806,18 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
       sql`CREATE INDEX IF NOT EXISTS "music_matches_note_set_idx" ON "music_matches" ("note_set_id")`,
     )
 
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS "note_exports" (
+      "id" text PRIMARY KEY,
+      "note_set_id" text NOT NULL REFERENCES "note_sets"("id") ON DELETE CASCADE,
+      "org_id" text NOT NULL,
+      "format" text NOT NULL,
+      "part" text,
+      "revision" text NOT NULL,
+      "status" text NOT NULL DEFAULT 'pending',
+      "blob_id" text,
+      "expires_at" timestamptz NOT NULL
+    )`)
+
     // Pages gathered by a line of text, for "Angre" (lib/text-gather.ts).
     await db.execute(sql`CREATE TABLE IF NOT EXISTS "page_gathers" (
       "id" text PRIMARY KEY NOT NULL,
