@@ -10,6 +10,7 @@ import { logger } from "@/lib/log"
 import { findBatchByStagingSet, groupBatch } from "@/lib/ingest-grouping"
 import { maybeNotifyBatch, notifyBatchNow } from "@/lib/batch-notify"
 import { startMusicPass } from "@/lib/music-pass"
+import { requestMusicReference } from "@/lib/music-reference"
 import { checkForDuplicateSet } from "@/lib/note-set-duplicates"
 import { isShuttingDown } from "@/lib/shutdown"
 import { holdBusy } from "@/lib/process-busy"
@@ -383,6 +384,9 @@ export async function startPipelineIfReady(
     // merged unasked; that re-arms the ready-check of the set that got the
     // pages, and that run sends the email.
     if ((await checkForDuplicateSet(noteSetId, orgId)) === "merged") return
+    // Two of its voices are read, for stray pages to be compared with
+    // (lib/music-reference.ts). The sweep does the work.
+    await requestMusicReference(noteSetId, orgId)
     // The last set of an SFTP batch to finish sends the batch's email.
     await maybeNotifyBatch(noteSetId)
     checkNoteSetReady(noteSetId, orgId)

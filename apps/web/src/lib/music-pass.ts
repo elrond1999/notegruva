@@ -39,7 +39,7 @@ import {
 import { startOmrMachine, type OmrStart } from "@/lib/omr-machine"
 import { orgHasFeature } from "@/lib/org-features"
 import { pipelineLog } from "@/lib/pipeline-log"
-import { readPageEvidence } from "@/lib/staged-page-evidence"
+import { readPageEvidence, type ParsedPage } from "@/lib/staged-page-evidence"
 import { detectModeFromUrl, getStorage } from "@/lib/storage"
 import { stagingSetsNotYetNoteSets } from "@/lib/staging-sets"
 import { isSyncLocked } from "@/lib/sync-lock"
@@ -83,14 +83,17 @@ export interface MusicPassPlan {
   inSets: number
   /** Note sets that received pages of the batch. */
   sets: number
-  /** Every other set of the org with a named page. */
+  /** Every other set of the org with a named or reference page. */
   otherSets: number
   plan: MusicPlanEntry[]
   /** The candidate sets, for reading other sets' pages once (`otherSetReads`). */
   candidates: MusicCandidateSet[]
   /** For each candidate set: whether a page may be put in it, or taken out of it, unasked. */
-  takes: Map<string, { reviewed: boolean; locked: boolean }>
+  takes: SetTakes
 }
+
+type SetTakes = Map<string, { reviewed: boolean; locked: boolean }>
+type Evidence = ReadonlyMap<string, ParsedPage>
 
 /** Why a batch has no music pass, in words for the operator. */
 export type MusicPassSkip = "no such batch" | "not grouped yet" | "pages a person moved" | "no pages to judge"
@@ -102,6 +105,7 @@ interface SetRow {
   pagesAddedAt: Date | null
   externalIngestStatus: string | null
   arranger: string[] | null
+  musicReference: string[] | null
 }
 
 const setColumns = {
@@ -111,10 +115,11 @@ const setColumns = {
   pagesAddedAt: noteSets.pagesAddedAt,
   externalIngestStatus: noteSets.externalIngestStatus,
   arranger: noteSets.arranger,
+  musicReference: noteSets.musicReference,
 }
 
-/** Pages a person placed, moved or picked since the batch arrived: music leaves them where they are. */
-async function placedByPerson(orgId: string, fileIds: string[], since: Date): Promise<Set<string>> {
+/** Pages a person placed, moved or picked since then: music leaves them where they are. */
+export async function placedByPerson(orgId: string, fileIds: string[], since: Date): Promise<Set<string>> {
   if (fileIds.length === 0) return new Set()
   const rows = await db
     .select({ fileIds: manualActions.fileIds })
@@ -131,6 +136,88 @@ async function placedByPerson(orgId: string, fileIds: string[], since: Date): Pr
     )
   const wanted = new Set(fileIds)
   return new Set(rows.flatMap((r) => (Array.isArray(r.fileIds) ? r.fileIds.filter((id): id is string => typeof id === "string" && wanted.has(id)) : [])))
+}
+
+function musicPageOf(id: string, evidence: Evidence, staffWidths: ReadonlyMap<string, number | null> = new Map()): MusicPage {
+  const read = evidence.get(id)
+  return {
+    id,
+    staffWidth: read?.staffWidth ?? staffWidths.get(id) ?? null,
+    printedPage: read?.printedPage ?? null,
+    arrangers: read?.arrangers ?? [],
+  }
+}
+
+/** The pages among `ids` as the pass compares them. */
+export async function loadMusicPages(ids: string[]): Promise<MusicPage[]> {
+  const evidence = await readPageEvidence(ids)
+  return ids.map((id) => musicPageOf(id, evidence))
+}
+
+/** Of a set's shown pages, those that say by themselves that they belong to it. */
+export function namedPagesOf(set: { title: string | null; ingestTitle: string | null }, ids: string[], evidence: Evidence): string[] {
+  const own = ids.flatMap((id) => {
+    const read = evidence.get(id)
+    return read ? [{ id, title: read.title, fingerprints: read.fingerprints, runningTitles: read.runningTitles }] : []
+  })
+  return namedPages(own, [set.title, set.ingestTitle])
+}
+
+async function takesOf(sets: SetRow[]): Promise<SetTakes> {
+  const reviewed = await reviewedSetIds(sets.map((s) => s.id))
+  return new Map(sets.map((s) => [s.id, { reviewed: reviewed.has(s.id), locked: isSyncLocked(s.externalIngestStatus) }]))
+}
+
+/**
+ * Every note set of the org as an "other" set, but those in `except`: its
+ * named pages, and its music reference (lib/music-reference.ts). A reference
+ * page that left the set, or is ignored or an older version, no longer counts.
+ */
+export async function loadOtherSets(
+  orgId: string,
+  except: string[],
+  staffWidths?: ReadonlyMap<string, number | null>,
+): Promise<{ candidates: MusicCandidateSet[]; takes: SetTakes }> {
+  const sets = await db
+    .select(setColumns)
+    .from(noteSets)
+    .where(
+      and(
+        eq(noteSets.orgId, orgId),
+        notInArray(noteSets.id, stagingSetsNotYetNoteSets(orgId)),
+        except.length > 0 ? notInArray(noteSets.id, except) : undefined,
+      ),
+    )
+  if (sets.length === 0) return { candidates: [], takes: new Map() }
+  const rows = await db
+    .select({ id: files.id, noteSetId: files.noteSetId })
+    .from(files)
+    .where(and(inArray(files.noteSetId, sets.map((s) => s.id)), isNull(files.ignoredAt), isNull(files.duplicateOfId)))
+  const bySet = new Map<string, string[]>()
+  for (const r of rows) {
+    const ids = bySet.get(r.noteSetId)
+    if (ids) ids.push(r.id)
+    else bySet.set(r.noteSetId, [r.id])
+  }
+  const evidence = await readPageEvidence(rows.map((r) => r.id))
+  const page = (id: string) => musicPageOf(id, evidence, staffWidths)
+  const candidates = sets.flatMap((set): MusicCandidateSet[] => {
+    const ids = bySet.get(set.id) ?? []
+    const named = namedPagesOf(set, ids, evidence)
+    const picked = new Set(set.musicReference ?? [])
+    const reference = ids.filter((id) => picked.has(id))
+    if (named.length === 0 && reference.length === 0) return []
+    return [
+      {
+        id: set.id,
+        kind: "other",
+        arrangers: set.arranger ?? [],
+        namedPages: named.map(page),
+        ...(reference.length > 0 ? { referencePages: reference.map(page) } : {}),
+      },
+    ]
+  })
+  return { candidates, takes: await takesOf(sets) }
 }
 
 /**
@@ -166,54 +253,18 @@ export async function loadMusicPass(
     .from(noteSets)
     .where(and(eq(noteSets.orgId, batch.orgId), inArray(noteSets.id, setIds.length > 0 ? setIds : [""])))
   const batchSetIds = new Set(batchSets.map((s) => s.id))
-  const otherSets = await db
-    .select(setColumns)
-    .from(noteSets)
-    .where(
-      and(
-        eq(noteSets.orgId, batch.orgId),
-        notInArray(noteSets.id, stagingSetsNotYetNoteSets(batch.orgId)),
-        notInArray(noteSets.id, [batch.stagingNoteSetId, ...batchSetIds]),
-      ),
-    )
-  const otherRows =
-    otherSets.length > 0
-      ? await db
-          .select({ id: files.id, noteSetId: files.noteSetId })
-          .from(files)
-          .where(and(inArray(files.noteSetId, otherSets.map((s) => s.id)), isNull(files.ignoredAt), isNull(files.duplicateOfId)))
-      : []
+  const others = await loadOtherSets(batch.orgId, [batch.stagingNoteSetId, ...batchSets.map((s) => s.id)], staffWidths)
 
-  const evidence = await readPageEvidence([...unsorted, ...placed, ...otherRows].map((r) => r.id))
-  const musicPage = (id: string): MusicPage => {
-    const read = evidence.get(id)
-    return {
-      id,
-      staffWidth: read?.staffWidth ?? staffWidths.get(id) ?? null,
-      printedPage: read?.printedPage ?? null,
-      arrangers: read?.arrangers ?? [],
-    }
-  }
-  const named = (set: SetRow, pages: Array<{ id: string; noteSetId: string }>): string[] => {
-    const own = pages.flatMap((r) => {
-      const read = r.noteSetId === set.id ? evidence.get(r.id) : undefined
-      return read ? [{ id: r.id, title: read.title, fingerprints: read.fingerprints, runningTitles: read.runningTitles }] : []
-    })
-    return namedPages(own, [set.title, set.ingestTitle])
-  }
+  const evidence = await readPageEvidence([...unsorted, ...placed].map((r) => r.id))
+  const musicPage = (id: string) => musicPageOf(id, evidence, staffWidths)
   const candidates: MusicCandidateSet[] = []
   const namedInBatch = new Set<string>()
   for (const set of batchSets) {
-    const ids = named(set, placed)
+    const ids = namedPagesOf(set, placed.filter((r) => r.noteSetId === set.id).map((r) => r.id), evidence)
     for (const id of ids) namedInBatch.add(id)
     candidates.push({ id: set.id, kind: "batch", arrangers: set.arranger ?? [], namedPages: ids.map(musicPage) })
   }
-  const otherBySet = new Map<string, Array<{ id: string; noteSetId: string }>>()
-  for (const r of otherRows) otherBySet.set(r.noteSetId, [...(otherBySet.get(r.noteSetId) ?? []), r])
-  for (const set of otherSets) {
-    const ids = named(set, otherBySet.get(set.id) ?? [])
-    if (ids.length > 0) candidates.push({ id: set.id, kind: "other", arrangers: set.arranger ?? [], namedPages: ids.map(musicPage) })
-  }
+  candidates.push(...others.candidates)
 
   const scanOrder = placed.filter((r) => !namedInBatch.has(r.id))
   const byPerson = await placedByPerson(batch.orgId, [...unsorted, ...scanOrder].map((r) => r.id), batch.createdAt)
@@ -221,16 +272,12 @@ export async function loadMusicPass(
     ...unsorted.filter((r) => !byPerson.has(r.id)).map((r) => musicPage(r.id)),
     ...scanOrder.filter((r) => !byPerson.has(r.id)).map((r) => ({ ...musicPage(r.id), inSetId: r.noteSetId })),
   ]
-  const takes = new Map<string, { reviewed: boolean; locked: boolean }>()
-  const reviewed = await reviewedSetIds([...batchSets, ...otherSets].map((set) => set.id))
-  for (const set of [...batchSets, ...otherSets]) {
-    takes.set(set.id, { reviewed: reviewed.has(set.id), locked: isSyncLocked(set.externalIngestStatus) })
-  }
+  const takes = new Map([...others.takes, ...(await takesOf(batchSets))])
   return {
     ...base,
     inSets: scanOrder.length,
     sets: batchSets.length,
-    otherSets: candidates.filter((c) => c.kind === "other").length,
+    otherSets: others.candidates.length,
     plan: planMusicPass(pages, candidates),
     candidates,
     takes,
@@ -311,7 +358,7 @@ export interface MusicPassResult {
 const MOVE_WAIT_MS = 2 * 60 * 60_000
 const BAR_FACTS_CHUNK = 100
 
-async function readFeatures(ids: string[], into: Map<string, MusicFeatures>): Promise<void> {
+export async function readFeatures(ids: string[], into: Map<string, MusicFeatures>): Promise<void> {
   const missing = ids.filter((id) => !into.has(id))
   for (let i = 0; i < missing.length; i += BAR_FACTS_CHUNK) {
     for (const [id, facts] of await readBarFacts(missing.slice(i, i + BAR_FACTS_CHUNK))) into.set(id, musicFeatures(facts))
@@ -319,7 +366,62 @@ async function readFeatures(ids: string[], into: Map<string, MusicFeatures>): Pr
 }
 
 /** Let the web machine answer requests between pages: scoring is CPU work. */
-const yieldToRequests = () => new Promise<void>((resolve) => setImmediate(resolve))
+export const yieldToRequests = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+/**
+ * Store what the music said of unsorted pages, and place the clear matches.
+ * A page's match is written once, and only the call that wrote it places the
+ * page. What a person approved or is publishing does not change by itself:
+ * there a clear match is a suggestion too.
+ */
+export async function storeUnsortedVerdicts(
+  orgId: string,
+  verdicts: Array<{ pageId: string; verdict: MusicVerdict }>,
+  takes: SetTakes,
+  logFields: Record<string, string> = {},
+): Promise<{ matched: number; placed: number; suggested: number }> {
+  const result = { matched: 0, placed: 0, suggested: 0 }
+  const toPlace = new Map<string, string[]>()
+  for (const { pageId, verdict } of verdicts) {
+    const target = takes.get(verdict.setId)
+    const [written] = await db
+      .insert(musicMatches)
+      .values({
+        fileId: pageId,
+        noteSetId: verdict.setId,
+        orgId,
+        score: verdict.score,
+        nextNoteSetId: verdict.nextSetId,
+        nextScore: verdict.nextScore,
+      })
+      .onConflictDoNothing()
+      .returning({ fileId: musicMatches.fileId })
+    if (written === undefined) continue
+    result.matched++
+    if (verdict.clear && target !== undefined && !target.reviewed && !target.locked) {
+      toPlace.set(verdict.setId, [...(toPlace.get(verdict.setId) ?? []), pageId])
+    } else {
+      result.suggested++
+    }
+  }
+  for (const [noteSetId, pageIds] of toPlace) {
+    try {
+      await placeStagingPages(orgId, pageIds, { kind: "existing", noteSetId })
+      await db.update(musicMatches).set({ placedAt: new Date() }).where(inArray(musicMatches.fileId, pageIds))
+      result.placed += pageIds.length
+    } catch (err) {
+      // The pages stay unsorted, and their matches show as suggestions.
+      result.suggested += pageIds.length
+      log.warn("music could not place pages", {
+        ...logFields,
+        noteSetId,
+        pages: pageIds.length,
+        error: err instanceof Error ? err.message : "Unknown error",
+      })
+    }
+  }
+  return result
+}
 
 /**
  * Step 2: the verdicts, once the batch's pages are read. Safe to call twice
@@ -369,7 +471,7 @@ export async function finishMusicPass(batchId: string): Promise<MusicPassResult>
   }
   result.read = features.size
 
-  const toPlace = new Map<string, string[]>()
+  const unsorted: Array<{ pageId: string; verdict: MusicVerdict }> = []
   const toMove = new Map<string, Map<string, string[]>>()
   const busy = new Set<string>()
   for (const { entry, verdict } of verdicts) {
@@ -384,44 +486,12 @@ export async function finishMusicPass(batchId: string): Promise<MusicPassResult>
       toMove.set(verdict.setId, bySource)
       continue
     }
-    const [written] = await db
-      .insert(musicMatches)
-      .values({
-        fileId: entry.pageId,
-        noteSetId: verdict.setId,
-        orgId: pass.orgId,
-        score: verdict.score,
-        nextNoteSetId: verdict.nextSetId,
-        nextScore: verdict.nextScore,
-      })
-      .onConflictDoNothing()
-      .returning({ fileId: musicMatches.fileId })
-    if (written === undefined) continue
-    result.matched++
-    // What a person approved or is publishing does not change by itself:
-    // there a clear match is a suggestion too.
-    if (verdict.clear && takes) {
-      toPlace.set(verdict.setId, [...(toPlace.get(verdict.setId) ?? []), entry.pageId])
-    } else {
-      result.suggested++
-    }
+    unsorted.push({ pageId: entry.pageId, verdict })
   }
-  for (const [noteSetId, pageIds] of toPlace) {
-    try {
-      await placeStagingPages(pass.orgId, pageIds, { kind: "existing", noteSetId })
-      await db.update(musicMatches).set({ placedAt: new Date() }).where(inArray(musicMatches.fileId, pageIds))
-      result.placed += pageIds.length
-    } catch (err) {
-      // The pages stay unsorted, and their matches show as suggestions.
-      result.suggested += pageIds.length
-      log.warn("music pass could not place pages", {
-        batchId,
-        noteSetId,
-        pages: pageIds.length,
-        error: err instanceof Error ? err.message : "Unknown error",
-      })
-    }
-  }
+  const stored = await storeUnsortedVerdicts(pass.orgId, unsorted, pass.takes, { batchId })
+  result.matched += stored.matched
+  result.placed += stored.placed
+  result.suggested += stored.suggested
   if (toMove.size > 0) {
     const sources = [...new Set([...toMove.values()].flatMap((m) => [...m.keys()]))]
     const status = await db

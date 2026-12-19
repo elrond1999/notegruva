@@ -57,6 +57,8 @@ export const emailDeliveryStatusEnum = pgEnum("email_delivery_status", [
 
 export const ingestBatchStatusEnum = pgEnum("ingest_batch_status", ["open", "closed", "grouped"])
 
+export type MusicReferenceStep = "pick" | "compare"
+
 export const noteSets = pgTable("note_sets", {
   id: text("id").primaryKey(),
   // WorkOS organization the set belongs to, stamped at creation from the
@@ -167,6 +169,13 @@ export const noteSets = pgTable("note_sets", {
   // "Avvis" on that offer. Sticks through later analyses: the suggestion is
   // still stored, but not shown, and voice-dedupe runs on the whole set again.
   splitSuggestionDismissedAt: timestamp("split_suggestion_dismissed_at", { withTimezone: true }),
+  // The set's music reference (lib/music-reference.ts): the file ids of two
+  // voices whose music matches, which stray pages are compared with. Empty
+  // when no two voices matched; null until picked. Ids only.
+  musicReference: jsonb("music_reference").$type<string[]>(),
+  // What the sweep has left to do for it: pick the pages, or compare the
+  // waiting pages with a set that just became sure. Null: nothing.
+  musicReferenceStep: text("music_reference_step").$type<MusicReferenceStep>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 })

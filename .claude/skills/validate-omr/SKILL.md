@@ -123,6 +123,10 @@ so `finishMusicPass` stops at "no such batch" (`lib/music-read-all.ts`, proven i
 Run `music-pass` on the batches first, and the queue short: a new upload waits behind it, and
 a page that waits two hours is given up.
 
+`pnpm ops music-reference --org <id> [--execute]` gives the sets from before 2026-12-19 a music
+reference (two matching voices, `lib/music-reference.ts`). It only marks the sets; the minute sweep
+does the work, so no `OMR_SECRET` is needed on the laptop. Run it again without `--execute` to follow it.
+
 `music-pass` measures the staff width of every page in the batch that has none, from storage,
 in the dry run and again with `--execute`: 747 pages took about 7 minutes each time. Run it in
 the background.

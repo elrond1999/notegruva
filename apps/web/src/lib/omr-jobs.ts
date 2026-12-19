@@ -8,7 +8,7 @@
  * and the page is not read again.
  */
 import { db } from "@/db/index"
-import { omrJobs } from "@/db/schema"
+import { omrJobs, type OmrJobStatus } from "@/db/schema"
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
 
 /** A claim this old was lost (the machine died mid-page) and is given out again. */
@@ -135,6 +135,22 @@ export async function readPages(fileIds: string[]): Promise<Set<string>> {
     .from(omrJobs)
     .where(and(inArray(omrJobs.fileId, fileIds), eq(omrJobs.status, "done")))
   return new Set(rows.map((r) => r.fileId))
+}
+
+/** Of `fileIds`, the pages with a job, and where it is. A page with none was never queued. */
+export async function jobStatuses(fileIds: string[]): Promise<Map<string, OmrJobStatus>> {
+  if (fileIds.length === 0) return new Map()
+  const rows = await db
+    .select({ fileId: omrJobs.fileId, status: omrJobs.status })
+    .from(omrJobs)
+    .where(inArray(omrJobs.fileId, fileIds))
+  return new Map(rows.map((r) => [r.fileId, r.status]))
+}
+
+/** Pages waiting in the whole queue, in any batch of any org. */
+export async function waitingInQueue(): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(omrJobs).where(waiting)
+  return row?.n ?? 0
 }
 
 /** Mark a batch's pages as judged, so the sweep does not judge them again. */
