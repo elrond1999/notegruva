@@ -43,3 +43,31 @@ it("rejects unusable responses and drum changes on winds", () => {
     enrich(xml, [{ offset: 0, length: 2, marks: [[1, 2, "instrument", "Cowbell"]] }], false),
   ).toThrow("empty")
 })
+it("keeps simultaneous and separate voices from changing the main instrument", () => {
+  const note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>"
+  const source = xml.replace(
+    note,
+    note + note.replace("<note>", "<note><chord/>") + note.replace("</note>", "<voice>2</voice></note>"),
+  )
+  const result = enrich(
+    source,
+    [
+      {
+        offset: 0,
+        length: 2,
+        marks: [
+          [1, 2, "instrument", "Cowbell"],
+          [1, 3, "instrument", "Triangle"],
+          [1, 4, "instrument", "Tambourine"],
+        ],
+      },
+    ],
+    true,
+  )
+  expect([...result.matchAll(/<instrument id="ng-drum-(\d+)"/g)].map((m) => m[1])).toEqual([
+    "57",
+    "82",
+    "55",
+    "57",
+  ])
+})

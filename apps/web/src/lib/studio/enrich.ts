@@ -104,21 +104,22 @@ export function enrich(
     }
   const info = get(doc.documentElement!, "score-part")[0]
   const defs = new Map<string, string>()
-  let current = ""
+  const active = new Map<string, string>()
   for (const m of bars)
     for (const hit of get(m, "note")) {
       if (get(hit, "rest").length) continue
       const cue = changes.get(hit)
-      if (cue) {
-        current = cue
-        if (!get(hit, "chord").length) {
-          const d = node("direction")
-          d.setAttribute("placement", "above")
-          d.appendChild(node("direction-type")).appendChild(node("words")).textContent = cue
-          m.insertBefore(d, hit)
-        }
+      const voice = get(hit, "voice")[0]?.textContent ?? "1"
+      const chord = get(hit, "chord").length > 0
+      const current = cue ?? (chord ? undefined : active.get(voice))
+      if (cue && !chord) {
+        active.set(voice, cue)
+        const d = node("direction")
+        d.setAttribute("placement", "above")
+        d.appendChild(node("direction-type")).appendChild(node("words")).textContent = cue
+        m.insertBefore(d, hit)
       }
-      if (!current || get(hit, "instrument").length || (!cue && get(hit, "chord").length)) continue
+      if (!current || get(hit, "instrument").length) continue
       let id = defs.get(current)
       if (!id) {
         const key = instruments.get(current)! + 1

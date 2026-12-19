@@ -173,7 +173,7 @@ export async function POST(request: Request) {
           !pageSubset(row.pages, parent.pages) ||
           (parent.bars !== row.bars &&
             !(
-              parent.source === "homr" &&
+              ["homr", "hybrid"].includes(parent.source) &&
               parent.bars &&
               row.bars &&
               parent.bars > row.bars &&
