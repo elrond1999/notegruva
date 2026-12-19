@@ -81,6 +81,7 @@ Matching by music adds two tables (*Batch ingestion* → *Matching by music*):
 
 - **`omr_jobs`** (`file_id` primary key with `ON DELETE CASCADE`, `batch_id`, `status` `pending` / `claimed` / `done` / `failed`, `claimed_at`, `attempts`, `error`, `scored_at`, `created_at`): the pages waiting to be read, and the ones that were. A claim older than 5 minutes is given out again, three times at most (`attempts`). `error` is the kind of a failure. `scored_at` says the page's batch has had its verdicts, so the sweep does not make them again.
 - **`music_matches`** (`file_id` primary key and `note_set_id`, both with `ON DELETE CASCADE`, `org_id`, `score`, `next_note_set_id` with `ON DELETE SET NULL`, `next_score`, `placed_at`, `created_at`; one row per page): the set a page's music matched, the next best one, and when the match placed the page (null for a suggestion).
+- **`note_sets.music_reference`** (jsonb, null until picked): the file ids of the set's music reference, or an empty list when no two of its voices matched. Ids only, never what was read. **`note_sets.music_reference_step`** (text, null when nothing waits) is `pick` or `compare`: what the sweep has left to do for it.
 
 Gathering pages by a line of text adds **`page_gathers`** (`id`, `org_id`, `note_set_id` with `ON DELETE CASCADE`, `texts`, `pages` as a list of `{ fileId, fromNoteSetId }` where null means unsorted, `created_at`, `undone_at`): what **Angre** needs to put the pages back. It does not say who did it. Its rows are deleted with the org's other data.
 

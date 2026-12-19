@@ -948,6 +948,14 @@ reference pages must be named pages (with every page of a set as a reference, tw
 *Highlights from FROZEN* pulled seven more Snøfall pages there at 28 to 47), and only 869 of 2,487 sorted pages had a
 stored staff width, so a replay that needs it covers a third of the library.
 
+To try which pages of a set a stray is compared with (2026-12-19, `docs/changes/archive/2026-12-19-music-reference-voices/`): run the matrix
+(about 3,000 pages), then `music-pages-meta.mts <same dir> <orgId>`, then `music-reference-replay.py <same dir>` (needs numpy, use a venv).
+Lessons: a set's score is the mean of its two best pages, so one whole voice halves the score of a stray page 2; two do not.
+And print the set titles behind the "wrong" placements: most were one piece split over sets, or a page that looks misplaced today.
+To check the built picker, call `pickReference(setId)` (`lib/music-reference.ts`, writes nothing) for each set from a short tsx
+script in apps/web, and score the pages it returns against the same matrix. Sets that still say `reading` explain most of a gap.
+The pile given to `barScore` hardly matters: it can only lower a score a little, since the two pages' own shares count too.
+
 A re-run can differ from its rehearsal in the credits. Re-running *Suddenly* on 2026-12-11 turned three right
 credits into misread ones ("JAMES KAZIK" to "JAMES KAZII") though the rehearsal kept them. Likely cause, not
 proven: `runAnalyze` reads the set's pages with no `order by`, and `deduplicateNames` takes the first spelling

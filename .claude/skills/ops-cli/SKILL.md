@@ -60,6 +60,10 @@ s3://<bucket>/<prefix>`) and its mode (`read-only`, `dry run`,
 8. **Never opens a page image** (CLAUDE.md, *Real pages never go to an AI
    model*). List blobs by key and size.
 
+A command that reads a new column cannot run against production before the deploy, not even as a dry run
+("Failed query", 2026-12-19): the column is added at boot. Prove it in a db test instead, with
+`command.build(io).parseAsync(["--org", org], { from: "user" })` (`music-reference.db.test.ts`).
+
 ## Adding a command
 
 ```ts

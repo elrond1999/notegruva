@@ -13,7 +13,8 @@
 import { InvalidArgumentError } from "@commander-js/extra-typings"
 import { startOmrMachine } from "@/lib/omr-machine"
 import { orgHasFeature } from "@/lib/org-features"
-import { READ_ALL_MAX_WAITING, queueForReading, unreadPages, waitingInQueue } from "@/lib/music-read-all"
+import { READ_ALL_MAX_WAITING, queueForReading, unreadPages } from "@/lib/music-read-all"
+import { waitingInQueue } from "@/lib/omr-jobs"
 import { defineOpsCommand } from "@/ops/define"
 
 export function parseOrg(value: string): string {

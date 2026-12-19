@@ -892,6 +892,11 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     // over one written on (lib/process-and-store.ts, lib/dedupe-inputs.ts).
     await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "pencil_marks" integer`)
 
+    // Two voices of a set that stray pages are compared with by music, and
+    // what the sweep has left to do for them (lib/music-reference.ts).
+    await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "music_reference" jsonb`)
+    await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "music_reference_step" text`)
+
     // A page of the full score, apart from the instrument list (`overview`):
     // docs/spec.md, *Score pages and instrument lists*.
     await db.execute(sql`ALTER TYPE "page_category" ADD VALUE IF NOT EXISTS 'score'`)

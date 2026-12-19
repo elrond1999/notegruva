@@ -212,6 +212,12 @@ migration file would run before the table exists and fail with `42P01`, which
 the harness does not tolerate. Also add a new table to `resetDb()`'s
 `TRUNCATE` in `src/test/db.ts` when a DB test writes it.
 
+### A seeded blob URL decides which storage is read
+
+`detectModeFromUrl` takes only `local:///...` as local; any other URL means S3. A DB test that sets
+`cleanedBlobUrl: "/blob/x"` and then reads a blob gets nothing, with no error where the reader treats a
+missing blob as "not read" (`readBarFacts`, 2026-12-19). Use `"local:///x"`.
+
 ### A mocked portal call that never answers hangs every later DB test
 
 `lib/external/mutex.ts` holds one `browser` lock per process, and the portal sink's calls

@@ -38,6 +38,8 @@ export type {
   MusicVerdict,
   NamedPageEvidence,
 } from "./pass.js"
+export { REFERENCE_VOICES, matchVoices, nextReferenceStep, referenceVoices } from "./reference.js"
+export type { ReferencePage, ReferenceStep } from "./reference.js"
 
 // The staff detector, for scripts in the web app: clients import from core,
 // never from the leaf packages.
