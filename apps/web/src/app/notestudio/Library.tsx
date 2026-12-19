@@ -1,7 +1,7 @@
 "use client"
 import { useState, useEffect } from "react"
 import { Badge, Button, Card, Checkbox, Dialog, Flex, Heading, Text } from "@radix-ui/themes"
-import { estimate, type Library, type Revision, type Voice } from "@/lib/studio/types"
+import { pageSubset, estimate, type Library, type Revision, type Voice } from "@/lib/studio/types"
 import { alignRest, consensus } from "@/lib/studio/align"
 import { matchParts } from "./match-parts"
 import { readScore } from "./score"
@@ -15,12 +15,13 @@ export type Item = {
   xml: string
   pages?: string[]
 }
+type Reading = Voice & { parent?: string; version?: number }
 type Review = {
   token: string
   source: string
   target?: number
   force: boolean
-  voices: Voice[]
+  voices: Reading[]
   quote: string
   summary: { id: string; reused: number; complete: boolean }[]
 }
@@ -58,6 +59,7 @@ function pending(v: Revision) {
   return v.status === "queued" || v.status === "reading"
 }
 function method(source: string) {
+  if (source === "hybrid") return "Homr + OpenAI"
   return source === "openai"
     ? "OpenAI"
     : source === "homr"
@@ -98,7 +100,7 @@ export function Shelf({
     return () => clearInterval(t)
   }, [active, refresh])
   const homr = source === "homr",
-    block = homr ? data.homr : data.ai
+    hybrid = source === "hybrid"
   const rows = [...data.voices]
   for (const rev of data.versions)
     if (!rows.some((v) => v.id === rev.voice))
@@ -115,10 +117,33 @@ export function Shelf({
   }
   const selectable = data.voices.filter((v) => !data.versions.some((r) => r.voice === v.id && pending(r)))
   const selected = rows.filter((v) => chosen.includes(v.id))
-  const toRead = selected.filter((v) => selectable.includes(v))
+  function existing(v: Voice, r: Revision): Reading {
+    return {
+      ...v,
+      pages: r.pages,
+      parent: r.id,
+      version: ready(v).length - ready(v).findIndex((x) => x.id === r.id),
+    }
+  }
+  const toRead: Reading[] = selected
+    .filter((v) => selectable.includes(v))
+    .map((v) => (hybrid && current(v)?.source === "homr" ? existing(v, current(v)) : v))
+  const block = homr
+    ? data.homr
+    : data.ai ||
+      (hybrid && toRead.some((v) => v.score)
+        ? "Velg bare enkeltstemmer for Homr + OpenAI."
+        : hybrid &&
+            toRead.some(
+              (v) => v.parent && !pageSubset(data.voices.find((x) => x.id === v.id)!.pages, v.pages),
+            )
+          ? "Arkene til den valgte Homr-versjonen er endret."
+          : hybrid && toRead.some((v) => !v.parent)
+            ? data.homr
+            : "")
   const pages = toRead.flatMap((v) => v.pages)
   const cost = estimate(pages.length, homr, toRead.filter((v) => v.score).flatMap((v) => v.pages).length)
-  const snapshot = JSON.stringify([source, toRead.map((v) => [v.id, v.pages])])
+  const snapshot = JSON.stringify([source, toRead.map((v) => [v.id, v.pages, v.parent])])
   useEffect(() => {
     confirm(null)
   }, [snapshot])
@@ -144,8 +169,9 @@ export function Shelf({
   const assigned = (v: Voice) => data.voices.find((x) => x.id === v.id)?.pages ?? v.pages
   const minimum = Math.min(...data.voices.filter((v) => !v.score).map((v) => v.pages.length))
   const extra = review?.voices.filter((v) => !v.score && v.pages.length > minimum) ?? []
-  const selection = (voices: Voice[]) =>
-    voices.map((v) => ({ id: v.id, pages: assigned(v), include: v.pages }))
+  const selection = (voices: Reading[]) =>
+    voices.map((v) => ({ id: v.id, pages: assigned(v), include: v.pages, parent: v.parent }))
+  const enhancing = review?.source === "hybrid"
   const local = review?.source === "homr"
   const reused = review?.summary.reduce((n, r) => n + r.reused, 0) ?? 0
   const fresh = review?.voices.map((v, i) => v.pages.length - review.summary[i].reused) ?? []
@@ -156,7 +182,7 @@ export function Shelf({
     fresh.reduce((n, x, i) => n + (review?.voices[i].score ? x : 0), 0),
   )
   const allSaved = review?.summary.every((r) => r.complete)
-  async function reviewOrder(voices: Voice[], provider: string, force = false, target?: number) {
+  async function reviewOrder(voices: Reading[], provider: string, force = false, target?: number) {
     const token = crypto.randomUUID()
     const response = await send(data.id, {
       action: "quote",
@@ -201,7 +227,7 @@ export function Shelf({
       for (const v of parts) {
         const r = current(v)
         if (
-          r.source !== "homr" ||
+          !["homr", "hybrid"].includes(r.source) ||
           r.approved ||
           !r.bars ||
           r.bars <= bars ||
@@ -323,6 +349,7 @@ export function Shelf({
                 >
                   <option value="openai">OpenAI · håndskrift og trykk</option>
                   <option value="homr">Homr · tydelig trykk</option>
+                  {!data.ai && <option value="hybrid">Homr + OpenAI · legg til uttrykk</option>}
                 </select>
                 {!!pages.length && (
                   <Text size="2" aria-live="polite">
@@ -338,9 +365,11 @@ export function Shelf({
               </Flex>
               <Text color="gray" size="2">
                 {block ||
-                  (homr
-                    ? "Homr passer best for skarpe, trykte noter. Håndskrift og svak kontrast kan gi flere feil. Vi leser på egen server uten OpenAI-kostnad."
-                    : "OpenAI kan også lese håndskrift og utydelige skanninger. Anslaget er før gjenbruk. Du ser et oppdatert anslag før vi sender sider.")}
+                  (hybrid
+                    ? "Velg en lagret Homr-versjon per stemme for å forbedre den. For andre stemmer leser Homr på nytt. OpenAI ser etter instrumentbytter i slagverk, dynamikk og artikulasjon."
+                    : homr
+                      ? "Homr passer best for skarpe, trykte noter. Håndskrift og svak kontrast kan gi flere feil. Vi leser på egen server uten OpenAI-kostnad."
+                      : "OpenAI kan også lese håndskrift og utydelige skanninger. Anslaget er før gjenbruk. Du ser et oppdatert anslag før vi sender sider.")}
               </Text>
             </Flex>
           ) : (
@@ -457,6 +486,21 @@ export function Shelf({
                     >
                       Åpne
                     </Button>
+                    {data.admin &&
+                      !data.ai &&
+                      !v.score &&
+                      rev.source === "homr" &&
+                      selectable.includes(v) &&
+                      pageSubset(v.pages, rev.pages) && (
+                        <Button
+                          size="1"
+                          variant="soft"
+                          disabled={busy}
+                          onClick={() => act(() => reviewOrder([existing(v, rev)], "hybrid"))}
+                        >
+                          Forbedre med OpenAI
+                        </Button>
+                      )}
                     {data.admin && !rev.approved && (
                       <Button
                         size="1"
@@ -474,6 +518,11 @@ export function Shelf({
                       </Button>
                     )}
                   </Flex>
+                )}
+                {rev?.source === "hybrid" && rev.reason && (
+                  <Text size="1" color="gray" style={{ gridColumn: "1/-1" }}>
+                    {rev.reason}
+                  </Text>
                 )}
                 {latest?.status === "failed" && (
                   <Text size="1" color="red" style={{ gridColumn: "1/-1" }}>
@@ -536,6 +585,7 @@ export function Shelf({
               </Text>
             )}
             {!local &&
+              !enhancing &&
               !review.force &&
               !review.target &&
               review.voices.some((v, i) => fresh[i] > 0 && ready(v).some((r) => r.source === "openai")) && (
@@ -563,6 +613,7 @@ export function Shelf({
               {review.voices.map((v, i) => (
                 <li key={v.id}>
                   {v.name} ·{" "}
+                  {enhancing ? (v.parent ? "Homr v" + v.version + " · " : "Ny Homr-lesing · ") : ""}{" "}
                   {fresh[i]
                     ? v.pages.length === 1
                       ? "1 side til lesing"
@@ -595,7 +646,7 @@ export function Shelf({
                               type="checkbox"
                               aria-label={v.name + " ark " + (j + 1)}
                               checked={on}
-                              disabled={busy || (on && v.pages.length === 1)}
+                              disabled={busy || !!v.parent || (on && v.pages.length === 1)}
                               onChange={() => {
                                 const changed = review.voices.map((x) =>
                                   x === v
@@ -633,10 +684,16 @@ export function Shelf({
             )}
             {count > 0 && (
               <>
+                {enhancing && (
+                  <Text as="p" size="2" mt="3">
+                    OpenAI får de valgte notebildene og en oversikt over notene i Homr. Nye markeringer lagres
+                    i et eget utkast. Tonehøyder og rytme beholdes. Sjekk resultatet før godkjenning.
+                  </Text>
+                )}
                 <Text as="p" size="2" mt="3">
                   {local
                     ? "homr behandler sidene på vår maskin. Ingen bilder sendes til OpenAI. Maskintid kan koste penger."
-                    : "Bare sidene til lesing sendes til OpenAI (GPT-6.2 Sol). Med store: false lagrer OpenAI ikke svaret for senere henting via API-et. Dette utelukker ikke midlertidige sikkerhetslogger hos OpenAI. Beløpet er et anslag. Det kan bli høyere, og mislykkede forsøk kan koste penger."}
+                    : "Sidene til lesing sendes til OpenAI (GPT-6.2 Sol). Med store: false lagrer OpenAI ikke svaret for senere henting via API-et. Dette utelukker ikke midlertidige sikkerhetslogger hos OpenAI. Beløpet er et anslag. Det kan bli høyere, og mislykkede forsøk kan koste penger."}
                 </Text>
                 <Text as="p" my="3" size="2">
                   MusicXML lagres på notesettet. Ved å bestille bekrefter du at du har rett til å behandle

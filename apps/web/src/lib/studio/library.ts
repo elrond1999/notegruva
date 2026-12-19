@@ -23,7 +23,14 @@ export async function readerBlock(org: string, source: string) {
 export async function voices(setId: string, org: string) {
   const set = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, setId), eq(noteSets.orgId, org)),
-    columns: { id: true, title: true, titleManual: true, typedFields: true, voiceNames: true, storageMode: true },
+    columns: {
+      id: true,
+      title: true,
+      titleManual: true,
+      typedFields: true,
+      voiceNames: true,
+      storageMode: true,
+    },
   })
   if (!set) return null
   const validation = await loadVoiceValidation(setId)
@@ -64,7 +71,7 @@ export async function library(setId: string, org: string, admin: boolean): Promi
   if (!data) return null
   const { xml, details, touchedAt, createdAt, setId: ignored, ...columns } = getTableColumns(versions)
   const rows = await db
-    .select({ ...columns, createdAt, target: sql<number|null>`(${details}->0->>'target')::integer` })
+    .select({ ...columns, createdAt, target: sql<number | null>`(${details}->0->>'target')::integer` })
     .from(versions)
     .where(eq(versions.setId, setId))
     .orderBy(desc(versions.createdAt))
@@ -77,4 +84,18 @@ export async function library(setId: string, org: string, admin: boolean): Promi
     voices: data.list,
     versions: rows.map(({ createdAt, ...r }) => ({ ...r, date: createdAt.toISOString() })),
   }
+}
+
+export async function homrParent(set: string, voice: string, pages: string[], id: string) {
+  const parent = await db.query.studioVersions.findFirst({
+    where: and(
+      eq(versions.id, id),
+      eq(versions.setId, set),
+      eq(versions.voice, voice),
+      eq(versions.source, "homr"),
+      eq(versions.status, "ready"),
+    ),
+    columns: { pages: true, xml: true },
+  })
+  return parent && JSON.stringify(parent.pages) === JSON.stringify(pages) ? parent.xml : null
 }

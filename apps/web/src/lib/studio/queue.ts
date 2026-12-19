@@ -1,3 +1,4 @@
+import { enrich, readMarks, enrichmentPrompt } from "./enrich"
 import { pageSubset } from "./types"
 import { execFile } from "node:child_process"
 import { resolve } from "node:path"
@@ -11,7 +12,7 @@ import { withOrgFeature } from "@/lib/org-features"
 import { getStorage } from "@/lib/storage"
 import { tokensUsd, USD_NOK } from "@/lib/metrics/cost-prices"
 import { transcript } from "@/app/api/notestudio/read/transcript"
-import { readerBlock, voices } from "./library"
+import { readerBlock, voices, homrParent } from "./library"
 import { cleanHomrPage, combinePages, scoreResponse, measureCount } from "./xml"
 import { cachedPage, fingerprint, instructions, type PagePlan } from "./reuse"
 
@@ -46,9 +47,16 @@ async function run(row: Row, org: string, progress?: () => void) {
     details: Record<string, unknown>[] = []
   let cost: number | null = 0
   try {
-    const subset = row.details as { assigned?: string[]; plan?: PagePlan[] }
+    const subset = row.details as { assigned?: string[]; plan?: PagePlan[]; parent?: string }
     const plan: PagePlan[] = Array.isArray(row.details) ? row.details : (subset?.plan ?? [])
     if (plan.length && plan.length !== row.pages.length) throw Error("changed")
+    const hybrid = row.source === "hybrid"
+    const parent =
+      hybrid && subset?.parent ? await homrParent(row.setId, row.voice, row.pages, subset.parent) : null
+    if (hybrid && (!plan.length || (subset?.parent && !parent))) throw Error("changed")
+    const marks: { offset: number; length: number; marks: unknown[] }[] = []
+    const drums = /percussion|slagverk|drum|trommer/i.test(row.name) && !/mallet|melodisk/i.test(row.name)
+    let offset = 0
     for (const [index, page] of row.pages.entries()) {
       const data = await voices(row.setId, org)
       const assigned = data?.list.find((v) => v.id === row.voice)
@@ -57,6 +65,7 @@ async function run(row: Row, org: string, progress?: () => void) {
         !assigned ||
         !pageSubset(assigned.pages, row.pages) ||
         JSON.stringify(subset?.assigned ?? row.pages) !== JSON.stringify(assigned.pages) ||
+        (hybrid && !parent && (await readerBlock(org, "homr"))) ||
         (await readerBlock(org, row.source))
       )
         throw Error("changed")
@@ -70,12 +79,16 @@ async function run(row: Row, org: string, progress?: () => void) {
         results.push(await cachedPage(row.setId, voice.id, entry))
         details.push({ ...entry, usd: 0 })
       } else {
+        const base = hybrid ? (parent ?? cleanHomrPage(await homr(image))) : ""
+        const prompt = hybrid
+          ? enrichmentPrompt(base, index, row.pages.length, !!parent, drums)
+          : instructions(voice, entry?.target, index)
         const reply = await withOrgFeature(org, "ai", async () => {
           if (!aiAllowed()) throw Error("disabled")
           return createOpenAiVlmProvider("studio").transcribe({
             image,
-            prompt: instructions(voice, entry?.target, index),
-            maxTokens: voice.score ? 24000 : 10500,
+            prompt,
+            maxTokens: hybrid ? 4500 : voice.score ? 24000 : 10500,
           })
         })
         const u = reply.usage
@@ -92,16 +105,38 @@ async function run(row: Row, org: string, progress?: () => void) {
             reply.serviceTier,
           )
         cost = usd == null || cost === null ? null : cost + usd * USD_NOK
-        details.push({ hash, target: entry?.target, model: reply.model, usage: u, usd })
+        details.push({
+          hash,
+          parent: subset?.parent,
+          target: entry?.target,
+          model: reply.model,
+          usage: u,
+          usd,
+        })
         if (!reply.text) throw Error("unreadable")
-        results.push(voice.score ? scoreResponse(reply.text) : transcript(reply.text))
+        if (hybrid) {
+          const length = measureCount(base)
+          marks.push({ offset: parent ? 0 : offset, length, marks: readMarks(reply.text) })
+          offset += length
+          results.push(base)
+        } else results.push(voice.score ? scoreResponse(reply.text) : transcript(reply.text))
       }
       const done = results.length === row.pages.length
       // Keep multi-page fragments only once the entire voice is ready.
       if (done && row.source === "openai" && row.pages.length > 1) {
         for (const [i, detail] of details.entries()) detail.pageXml = results[i]
       }
-      const xml = done ? combinePages(results, voice) : null
+      const combined = done ? (parent ?? combinePages(results, voice)) : null
+      let xml = combined
+      let reason: string | null = null
+      if (combined && hybrid) {
+        try {
+          xml = enrich(combined, marks, drums)
+        } catch (error) {
+          if (parent || !(error instanceof Error) || error.message !== "empty") throw error
+          reason = "Homr-utkastet er lagret. OpenAI fant ingen nye sikre markeringer."
+        }
+      }
       const saved = await db
         .update(versions)
         .set({
@@ -109,7 +144,7 @@ async function run(row: Row, org: string, progress?: () => void) {
           cost,
           details,
           touchedAt: new Date(),
-          ...(xml ? { xml, bars: measureCount(xml), status: "ready" } : {}),
+          ...(xml ? { xml, reason, bars: measureCount(xml), status: "ready" } : {}),
         })
         .where(active)
         .returning({ id: versions.id })
@@ -118,11 +153,13 @@ async function run(row: Row, org: string, progress?: () => void) {
     }
   } catch (e) {
     const reason =
-      e instanceof Error && e.message === "changed"
-        ? "Sidene eller tilgangen er endret. Se over bestillingen på nytt."
-        : e instanceof Error && e.message === "Flere stemmer"
-          ? "Leseren fant flere stemmer på én side. Kontroller skanningen."
-          : "Kontroller sidene og lesemetoden før nytt forsøk."
+      e instanceof Error && e.message === "empty"
+        ? "Ingen nye sikre markeringer funnet. Den opprinnelige stemmen er uendret."
+        : e instanceof Error && e.message === "changed"
+          ? "Sidene eller tilgangen er endret. Se over bestillingen på nytt."
+          : e instanceof Error && e.message === "Flere stemmer"
+            ? "Leseren fant flere stemmer på én side. Kontroller skanningen."
+            : "Kontroller sidene og lesemetoden før nytt forsøk."
     await db
       .update(versions)
       .set({
