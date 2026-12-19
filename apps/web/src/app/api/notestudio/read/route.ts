@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { studioVersions as versions, noteSets } from "@/db/schema"
 import { directorGuard, getOrgIdOrNull, isDirector } from "@/lib/auth"
-import { library, voices, readerBlock } from "@/lib/studio/library"
+import { library, voices, readerBlock, homrParent } from "@/lib/studio/library"
 import { planVoice } from "@/lib/studio/reuse"
 import { kick } from "@/lib/studio/queue"
 import { parseScore, cleanXML, measureCount } from "@/lib/studio/xml"
@@ -232,7 +232,7 @@ export async function POST(request: Request) {
   const preview = body.action === "quote"
   if (
     (!preview && (body.action !== "order" || body.confirmed !== true)) ||
-    !["openai", "homr"].includes(body.source) ||
+    !["openai", "homr", "hybrid"].includes(body.source) ||
     typeof body.token !== "string" ||
     !/^[0-9a-f-]{36}$/.test(body.token) ||
     !Array.isArray(body.selection) ||
@@ -241,6 +241,13 @@ export async function POST(request: Request) {
   )
     return fail(400)
   if (await readerBlock(org, body.source)) return fail(403)
+  const hybrid = body.source === "hybrid"
+  if (
+    hybrid &&
+    body.selection.some((item: { parent?: string }) => !item?.parent) &&
+    (await readerBlock(org, "homr"))
+  )
+    return fail(403)
   const target = body.target
   if (
     target !== undefined &&
@@ -258,14 +265,22 @@ export async function POST(request: Request) {
     const v = data.list.find((x) => x.id === item?.id)
     if (
       !v ||
-      (target && v.score) ||
+      ((target || hybrid) && v.score) ||
       JSON.stringify(v.pages) !== JSON.stringify(item.pages) ||
       v.pages.some((p) => seen.has(p))
     )
       return fail(409)
     for (const id of v.pages) seen.add(id)
     if (item.include !== undefined && !pageSubset(v.pages, item.include)) return fail(409)
-    selected.push({ ...v, assigned: v.pages, pages: (item.include ?? v.pages) as string[] })
+    const parent = hybrid ? item.parent : undefined
+    if (
+      parent !== undefined &&
+      (typeof parent !== "string" ||
+        !parent ||
+        !(await homrParent(setId, v.id, item.include ?? v.pages, parent)))
+    )
+      return fail(409)
+    selected.push({ ...v, parent, assigned: v.pages, pages: (item.include ?? v.pages) as string[] })
   }
   // Validate the entire selection before reading any blobs. Bound simultaneous
   // downloads while keeping the order stable for the quote and the dialog.
@@ -273,8 +288,8 @@ export async function POST(request: Request) {
     const batch = selected.slice(start, start + 4)
     const plans = await Promise.all(
       batch.map((v) =>
-        body.source === "openai"
-          ? planVoice(setId, data.set.storageMode, v, body.force === true, target)
+        body.source !== "homr"
+          ? planVoice(setId, data.set.storageMode, v, hybrid || body.force === true, target)
           : { plan: [], complete: false },
       ),
     )
@@ -283,7 +298,7 @@ export async function POST(request: Request) {
         .update(JSON.stringify([setId, body.token, v.id]))
         .digest("hex")
       const { plan, complete } = plans[i]
-      digest.update(JSON.stringify([v.id, v.pages, v.assigned, plan, complete]))
+      digest.update(JSON.stringify([v.id, v.pages, v.assigned, plan, complete, v.parent]))
       summary.push({ id: v.id, reused: plan.filter((p) => p.reuse).length, complete })
       if (!complete)
         jobs.push({
@@ -294,13 +309,17 @@ export async function POST(request: Request) {
           pages: v.pages,
           source: body.source,
           status: "queued",
-          details: v.assigned.length === v.pages.length ? plan : { assigned: v.assigned, plan },
+          details: hybrid
+            ? { parent: v.parent, assigned: v.assigned, plan }
+            : v.assigned.length === v.pages.length
+              ? plan
+              : { assigned: v.assigned, plan },
         })
     }
   }
   const quote = digest.digest("hex")
   if (preview) return Response.json({ quote, summary }, { headers })
-  if (body.source === "openai" && body.quote !== quote) return fail(409)
+  if (body.source !== "homr" && body.quote !== quote) return fail(409)
   if (!jobs.length) return Response.json({ ok: true }, { headers })
   try {
     await db.insert(versions).values(jobs)

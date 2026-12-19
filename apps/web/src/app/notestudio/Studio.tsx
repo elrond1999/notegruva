@@ -254,7 +254,7 @@ export default function Studio({ initial }: { initial: Library | null }) {
         p.auto.push("stemming " + (inferred[i] > 0 ? "+" : "") + inferred[i] + " halvtoner")
       }
       if (
-        data?.versions.some((v) => v.id === p.parent && v.source === "homr") &&
+        data?.versions.some((v) => v.id === p.parent && ["homr", "hybrid"].includes(v.source)) &&
         /^(percussion|slagverk)( |$)/i.test(p.name)
       ) {
         const repair = percussionRepair(p.sources[0].xml)

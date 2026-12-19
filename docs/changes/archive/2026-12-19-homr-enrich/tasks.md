@@ -1,0 +1,1 @@
+- [x] Verify draft creation, access controls and playback through the final bar.

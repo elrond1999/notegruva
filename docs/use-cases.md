@@ -649,6 +649,8 @@ ExternalBulkSync
 (Searching, browsing, and sharing parts with musicians are the *destination archive's* job, not Notegruva's — this tool's responsibility ends once a set is synced.)
 
 ### Notestudio
+Players with ordering rights can choose Homr + OpenAI to add percussion cues, dynamics and articulations to a new reading or a selected saved Homr version. They review cost and pages first and get a separate draft.
+
 Notestudio identifies pitched and unpitched percussion separately and lets players audition other band instruments.
 
 Directors can review source pages before ordering, exclude duplicates, audition accidental corrections, select them individually and save tuning or corrections as approved part versions. Earlier versions remain available. Reopening a part and assembling a new score prefer the approved version.

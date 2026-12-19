@@ -68,7 +68,12 @@ it("switches repeats and D.S. independently and ignores missing targets", () => 
   expect(bars([{ fine: true }, { dc: true }, {}])).toEqual([1, 2, 1])
 })
 it("keeps a range playable when it begins inside the second ending", () => {
-  const marks: Signs[] = [{ start: true }, { ending: [1], times: 2, close: true }, { ending: [2], close: true }, {}]
+  const marks: Signs[] = [
+    { start: true },
+    { ending: [1], times: 2, close: true },
+    { ending: [2], close: true },
+    {},
+  ]
   expect(bars(marks, true, true, 3)).toEqual([3, 4])
   expect(bars(marks, true, true, 1)).toEqual([1, 2, 1, 3, 4])
 })
@@ -92,4 +97,14 @@ it("sounds a tie once within a measure and across it but reattacks after a jump"
   expect(tiedLength(score, order, 1, c, 1, 4)).toBe(0)
   expect(tiedLength(score, order, 1, c, 0, 4)).toBe(2)
   expect(tiedLength(score, order.slice(0, 1), 0, a, 0, 4)).toBe(4)
+})
+
+it("plays the coda after an orphan first ending in a scanned percussion part", () => {
+  const m: Signs[] = Array.from({ length: 44 }, () => ({}))
+  m[16] = { start: true }
+  m[32] = { ending: [1] }
+  m[35] = { times: 2, close: true }
+  m[36] = { ending: [2], close: true }
+  m[39] = { ending: [1] }
+  expect(bars(m).slice(-9)).toEqual([32, 37, 38, 39, 40, 41, 42, 43, 44])
 })

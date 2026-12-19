@@ -87,7 +87,14 @@ export function sequence(
     const m = marks[bar - 1]
     if (m.start || passes.has(bar)) pass = passes.get(bar) ?? 1
     // The first selected bar can be a later ending whose repeat is outside the range.
-    if (m.ending) skip = step > 0 && repeats && !m.ending.includes(returned ? 2 : pass)
+    // An orphan first ending after the last repeat must never swallow the entire coda.
+    if (m.ending)
+      skip =
+        (!m.ending.includes(1) ||
+          marks.slice(bar - 1).some((s) => s.times || s.close || s.ending?.includes(2))) &&
+        step > 0 &&
+        repeats &&
+        !m.ending.includes(returned ? 2 : pass)
     const play = !skip
     if (m.close || m.times) skip = false
     if (!play) {

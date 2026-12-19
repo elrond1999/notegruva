@@ -122,6 +122,8 @@ Drizzle Kit generates SQL migration files for reference, but they are **not** ex
 - **A manual category can rule out a voice**: when a person set a page's category to something other than `instrument`, analysis stores no voice on it, and `voiceUnassignedAt` says when a person took a page off its voice (see *Dedupe* and *Expected instruments*).
 
 ### Notestudio
+Hybrid orders require the staging AI gate and explicit confirmation. The reader sends the selected scans and event positions with store disabled. Only validated markings can be applied to existing note events. The original revision remains intact.
+
 Notestudio serves local sound samples and interprets instrument labels and MusicXML percussion assignments during playback without changing the stored notes.
 
 Correction batches lock the set and check the previous approval before storing new manual MusicXML versions atomically. Page subsets preserve source order and the worker verifies the full assignment. Repeated overfull homr percussion bars with one unambiguous duration candidate are repaired on the working copy for review. Leading expanded homr rests may be shortened on composition when the excess matches both repeat anchors of at least three parts and a strict majority. The order review flags parts with extra sheets.

@@ -94,6 +94,69 @@ describe.skipIf(!hasTestDb)("studio library", () => {
     expect(send).not.toHaveBeenCalled()
     vi.stubEnv("TIGRIS_BLOB_BUCKET", "")
   })
+  it("binds hybrid confirmation to the exact Homr parent and preserves the approved original", async () => {
+    const db = connectTestDb(),
+      set = await seedNoteSet()
+    const page = await seedFile({ noteSetId: set, status: "done", cleanedBlobUrl: "test" })
+    await db
+      .update(files)
+      .set({ pageCategory: "instrument", assignedInstrument: { name: "cornet", key: "Bb", voice: 1 } })
+      .where(eq(files.id, page))
+    const voice = (await library(set, "test-org", true))!.voices[0]
+    const xml =
+      '<score-partwise><part-list><score-part id="P1"><part-name>Test</part-name></score-part></part-list><part id="P1"><measure number="1"><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note></measure></part></score-partwise>'
+    for (const id of ["first", "second"])
+      await db
+        .insert(studioVersions)
+        .values({
+          id,
+          xml,
+          setId: set,
+          voice: voice.id,
+          name: voice.name,
+          source: "homr",
+          pages: [page],
+          approved: id === "first",
+        })
+    const token = crypto.randomUUID()
+    const post = (parent: string, quote?: string) =>
+      POST(
+        new Request("https://example.org", {
+          method: "POST",
+          headers: {
+            origin: "https://example.org",
+            "X-Notegruva-Reader": "studio",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            set,
+            source: "hybrid",
+            action: quote ? "order" : "quote",
+            confirmed: !!quote,
+            token,
+            quote,
+            selection: [{ ...voice, parent }],
+          }),
+        }),
+      )
+    expect((await post("foreign")).status).toBe(409)
+    const { quote } = await (await post("first")).json()
+    expect((await post("second", quote)).status).toBe(409)
+    expect(send).not.toHaveBeenCalled()
+    send.mockResolvedValue({ text: '{"marks":[[1,1,"dynamic","ff"]]}' })
+    expect((await post("first", quote)).status).toBe(202)
+    await vi.waitFor(
+      async () => {
+        const rows = await db.select().from(studioVersions)
+        expect(rows.find((r) => r.id === "first")).toMatchObject({ xml, approved: true })
+        const draft = rows.find((r) => r.source === "hybrid")
+        expect(draft).toMatchObject({ approved: false, status: "ready" })
+        expect(draft?.xml).toContain("<ff/>")
+      },
+      { timeout: 6000 },
+    )
+    expect(send).toHaveBeenCalledOnce()
+  })
   it("scopes versions, claims once, persists, approves and cascades", async () => {
     const db = connectTestDb(),
       set = await seedNoteSet()
