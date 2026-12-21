@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   watch:
+    if: github.repository == 'hakonkrogh/notegruva'
     name: Check running machines
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -51,3 +52,28 @@ jobs:
         run: .github/scripts/fly-machine-count.sh notegruva 20
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  staging:
+    name: Check staging machines
+    if: github.repository == 'elrond1999/notegruva' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: staging
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+      # OCR and Homr share the staging worker fleet. No separate OMR app.
+      - name: Check staging worker uptime
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_API_TOKEN }}
+        run: .github/scripts/fly-long-running.sh notegruva-elrond1999 5
+      # One web machine, MAX_FLEET=4 and room for a deployment replacement.
+      - name: Check staging machine count
+        if: success() || failure()
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_API_TOKEN }}
+        run: .github/scripts/fly-machine-count.sh notegruva-elrond1999 6
