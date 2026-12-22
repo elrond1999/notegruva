@@ -3,6 +3,7 @@
 import { IconButton } from "@radix-ui/themes"
 import { useState } from "react"
 import { deleteNoteSet } from "../actions"
+import { afterSaves } from "./use-save-queue"
 
 /** The trash button on a home page card or row. It sits inside the set's
  *  link area, so it stops the click from navigating. */
@@ -21,7 +22,7 @@ export function DeleteNoteSetButton({ id }: { id: string }) {
         e.stopPropagation()
         if (!confirm("Slett dette notesettet?")) return
         setDeleting(true)
-        await deleteNoteSet(id)
+        await afterSaves(() => deleteNoteSet(id))
       }}
     >
       <svg width="14" height="14" viewBox="0 0 15 15" fill="none">

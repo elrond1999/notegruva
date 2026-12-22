@@ -40,7 +40,8 @@ import { DISPLAY_WIDTH } from "@/lib/image-edit-geometry";
 import type { VoiceHeadingParts } from "@/lib/voice-heading";
 import { LightboxTitle, type VoiceRename } from "@/app/_components/voice-name-editor";
 import { useRouter } from "next/navigation";
-import { useVerdictHandoff } from "@/app/_components/pending-verdicts";
+import { useLightboxSaves, type LightboxChange } from "@/app/_components/lightbox-saves";
+import { afterSaves } from "@/app/_components/use-save-queue";
 import { useBackgroundSavesContext } from "@/app/notesett/[id]/_components/use-background-saves";
 import { setCover, setPageCategory, unlinkPage } from "@/app/notesett/[id]/_components/set-view-patches";
 import { ImageEditor } from "@/app/_components/image-editor";
@@ -777,7 +778,7 @@ function MoreActionsMenu({
     onPipelineRestart?.();
     try {
       // Its answer carries the page drawn again (revalidatePath).
-      await rerunAnalysis(noteSetId);
+      await afterSaves(() => rerunAnalysis(noteSetId));
     } finally {
       setRunning(false);
     }
@@ -788,11 +789,13 @@ function MoreActionsMenu({
     setRunning(true);
     onPipelineRestart?.();
     try {
-      const response = await fetch("/api/ingest/reextract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteSetId, fileIds: [variant.id] }),
-      });
+      const response = await afterSaves(() =>
+        fetch("/api/ingest/reextract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ noteSetId, fileIds: [variant.id] }),
+        }),
+      );
       // The route only queues the pages for the workers and answers at
       // once; the page follows their progress by polling.
       if (!response.ok) return;
@@ -865,7 +868,7 @@ function MoreActionsMenu({
               onSelect={() => {
                 const cover = isCover ? null : variant.id;
                 // Shown at once and saved behind on the set's page
-                // (use-background-saves.ts).
+                // (save-queue.ts).
                 if (saves) {
                   saves.save({
                     failText: "Kunne ikke endre forsiden.",
@@ -1924,11 +1927,9 @@ export function Lightbox({
 
   // The versions picked for use here, keyed by group id (= server primary
   // id), shown until a server render has them (version-picks.ts). Each is
-  // saved as it is picked, and like a verdict it re-renders nothing: closing
-  // the lightbox refreshes the page once.
+  // saved as it is picked, like a verdict (see `saveBehind`).
   const [pendingPrimaryByGroup, setPendingPrimaryByGroup] =
     useState<VersionPicks>(new Map());
-  const pickSavesRef = useRef<Array<Promise<unknown>>>([]);
   /** Versions taken out of use here. The server dropped their verdict then. */
   const putAsideRef = useRef<Set<string>>(new Set());
 
@@ -1938,14 +1939,41 @@ export function Lightbox({
     Map<string, PageVerdict | null>
   >(new Map());
   const [verdictError, setVerdictError] = useState<string | null>(null);
-  // Verdict saves since the lightbox opened. `setPageVerdict` does not
-  // re-render the set's page (a render per Enter used up the web vCPU), so
-  // closing hands the verdicts to the set's page, which shows them at once
-  // (pending-verdicts.ts), and refreshes it once, after the saves are in.
-  const verdictSavesRef = useRef<
-    Array<{ ids: string[]; save: Promise<unknown> }>
-  >([]);
-  const handOffVerdicts = useVerdictHandoff();
+  // Verdicts and version picks go through the tab's save queue
+  // (save-queue.ts). On the set's page they stay between the queue and this
+  // lightbox while it is open: a render of the page behind per Enter used up
+  // the web vCPU. Closing lets go of them, and the page behind shows them at
+  // once and is refreshed once, after the last is in. Storybook has no queue:
+  // the save runs at once and nothing is behind.
+  const lightboxSaves = useLightboxSaves();
+  useEffect(() => lightboxSaves?.hold(), [lightboxSaves]);
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
+  /** Save what was decided here. A failure while the lightbox is open is said
+   *  here, after `undo`; after that by the queue. */
+  const saveBehind = useCallback(
+    (
+      change: LightboxChange,
+      failText: string,
+      run: () => Promise<unknown>,
+      undo: () => void,
+    ) => {
+      const onFailed = (message: string) => {
+        if (!openRef.current) return false;
+        undo();
+        setVerdictError(message);
+        return true;
+      };
+      if (lightboxSaves) lightboxSaves.save({ change, failText, run, onFailed });
+      else run().catch((err: unknown) => onFailed(errorMessage(err, failText)));
+    },
+    [lightboxSaves],
+  );
   const verdictOf = useCallback(
     (page: PageEntry): PageVerdict | null =>
       verdictOverrides.has(page.id)
@@ -2159,7 +2187,15 @@ export function Lightbox({
       if (!pick) return;
       setVerdictError(null);
       setPendingPrimaryByGroup(pick.picks);
-      const saves = [swapDuplicatePrimary(pick.keep, pick.demote)];
+      const failText = "Kunne ikke bytte versjon.";
+      const undo = () =>
+        setPendingPrimaryByGroup((prev) => undoPick(prev, groupId, pick));
+      saveBehind(
+        { kind: "version", keep: pick.keep, demote: pick.demote },
+        failText,
+        () => swapDuplicatePrimary(pick.keep, pick.demote),
+        undo,
+      );
       // Back to a version that was put aside a moment ago: it still shows the
       // verdict it had, which the server took away with its place.
       const shown = verdictOf(variant);
@@ -2168,19 +2204,16 @@ export function Lightbox({
         putAsideRef.current.has(variant.id) &&
         (shown === "approved" || shown === "rescan")
       ) {
-        saves.push(setPageVerdict(noteSetId, variant.id, shown));
+        saveBehind(
+          { kind: "verdicts", verdicts: [[variant.id, shown]] },
+          failText,
+          () => setPageVerdict(noteSetId, variant.id, shown),
+          undo,
+        );
       }
       putAsideRef.current.add(pick.demote);
-      const save = Promise.all(saves);
-      pickSavesRef.current.push(save);
-      save.catch((err: unknown) => {
-        // Said here; one that fails after closing is said by the set's page.
-        pickSavesRef.current = pickSavesRef.current.filter((s) => s !== save);
-        setPendingPrimaryByGroup((prev) => undoPick(prev, groupId, pick));
-        setVerdictError(errorMessage(err, "Kunne ikke bytte versjon."));
-      });
     },
-    [pendingPrimaryByGroup, verdictOf, noteSetId],
+    [pendingPrimaryByGroup, verdictOf, noteSetId, saveBehind],
   );
 
   // A verdict never moves the lightbox: the reviewer sees it land on the page
@@ -2240,30 +2273,32 @@ export function Lightbox({
       if (!noteSetId && verdict === "ignored" && variant.id === focusedPage?.id) {
         setHeld({ page: withPageVerdict(variant, "ignored"), at: viewIndex });
       }
-      // Outside a set (the staging area) only ignoring exists.
-      const save = noteSetId
-        ? setPageVerdict(noteSetId, variant.id, verdict, useInstead)
-        : verdict === "ignored"
-          ? ignoreFile(variant.id)
-          : unignoreFile(variant.id);
-      if (noteSetId) {
-        verdictSavesRef.current.push({
-          ids: [variant.id, ...dropped.map(([id]) => id)],
-          save,
-        });
-      }
-      save.catch((err: unknown) => {
-        setVerdictOverrides((prev) => {
-          const next = new Map(prev).set(variant.id, before);
-          for (const [id, v] of dropped) next.set(id, v);
-          return next;
-        });
-        setVerdictError(
-          errorMessage(err, "Kunne ikke lagre"),
-        );
-      });
+      saveBehind(
+        {
+          kind: "verdicts",
+          verdicts: [
+            [variant.id, verdict],
+            ...dropped.map(([id]) => [id, null] as const),
+          ],
+          useInstead,
+        },
+        "Kunne ikke lagre vurderingen.",
+        // Outside a set (the staging area) only ignoring exists.
+        () =>
+          noteSetId
+            ? setPageVerdict(noteSetId, variant.id, verdict, useInstead)
+            : verdict === "ignored"
+              ? ignoreFile(variant.id)
+              : unignoreFile(variant.id),
+        () =>
+          setVerdictOverrides((prev) => {
+            const next = new Map(prev).set(variant.id, before);
+            for (const [id, v] of dropped) next.set(id, v);
+            return next;
+          }),
+      );
     },
-    [verdictOf, focusedPage?.id, viewIndex, noteSetId],
+    [verdictOf, focusedPage?.id, viewIndex, noteSetId, saveBehind],
   );
 
   /** Enter, N and I (and the buttons under the page); the rule is
@@ -2370,30 +2405,12 @@ export function Lightbox({
   }, [saves]);
 
   const handleClose = useCallback(() => {
-    // Verdicts and version picks are saved already, or on their way. Neither
-    // re-renders the set page: six swaps on one close did, six times, and held
-    // the web machine for over 10 s on 2026-12-17. The one refresh below,
-    // after all of them are in, shows the new state.
-    const swaps = pickSavesRef.current;
-    pickSavesRef.current = [];
+    // Verdicts and version picks are saved already, or on their way: the
+    // queue shows them on the page behind once this unmounts (`hold`).
     putAsideRef.current = new Set();
     setPendingPrimaryByGroup(new Map());
-    const verdictSaves = verdictSavesRef.current;
-    verdictSavesRef.current = [];
-    if (verdictSaves.length > 0) {
-      handOffVerdicts?.({ verdicts: verdictOverrides, saves: verdictSaves });
-    }
-    if (saves) {
-      // The set page's queue counts them in "Lagrer …" and refreshes the
-      // page once when the last one is in.
-      for (const swap of swaps) saves.track("Kunne ikke bytte versjon.", swap);
-    } else if (verdictSaves.length > 0 || swaps.length > 0) {
-      void Promise.allSettled([...verdictSaves.map((s) => s.save), ...swaps]).then(() =>
-        router.refresh(),
-      );
-    }
     onClose();
-  }, [onClose, router, handOffVerdicts, verdictOverrides, saves]);
+  }, [onClose]);
 
   // The voice list beside the page, for the handlers below. The host builds
   // the `voicePicker` object anew on every render, so they read the flag and

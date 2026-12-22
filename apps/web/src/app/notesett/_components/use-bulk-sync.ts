@@ -23,6 +23,7 @@ import {
   type SyncPages,
   type SyncStatus,
 } from "@/app/_components/external-sync"
+import { afterSaves } from "@/app/_components/use-save-queue"
 import { isBulkRunOpen, type BulkSyncRun } from "@/app/_components/bulk-sync-model"
 
 /** An approved set the bulk upload will push. */
@@ -248,9 +249,11 @@ function followRun(): void {
 /** Start the stored run over the sets in `state.items`. */
 async function startRun(signal: AbortSignal): Promise<void> {
   update({ phase: "checking-voices", error: null, runId: null, waiting: false })
-  const result = await startBulkCheck(
-    state.items.filter((i) => i.state !== "failed").map((i) => i.id),
-    runPages,
+  const result = await afterSaves(() =>
+    startBulkCheck(
+      state.items.filter((i) => i.state !== "failed").map((i) => i.id),
+      runPages,
+    ),
   )
   if (signal.aborted) {
     // Cancelled while the request was out: the server started it, so stop it there.

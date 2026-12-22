@@ -62,11 +62,15 @@ export function UnsortedSuggestionItem({
   const dismiss = () => {
     setError(null)
     setDismissed(true)
-    const saving = dismissSuggestion(ids, noteSetId).catch((err: unknown) => {
-      setError(errorMessage(err, "Kunne ikke lagre «Ikke her»"))
+    const failText = "Kunne ikke lagre «Ikke her»"
+    const failed = (message: string) => {
+      setError(message)
       setDismissed(false)
-    })
-    saves?.track("", saving)
+      return true
+    }
+    const run = () => dismissSuggestion(ids, noteSetId)
+    if (saves) saves.save({ failText, run, onFailed: failed })
+    else run().catch((err: unknown) => failed(errorMessage(err, failText)))
   }
 
   return (

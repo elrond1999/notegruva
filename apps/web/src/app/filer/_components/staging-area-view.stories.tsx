@@ -1,11 +1,16 @@
+import { useState } from "react"
 import type { Meta, StoryFn } from "@storybook/nextjs-vite"
+import { applyPatches, type SavePatch } from "@/app/_components/save-queue"
+import type { PickableSet } from "@/app/notesett/_components/note-set-picker"
 import type { StagingArea, StagingSection } from "@/lib/staging-area"
-import { StagingAreaView } from "./staging-area-view"
+import { StagingAreaView, type SavedBehind } from "./staging-area-view"
+import { ignoreStagedPages, rescanStagedPages, withoutStagedPages, withoutSuggestion } from "./staging-patches"
 
 export default { title: "Staging Area" } satisfies Meta
 
 // Storybook answers /api/files/<id>/image with a fake sheet (.storybook/main.ts);
 // the layout, the tick boxes and the bar are what these stories show.
+const PILE_OF: Record<string, string> = { s: "b1", i: "b1", m: "b2", f: "b4", d: "b4", c: "b4", t: "b4" }
 const pages = (prefix: string, n: number) =>
   Array.from({ length: n }, (_, i) => ({
     id: `${prefix}${i + 1}`,
@@ -14,6 +19,7 @@ const pages = (prefix: string, n: number) =>
     updatedAt: null,
     hasOriginal: false,
     duplicateIds: [],
+    batchId: PILE_OF[prefix],
   }))
 
 const sections: StagingSection[] = [
@@ -47,38 +53,40 @@ const pickable = [
 ]
 
 const wait = () => new Promise((r) => setTimeout(r, 400))
-const handlers = {
-  onPlace: async () => {
-    await wait()
-    return { noteSetId: "set2" }
-  },
-  onAccept: async () => {
-    await wait()
-    return { ok: true as const }
-  },
-  onDismiss: async () => {
-    await wait()
-  },
-  onRerunOcr: async (fileIds: string[]) => {
-    await wait()
-    return { queued: fileIds.length }
-  },
-  onResort: async (fileIds: string[]) => {
-    await wait()
-    return { noteSetIds: ["set2"], sorted: fileIds.length }
-  },
-  onRotate: async (pages: Array<{ id: string }>) => {
-    await wait()
-    return { turned: pages.length, failed: 0 }
-  },
-  onIgnore: async (fileIds: string[]) => {
-    await wait()
-    return { changed: fileIds.length }
-  },
-  onRescan: async (fileIds: string[]) => {
-    await wait()
-    return { changed: fileIds.length }
-  },
+
+/** The view with a host that keeps what is decided, as the save queue does. */
+function Host({ area: served, pickable: sets = pickable }: { area: StagingArea; pickable?: PickableSet[] }) {
+  const [patches, setPatches] = useState<SavePatch<StagingArea>[]>([])
+  const keep = (patch: SavePatch<StagingArea>, then?: SavedBehind) => {
+    setPatches((now) => [...now, patch])
+    void wait().then(() => then?.onSaved?.())
+  }
+  return (
+    <StagingAreaView
+      area={applyPatches(served, patches)}
+      pickable={sets}
+      onPlace={(fileIds, target, then) => {
+        keep(withoutStagedPages(fileIds), then)
+        return target.kind === "new" ? "set2" : target.noteSetId
+      }}
+      onAccept={(fileIds, _noteSetId, then) => keep(withoutStagedPages(fileIds), then)}
+      onDismiss={(fileIds, setIds) => keep(withoutSuggestion(fileIds, setIds))}
+      onIgnore={(fileIds, ignored) => keep(ignoreStagedPages(fileIds, ignored))}
+      onRescan={(fileIds, requested) => keep(rescanStagedPages(fileIds, requested))}
+      onRerunOcr={async (fileIds) => {
+        await wait()
+        return { queued: fileIds.length }
+      }}
+      onResort={async (fileIds) => {
+        await wait()
+        return { noteSetIds: ["set2"], sorted: fileIds.length }
+      }}
+      onRotate={async (turned) => {
+        await wait()
+        return { turned: turned.length, failed: 0 }
+      }}
+    />
+  )
 }
 
 const area = (over: Partial<StagingArea>): StagingArea => ({ suggestions: [], sections: [], ignored: [], ...over })
@@ -86,10 +94,10 @@ const area = (over: Partial<StagingArea>): StagingArea => ({ suggestions: [], se
 /** Two holders, one selection across both: shift-click or Shift+arrow from
  *  the first grid into the second ticks pages in both. */
 export const TwoSections: StoryFn = () => (
-  <StagingAreaView area={area({ sections })} pickable={pickable} {...handlers} />
+  <Host area={area({ sections })} />
 )
 
-export const Empty: StoryFn = () => <StagingAreaView area={area({})} pickable={pickable} {...handlers} />
+export const Empty: StoryFn = () => <Host area={area({})} />
 
 /** A wrong-format scan: the sheets marked one by one, a group where the catalog
  *  number proves one, and the rest loose. */
@@ -97,7 +105,7 @@ const cut = (prefix: string, n: number) => pages(prefix, n).map((page) => ({ ...
 const clusteredPages = { group: cut("g", 5), loose: [...cut("l", 3), ...pages("k", 2)] }
 
 export const GroupsAndLooseSheets: StoryFn = () => (
-  <StagingAreaView
+  <Host
     area={area({
       sections: [
         {
@@ -116,7 +124,6 @@ export const GroupsAndLooseSheets: StoryFn = () => (
       ],
     })}
     pickable={[]}
-    {...handlers}
   />
 )
 
@@ -128,7 +135,7 @@ const frozen = pages("f", 6)
 const titled = pages("t", 4)
 const loose = pages("l", 5)
 export const Suggestions: StoryFn = () => (
-  <StagingAreaView
+  <Host
     area={area({
       suggestions: [
         {
@@ -163,8 +170,6 @@ export const Suggestions: StoryFn = () => (
         },
       ],
     })}
-    pickable={pickable}
-    {...handlers}
   />
 )
 
@@ -173,13 +178,11 @@ export const Suggestions: StoryFn = () => (
 export const IgnoredAndRescan: StoryFn = () => {
   const marked = pages("s", 4).map((p, i) => (i < 2 ? { ...p, rescanRequested: true } : p))
   return (
-    <StagingAreaView
+    <Host
       area={area({
         sections: [{ ...sections[0], pages: marked, clusters: [{ kind: "loose", label: null, pages: marked }] }],
         ignored: pages("i", 2),
       })}
-      pickable={pickable}
-      {...handlers}
     />
   )
 }

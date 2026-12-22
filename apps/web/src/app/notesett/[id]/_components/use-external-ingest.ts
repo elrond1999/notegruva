@@ -21,6 +21,7 @@ import {
   type SyncPages,
   type SyncState,
 } from "@/app/_components/external-sync"
+import { afterSaves } from "@/app/_components/use-save-queue"
 import { EMPTY_TRAIL, syncSteps, type SyncPlan, type SyncProgressState } from "@/app/_components/sync-steps"
 import { showSyncInQueue } from "@/app/_components/sync-queue-model"
 import type { SyncCheck } from "@/app/_components/sync-check-model"
@@ -250,7 +251,8 @@ export function useExternalIngest({
         if (login && !(await runLogin(signal))) return
         setStarting(true)
         try {
-          const started = await startSyncCheck(noteSetId, pages)
+          // What was just approved or renamed is what the archive must get.
+          const started = await afterSaves(() => startSyncCheck(noteSetId, pages))
           setView(started.ok ? { ...NO_VIEW, phase: "checking-voices" } : failedView(started.error))
         } finally {
           setStarting(false)

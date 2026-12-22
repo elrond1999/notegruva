@@ -1,5 +1,18 @@
 // Stands in for `@/app/notesett/[id]/actions` in the lightbox harness. Saves nothing.
 const noop = async () => {};
+// How the "server" answers a verdict (save-queue-check.mjs sets it on the
+// window): how long it takes, and whether it refuses or never answers. An
+// answer that never comes is what a browser with no network gets.
+interface StubServer {
+  answerMs?: number;
+  verdict?: "refuse" | "no-answer";
+}
+const answer = async () => {
+  const { answerMs = 0, verdict } = (window as { __stubServer?: StubServer }).__stubServer ?? {};
+  if (answerMs) await new Promise((r) => setTimeout(r, answerMs));
+  if (verdict === "refuse") throw new Error("Notesettet finnes ikke");
+  if (verdict === "no-answer") throw new TypeError("Failed to fetch");
+};
 // Tells the story, like setPageVerdict below (version-pick-check.mjs). With
 // `window.__failSwaps` set, the save fails.
 export const swapDuplicatePrimary = async (keep: string, demote: string) => {
@@ -19,6 +32,8 @@ export const setPageVerdict = async (
   window.dispatchEvent(
     new CustomEvent("stub-verdict", { detail: { fileId, verdict, useInstead } }),
   );
+  await answer();
+  window.dispatchEvent(new CustomEvent("stub-verdict-saved", { detail: { fileId, verdict } }));
 };
 export const rerunAnalysis = noop;
 export const updatePageCategory = noop;

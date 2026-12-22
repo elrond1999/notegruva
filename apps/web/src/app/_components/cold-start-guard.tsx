@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { usePathname } from "next/navigation"
+import { isServerAction } from "./cold-start-rules"
+import { saveQueue } from "./use-save-queue"
 import { WakingScreen } from "./waking-screen"
 
 /**
@@ -31,6 +33,9 @@ import { WakingScreen } from "./waking-screen"
  * gate that keeps a merely-slow server — or an app-level bug the server is
  * perfectly healthy through — from ever flashing the splash. Production-only,
  * mirroring the service worker.
+ *
+ * A small change being saved never raises the splash: the save queue
+ * (save-queue.ts) sends it again itself, behind the page.
  */
 const STALL_MS = 2500
 const HEALTH_TIMEOUT_MS = 2500
@@ -163,6 +168,7 @@ export function ColdStartGuard(): React.JSX.Element | null {
 
     const patchedFetch: typeof window.fetch = (input, init) => {
       const promise = origFetch(input, init)
+      if (isServerAction(init) && saveQueue.inFlight()) return promise
       const url = requestUrl(input)
       if (isStallTrackedUrl(url)) {
         let settled = false

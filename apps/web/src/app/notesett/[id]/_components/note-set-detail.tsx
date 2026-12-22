@@ -62,18 +62,17 @@ import { confirmedScanCut, isScanCut } from "@/lib/scan-cut-rules";
 import { FeedbackButton } from "./feedback-button";
 import { xhrUpload } from "@/app/_components/sse";
 import { useNoteSetState } from "./use-note-set-state";
-import { applySaves } from "./background-saves";
+import { applyPatches } from "@/app/_components/save-queue";
+import { afterSaves, useSaveView } from "@/app/_components/use-save-queue";
+import { LightboxSavesContext } from "@/app/_components/lightbox-saves";
+import { createId } from "@/lib/ids";
 import { markRescanPages, withoutPages } from "./set-view-patches";
-import { BackgroundSavesContext, useBackgroundSaves, type SetView } from "./use-background-saves";
 import {
-  PendingVerdictsContext,
-  addPendingVerdicts,
-  applyPendingVerdicts,
-  prunePendingVerdicts,
-  settlePendingVerdicts,
-  type PendingVerdicts,
-  type VerdictHandoff,
-} from "@/app/_components/pending-verdicts";
+  BackgroundSavesContext,
+  setViewKey,
+  useLightboxSavesOnSet,
+  type SetView,
+} from "./use-background-saves";
 import type {
   PageEntry,
   FileStageName,
@@ -303,29 +302,15 @@ export function NoteSetDetail({
     refreshPage,
   );
 
-  // Verdicts given in the lightbox show here the moment it closes, before
-  // the saves are in and the page is rendered again (pending-verdicts.ts).
-  const [pendingVerdicts, setPendingVerdicts] = useState<PendingVerdicts>(new Map());
-  useEffect(() => {
-    setPendingVerdicts((prev) => prunePendingVerdicts(prev, initialFiles));
-  }, [initialFiles]);
-  // The queue of small changes saved in the background (use-background-saves.ts).
-  const { api: backgroundSaves, saves: pendingSaves } = useBackgroundSaves(initialFiles);
-  const trackSave = backgroundSaves.track;
-
-  const takeVerdicts = useCallback((handoff: VerdictHandoff) => {
-    setPendingVerdicts((prev) => addPendingVerdicts(prev, handoff.verdicts));
-    for (const { ids, save } of handoff.saves) {
-      // Counted in "Lagrer …"; the lightbox itself says when a verdict failed.
-      trackSave("", save.catch(() => undefined));
-      // A failed save goes at once (the lightbox showed its error); a saved
-      // one stays until the render that follows has it.
-      save.then(
-        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, false)),
-        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, true)),
-      );
-    }
-  }, [trackSave]);
+  // This page in the tab's queue of small changes saved in the background
+  // (app/_components/save-queue.ts). Verdicts given in the lightbox come from
+  // there too, the moment it closes.
+  const { saves: backgroundSaves, patches } = useSaveView<SetView>(
+    setViewKey(noteSet.id),
+    { label: noteSet.title ?? "Uten tittel", href: `/notesett/${noteSet.id}` },
+    initialFiles,
+  );
+  const lightboxSaves = useLightboxSavesOnSet(backgroundSaves);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<{ jobId: string; file: File }[]>([]);
@@ -539,16 +524,16 @@ export function NoteSetDetail({
   // category/lightbox use, but also keep a flat list for the all-files gallery
   // so every scan is visible there.
   // Small changes not yet in a server render show over it
-  // (use-background-saves.ts): a page on its new voice, pages gone after a
-  // move, a new cover. The voice table, the gallery and every lightbox read
+  // (save-queue.ts): a page on its new voice, pages gone after a move, a
+  // verdict, a new cover. The voice table, the gallery and every lightbox read
   // from this.
-  const shown = applySaves<SetView>(
+  const shown = applyPatches<SetView>(
     {
-      pages: applyPendingVerdicts(flattenDuplicateChains([...serverPages, ...pages]), pendingVerdicts),
+      pages: flattenDuplicateChains([...serverPages, ...pages]),
       coverFileId: noteSet.coverFileId,
       expectedInstruments: noteSet.expectedInstruments,
     },
-    pendingSaves,
+    patches,
   );
   const merged = shown.pages;
   const duplicateMap = new Map<string, PageEntry[]>();
@@ -842,7 +827,9 @@ export function NoteSetDetail({
 
   // A move that takes every page out of the set waits for the server: the
   // set is gone afterwards, so there is nothing left to keep working on.
-  // Any other move shows at once and is saved behind (use-background-saves.ts).
+  // Any other move shows at once and is saved behind (save-queue.ts). Each
+  // carries the id of what it makes, so a move sent again after a lost answer
+  // finds the set or the pile the first one made (lib/note-set-split.ts).
   const topLevelIds = topLevel.map((p) => p.id);
   const leavesEveryPage = (fileIds: string[]) => {
     const leaving = new Set(fileIds);
@@ -856,10 +843,11 @@ export function NoteSetDetail({
         setMoveError(null);
         setSelectedIds(new Set());
         setPickerFor(null);
+        const sent = target.kind === "new" ? { ...target, id: createId() } : target;
         saveInBackground({
           failText: fileIds.length === 1 ? "Kunne ikke flytte siden." : "Kunne ikke flytte sidene.",
           patch: withoutPages(fileIds),
-          run: () => movePagesToNoteSet(noteSet.id, fileIds, target),
+          run: () => movePagesToNoteSet(noteSet.id, fileIds, sent),
           onSaved: (result) => {
             setLastMove({ targetId: result.targetId, count: result.moved, isNew: target.kind === "new" });
             // This set is analyzed again without the pages; poll until it settles.
@@ -870,7 +858,7 @@ export function NoteSetDetail({
       }
       setMoveBusy(true);
       try {
-        const result = await movePagesToNoteSet(noteSet.id, fileIds, target);
+        const result = await afterSaves(() => movePagesToNoteSet(noteSet.id, fileIds, target));
         setLastMove({
           targetId: result.targetId,
           count: result.moved,
@@ -911,10 +899,11 @@ export function NoteSetDetail({
       if (!leavesEveryPage(fileIds)) {
         setMoveError(null);
         setSelectedIds(new Set());
+        const pileId = createId();
         saveInBackground({
           failText: fileIds.length === 1 ? "Kunne ikke flytte siden til usorterte." : "Kunne ikke flytte sidene til usorterte.",
           patch: withoutPages(fileIds),
-          run: () => movePagesToStaging(noteSet.id, fileIds),
+          run: () => movePagesToStaging(noteSet.id, fileIds, pileId),
           onSaved: (result) => {
             setLastMove({ targetId: null, count: result.moved, isNew: false });
             startPipelinePolling("deduping");
@@ -926,7 +915,7 @@ export function NoteSetDetail({
       try {
         // When every page went, the set is gone and the action redirects to
         // the staging area instead of returning.
-        const result = await movePagesToStaging(noteSet.id, fileIds);
+        const result = await afterSaves(() => movePagesToStaging(noteSet.id, fileIds));
         setLastMove({ targetId: null, count: result.moved, isNew: false });
         setMoveError(null);
         setSelectedIds(new Set());
@@ -971,14 +960,15 @@ export function NoteSetDetail({
     const largest = suggestedPieces.reduce((best, piece) =>
       piece.fileIds.length > best.fileIds.length ? piece : best,
     );
-    const leaving = suggestedPieces.filter((p) => p !== largest).flatMap((p) => p.fileIds);
+    const others = suggestedPieces.filter((p) => p !== largest);
+    const newSetIds = others.map(() => createId());
     setSplitHidden(true);
     setSplitError(null);
     setSelectedIds(new Set());
     saveInBackground({
       failText: "Kunne ikke dele opp notesettet.",
-      patch: withoutPages(leaving),
-      run: () => applySplitSuggestion(noteSet.id),
+      patch: withoutPages(others.flatMap((p) => p.fileIds)),
+      run: () => applySplitSuggestion(noteSet.id, newSetIds),
       onFailed: () => setSplitHidden(false),
       onSaved: (results) => {
         setLastSplit(results);
@@ -995,7 +985,7 @@ export function NoteSetDetail({
     setReanalyzing(true);
     try {
       // Its answer carries the page drawn again (revalidatePath).
-      await rerunAnalysis(noteSet.id);
+      await afterSaves(() => rerunAnalysis(noteSet.id));
       setReanalyzeError(null);
       startPipelinePolling("deduping");
     } catch (err) {
@@ -1019,8 +1009,8 @@ export function NoteSetDetail({
 
   const dismissSplit = useCallback(() => {
     setSplitHidden(true);
-    trackSave("", dismissSplitSuggestion(noteSet.id).catch(() => undefined));
-  }, [noteSet.id, trackSave]);
+    saveInBackground({ failText: null, run: () => dismissSplitSuggestion(noteSet.id) });
+  }, [noteSet.id, saveInBackground]);
 
   // While the upload runs, the page is only the upload: nothing to edit,
   // drop or move that could change the set under it.
@@ -1038,7 +1028,7 @@ export function NoteSetDetail({
 
   return (
     <BackgroundSavesContext.Provider value={backgroundSaves}>
-    <PendingVerdictsContext.Provider value={takeVerdicts}>
+    <LightboxSavesContext.Provider value={lightboxSaves}>
     <TextGatherProvider
       enabled={canGather && canMovePages}
       onSet={noteSet.id}
@@ -1498,7 +1488,7 @@ export function NoteSetDetail({
       />
     </FileDropzone>
     </TextGatherProvider>
-    </PendingVerdictsContext.Provider>
+    </LightboxSavesContext.Provider>
     </BackgroundSavesContext.Provider>
   );
 }

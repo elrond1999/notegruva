@@ -1,4 +1,5 @@
 import { db } from "@/db/index"
+import type { DbOrTx } from "@/lib/move-once"
 import { notIgnoredByHand } from "@/lib/detect-ignored"
 import { files, stageRuns, noteSets } from "@/db/schema"
 import { pipeline } from "@notegruva/core/pipeline"
@@ -518,8 +519,8 @@ export async function resetNoteSetAnalysis(noteSetId: string): Promise<void> {
  * left in its state: that run re-arms the ready-check when it ends, and the
  * stamp makes that check re-run.
  */
-export async function stampPagesAdded(noteSetId: string, now = new Date()): Promise<void> {
-  await db
+export async function stampPagesAdded(noteSetId: string, now = new Date(), on: DbOrTx = db): Promise<void> {
+  await on
     .update(noteSets)
     .set({
       pagesAddedAt: now,
