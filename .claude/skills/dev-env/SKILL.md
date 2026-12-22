@@ -394,6 +394,19 @@ the "Resume unfinished work" POST to `/api/ingest/sweep` (needs the app's
 `SFTP_INGEST_TOKEN`; skip it and the gateway's minute sweep does the same). Remove the
 worktree after.
 
+**Prove a style change is live without signing in**: the body of the app's own 307 links its
+stylesheets. Curl it *without* `-L` (`-L` follows to WorkOS's login page, whose CSS is not ours,
+2026-11-25) and grep them for a new class:
+`curl -s https://app.notegruva.no/notesett | grep -oE '/_next/static/[^"\\]+\.css' | sort -u`,
+then `curl -s https://app.notegruva.no<path> | grep -c <class>` for each.
+
+`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` is only a GitHub repo secret (not a Fly secret,
+not local), so a hand deploy builds without it. Every server action then gets a new ID
+once, and a tab opened before the deploy shows "Notegruva er oppdatert. Last inn siden
+på nytt" on its next click. The next CI deploy with the key renames them back. That
+is accepted (2026-11-19); do not try to read the key out of a running machine.
+`email-worker` and `marketing` deploy only when their `paths` changed.
+
 **What Fly does with web machines** (tried on a throwaway app, 2026-12-22; its docs do not say):
 
 - A rolling deploy updates a stopped machine at the same time as the running one, whatever
@@ -411,19 +424,6 @@ To try such a thing again: a small Node stand-in that listens after 6 s and is r
 `fly.toml` services, one machine of each group stopped, and a probe that asks every 250 ms. Run the probe on a
 machine inside Fly (`fly machine run node:22-alpine sleep 7200`, then `fly ssh console`): about 35 new
 connections a second from the laptop got its address blocked for that app. Destroy the app after.
-
-**Prove a style change is live without signing in**: the body of the app's own 307 links its
-stylesheets. Curl it *without* `-L` (`-L` follows to WorkOS's login page, whose CSS is not ours,
-2026-11-25) and grep them for a new class:
-`curl -s https://app.notegruva.no/notesett | grep -oE '/_next/static/[^"\\]+\.css' | sort -u`,
-then `curl -s https://app.notegruva.no<path> | grep -c <class>` for each.
-
-`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` is only a GitHub repo secret (not a Fly secret,
-not local), so a hand deploy builds without it. Every server action then gets a new ID
-once, and a tab opened before the deploy shows "Notegruva er oppdatert. Last inn siden
-på nytt" on its next click. The next CI deploy with the key renames them back. That
-is accepted (2026-11-19); do not try to read the key out of a running machine.
-`email-worker` and `marketing` deploy only when their `paths` changed.
 
 **Images from the real (private) bucket in a throwaway run** (2026-12-14, to check signed image links): seed with `DEFAULT_STORAGE_MODE=remote BLOB_PATH_PREFIX=<test prefix>` and the AWS vars from `.env.local`, and start the app with the same two; `seed-fake-upload-set.mts` then puts its blank pages in the bucket under that prefix, not `production`. Load the AWS vars in a bash script with `set -a; eval "$(grep -E '^(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|S3_BUCKET|S3_REGION)=' .env.local)"; set +a`: macOS bash 3.2 silently loads nothing from `source <(...)`, and the S3 client then fails with "Resolved credential object is not valid".
 
