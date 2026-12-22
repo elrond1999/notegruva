@@ -9,6 +9,7 @@ import { useNoteSetSearch } from "../notesett/_components/note-set-search"
 import { useNoteSetSort } from "../notesett/_components/note-set-sort"
 import { mergeNoteSets } from "../actions"
 import { useMultiSelect } from "./use-multi-select"
+import { afterSaves } from "./use-save-queue"
 import { SelectionBarView, SelectionCheckboxView, type SelectionBusy } from "./set-selection-view"
 
 /**
@@ -125,7 +126,7 @@ export function SelectionBar() {
   const merge = () => {
     if (!confirm(`Slå sammen ${count} notesett til ett? Sidene samles i settet med flest sider.`)) return
     run("merge", async () => {
-      await mergeNoteSets(picked.map((s) => s.id))
+      await afterSaves(() => mergeNoteSets(picked.map((s) => s.id)))
       selection.clear()
     })
   }

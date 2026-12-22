@@ -30,6 +30,7 @@ import {
 } from "@/db/schema"
 import { and, asc, eq, gt, inArray, isNull, ne, notInArray, sql } from "drizzle-orm"
 import { createId } from "@/lib/ids"
+import { browserId, moveOnce, pagesAreIn, type DbOrTx } from "@/lib/move-once"
 import { recordNoteSetsCreated } from "@/lib/org-usage"
 import { stagingSetsNotYetNoteSets } from "@/lib/staging-sets"
 import { isSyncLocked, SYNC_LOCKED_MESSAGE } from "@/lib/sync-lock"
@@ -227,13 +228,13 @@ async function loadExistingSets(
   }
 }
 
-async function movePages(fileIds: string[], noteSetId: string): Promise<void> {
+async function movePages(fileIds: string[], noteSetId: string, on: DbOrTx = db): Promise<void> {
   if (fileIds.length === 0) return
-  await db
+  await on
     .update(files)
     .set({ noteSetId, updatedAt: new Date() })
     .where(inArray(files.id, fileIds))
-  await db.update(stageRuns).set({ noteSetId }).where(inArray(stageRuns.fileId, fileIds))
+  await on.update(stageRuns).set({ noteSetId }).where(inArray(stageRuns.fileId, fileIds))
 }
 
 /**
@@ -241,18 +242,22 @@ async function movePages(fileIds: string[], noteSetId: string): Promise<void> {
  * one is dropped, since it was never a note set: an email's delivery row is
  * pointed at where its pages went first. Returns the pages left.
  */
-async function settleStagingSet(stagingId: string, pagesWentTo: string | null): Promise<number> {
-  const [{ count }] = await db
+async function settleStagingSet(
+  stagingId: string,
+  pagesWentTo: string | null,
+  on: DbOrTx = db,
+): Promise<number> {
+  const [{ count }] = await on
     .select({ count: sql<number>`count(*)::int` })
     .from(files)
     .where(eq(files.noteSetId, stagingId))
   if (count > 0) return count
-  await db
+  await on
     .update(emailDeliveries)
     .set({ noteSetId: pagesWentTo })
     .where(eq(emailDeliveries.noteSetId, stagingId))
-  await db.delete(stageRuns).where(eq(stageRuns.noteSetId, stagingId))
-  await db.delete(noteSets).where(eq(noteSets.id, stagingId))
+  await on.delete(stageRuns).where(eq(stageRuns.noteSetId, stagingId))
+  await on.delete(noteSets).where(eq(noteSets.id, stagingId))
   return 0
 }
 
@@ -476,7 +481,8 @@ export async function groupBatch(batchId: string, orgId: string): Promise<string
   return unique.map((o) => o.noteSetId)
 }
 
-export type PlaceTarget = { kind: "new" } | { kind: "existing"; noteSetId: string }
+/** `id`: the new set's id, picked by the browser (lib/move-once.ts). */
+export type PlaceTarget = { kind: "new"; id?: string } | { kind: "existing"; noteSetId: string }
 
 /**
  * A person places a batch's unsorted pages: all of them, or those of one
@@ -521,9 +527,29 @@ export async function placeUnsortedPages(
  * set or one that exists. A duplicate follows the page it duplicates. The
  * pages move, the set runs (or re-runs) Phase 2, each batch's outcome lists
  * the set, and each emptied holder is dropped. Throws with a message the UI
- * shows.
+ * shows. Safe to ask for twice (lib/move-once.ts).
  */
 export async function placeStagingPages(
+  orgId: string,
+  fileIds: string[],
+  target: PlaceTarget,
+): Promise<{ noteSetId: string; moved: number }> {
+  const wanted = target.kind === "existing" ? target.noteSetId : target.id
+  const placed = await moveOnce(
+    () => moveOutOfStaging(orgId, fileIds, target),
+    async () =>
+      wanted !== undefined && (await pagesAreIn(orgId, fileIds, wanted))
+        ? { noteSetId: wanted, moved: fileIds.length }
+        : null,
+  )
+  // Lazy for the same reason note-set-merge.ts is careful here: the kick
+  // module imports the ready-check, which imports this module.
+  const { kickReadyCheck } = await import("@/lib/ingest-kick")
+  kickReadyCheck(placed.noteSetId, orgId)
+  return placed
+}
+
+async function moveOutOfStaging(
   orgId: string,
   fileIds: string[],
   target: PlaceTarget,
@@ -584,42 +610,54 @@ export async function placeStagingPages(
     // pipeline that also imports this module has no reason to load.
     const { assertCanCreateNoteSet } = await import("@/lib/org-plan")
     await assertCanCreateNoteSet(orgId)
-    noteSetId = createId()
-    await db.insert(noteSets).values({ id: noteSetId, orgId, storageMode, ingestBatchId: used[0]?.batchId })
-    await recordNoteSetsCreated(orgId, 1)
+    noteSetId = browserId(target.id)
   }
 
-  await movePages(plan.movedIds, noteSetId)
-  if (plan.unlinkIds.length > 0) {
-    await db
-      .update(files)
-      .set({ duplicateOfId: null, updatedAt: new Date() })
-      .where(inArray(files.id, plan.unlinkIds))
-  }
   // Lazy: note-set-ready imports this module.
   const { stampPagesAdded } = await import("@/lib/note-set-ready")
-  await stampPagesAdded(noteSetId)
-
+  const holderIds = used.map((h) => h.stagingId)
+  const leftIn = await db.transaction(async (tx) => {
+    // Held until the end, so the same pages are not placed twice at once.
+    const still = await tx
+      .select({ id: files.id })
+      .from(files)
+      .where(and(inArray(files.id, plan.movedIds), inArray(files.noteSetId, holderIds)))
+      .for("update")
+    if (still.length !== plan.movedIds.length) throw new Error("Noen av sidene er ikke usorterte lenger")
+    if (target.kind === "new") {
+      await tx.insert(noteSets).values({ id: noteSetId, orgId, storageMode, ingestBatchId: used[0]?.batchId })
+    }
+    await movePages(plan.movedIds, noteSetId, tx)
+    if (plan.unlinkIds.length > 0) {
+      await tx
+        .update(files)
+        .set({ duplicateOfId: null, updatedAt: new Date() })
+        .where(inArray(files.id, plan.unlinkIds))
+    }
+    await stampPagesAdded(noteSetId, new Date(), tx)
+    const left = new Map<string, number>()
+    for (const holder of used) {
+      const outcome = parseOutcome(holder.outcome)
+      const next = outcome.some((o) => o.noteSetId === noteSetId)
+        ? outcome
+        : [...outcome, { noteSetId, kind: target.kind === "new" ? ("new" as const) : ("added" as const) }]
+      const pagesLeft = await settleStagingSet(holder.stagingId, noteSetId, tx)
+      await tx
+        .update(ingestBatches)
+        .set({ outcome: next, unsortedPages: pagesLeft })
+        .where(eq(ingestBatches.id, holder.batchId))
+      left.set(holder.batchId, pagesLeft)
+    }
+    return left
+  })
+  if (target.kind === "new") await recordNoteSetsCreated(orgId, 1)
   for (const holder of used) {
-    const outcome = parseOutcome(holder.outcome)
-    const next = outcome.some((o) => o.noteSetId === noteSetId)
-      ? outcome
-      : [...outcome, { noteSetId, kind: target.kind === "new" ? ("new" as const) : ("added" as const) }]
-    const left = await settleStagingSet(holder.stagingId, noteSetId)
-    await db
-      .update(ingestBatches)
-      .set({ outcome: next, unsortedPages: left })
-      .where(eq(ingestBatches.id, holder.batchId))
     pipelineLog("grouping", holder.stagingId, "unsorted pages placed", {
       batchId: holder.batchId,
       noteSetId,
-      left,
+      left: leftIn.get(holder.batchId) ?? 0,
     })
   }
-  // Lazy for the same reason note-set-merge.ts is careful here: the kick
-  // module imports the ready-check, which imports this module.
-  const { kickReadyCheck } = await import("@/lib/ingest-kick")
-  kickReadyCheck(noteSetId, orgId)
   return { noteSetId, moved: plan.movedIds.length }
 }
 

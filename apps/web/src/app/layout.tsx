@@ -21,6 +21,7 @@ import { HeaderStats } from "./_components/header-stats";
 import { NO_HEADER_STATS } from "./_components/header-stats-model";
 import { readHeaderStats } from "../lib/note-set-count";
 import { ColdStartGuard } from "./_components/cold-start-guard";
+import { SaveQueueHost } from "./_components/save-queue-host";
 import { ScrollReset } from "./_components/scroll-reset";
 import { ServiceWorkerRegister } from "./_components/service-worker-register";
 import { ThemeProvider } from "./theme-provider";
@@ -114,6 +115,7 @@ export default async function RootLayout({
               <Flex align="center" gap="3" style={{ marginLeft: "auto" }}>
                 {orgCtx?.status === "ok" ? (
                   <>
+                    <SaveQueueHost />
                     {/* Files arriving, sets being read and the Styreportalen
                         queue, in one place on every page. */}
                     <ActivityPill canCancel={director} />

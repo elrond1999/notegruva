@@ -81,6 +81,8 @@ export async function updateNoteSetMetadata(
   })
 }
 
+// No revalidatePath in either: the lightbox shows it, and the page behind
+// refreshes once when it closes (app/_components/save-queue.ts).
 export async function ignoreFile(fileId: string) {
   const { orgId, noteSetId } = await requireEditableFile(fileId)
   const seen = await observe(noteSetId, [fileId])
@@ -103,7 +105,6 @@ export async function ignoreFile(fileId: string) {
 
   await recordManualAction({ action: "page.ignore", orgId, noteSetId, fileIds: [fileId], seen })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 export async function unignoreFile(fileId: string) {
@@ -119,7 +120,6 @@ export async function unignoreFile(fileId: string) {
 
   await recordManualAction({ action: "page.unignore", orgId, noteSetId, fileIds: [fileId], seen })
   await refreshVoiceSummary(noteSetId)
-  revalidatePath(`/notesett/${noteSetId}`)
 }
 
 /**
@@ -187,9 +187,8 @@ export async function setPageVerdict(
   // the whole set page, and Enter in the lightbox fires this many times a
   // minute. That used up the web vCPU's balance on 2026-12-14
   // (docs/spec/processing-pipeline.md, *Fast requests on the web machine*).
-  // The lightbox shows the verdict itself, and the set page's queue of saves
-  // (use-background-saves.ts) refreshes the page once when the last one is
-  // in; /ny-skann is dynamic and reads the marks fresh on every visit.
+  // The lightbox shows the verdict itself, and the tab's save queue
+  // (save-queue.ts) refreshes the set page once when the last one is in; /ny-skann is dynamic and reads the marks fresh on every visit.
   if (ignoredChanged) await refreshVoiceSummary(noteSetId)
 }
 
@@ -1066,12 +1065,14 @@ export async function deleteFile(fileId: string) {
  */
 export async function applySplitSuggestion(
   noteSetId: string,
+  /** One for each piece that leaves, picked by the browser (lib/move-once.ts). */
+  newSetIds: string[],
 ): Promise<Array<{ targetId: string; moved: number }>> {
   const orgId = await requireEditableNoteSet(noteSetId)
   const { applySplitSuggestion: apply } = await import("@/lib/note-set-split")
   const seen = await observe(noteSetId)
   const suggestion = await storedSplitSuggestion(orgId, noteSetId)
-  const results = await apply(orgId, noteSetId)
+  const results = await apply(orgId, noteSetId, newSetIds)
   await recordManualAction({ action: "set.split.apply", orgId, noteSetId, seen, after: { suggestion, results } })
   return results
 }
@@ -1095,7 +1096,8 @@ export async function dismissSplitSuggestion(noteSetId: string): Promise<void> {
   await recordManualAction({ action: "set.split.dismiss", orgId, noteSetId, seen, after: { suggestion } })
 }
 
-export type MovePagesTarget = { kind: "new" } | { kind: "existing"; noteSetId: string }
+/** `id`: the new set's id, picked by the browser (lib/move-once.ts). */
+export type MovePagesTarget = { kind: "new"; id?: string } | { kind: "existing"; noteSetId: string }
 
 /**
  * "Flytt til…": move the picked pages of this set to a new note set, or into
@@ -1135,11 +1137,13 @@ export async function movePagesToNoteSet(
 export async function movePagesToStaging(
   noteSetId: string,
   fileIds: string[],
+  /** The batch they land in, picked by the browser (lib/move-once.ts). */
+  batchId?: string,
 ): Promise<{ moved: number }> {
   const orgId = await requireEditableNoteSet(noteSetId)
   const { movePagesToStaging: move } = await import("@/lib/note-set-split")
   const seen = await observe(noteSetId, fileIds)
-  const { moved, sourceDeleted } = await move(orgId, noteSetId, fileIds)
+  const { moved, sourceDeleted } = await move(orgId, noteSetId, fileIds, { batchId })
   await recordManualAction({
     action: "pages.move-to-staging",
     orgId,
@@ -1150,7 +1154,7 @@ export async function movePagesToStaging(
   })
   // No revalidatePath: any revalidatePath, whatever its path, re-renders the
   // page the action was called from, and the set page refreshes itself once
-  // its queue of saves is empty (use-background-saves.ts). The list pages
+  // its last save is in (save-queue.ts). The list pages
   // are dynamic and read fresh on every visit.
   if (sourceDeleted) redirect(STAGING_HREF)
   return { moved }

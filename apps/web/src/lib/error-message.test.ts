@@ -12,6 +12,13 @@ describe("errorMessage", () => {
     expect(errorMessage(new Error("Siden finnes ikke"), "Kunne ikke lagre")).toBe("Siden finnes ikke")
   })
 
+  it("falls back when the server hid the message, as it does in production", () => {
+    const hidden = new Error(
+      "An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details.",
+    )
+    expect(errorMessage(hidden, "Kunne ikke lagre")).toBe("Kunne ikke lagre")
+  })
+
   it("falls back when the thrown value is not an Error", () => {
     expect(errorMessage("nope", "Kunne ikke lagre")).toBe("Kunne ikke lagre")
   })

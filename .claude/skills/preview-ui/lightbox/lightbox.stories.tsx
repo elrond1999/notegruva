@@ -532,6 +532,7 @@ function StagingHost() {
   const [log, setLog] = useState("none");
   const area: StagingAreaData = {
     suggestions: [],
+    ignored: [],
     sections: [
       {
         batchId: "b1",
@@ -545,11 +546,11 @@ function StagingHost() {
       },
     ],
   };
-  const place = async (fileIds: string[], target: PlaceTarget) => {
+  const place = (fileIds: string[], target: PlaceTarget) => {
     setLeft((pages) => pages.filter((p) => !fileIds.includes(p.id)));
     const to = target.kind === "new" ? "new" : target.noteSetId;
     setLog(`${fileIds.join(",")} -> ${to}`);
-    return { noteSetId: to };
+    return to;
   };
   return (
     <>
@@ -561,8 +562,8 @@ function StagingHost() {
           { id: "gf", title: "Goddess of Fire", arranger: null },
         ]}
         onPlace={place}
-        onAccept={async () => ({ ok: true as const })}
-        onDismiss={async () => undefined}
+        onAccept={() => undefined}
+        onDismiss={() => undefined}
         lightbox={(props) => <Lightbox {...props} />}
       />
       {createPortal(
