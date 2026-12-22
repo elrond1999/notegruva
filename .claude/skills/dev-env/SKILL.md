@@ -86,6 +86,9 @@ they are. For the one above:
 - Run the tests on this version: the upper layer never ran without the skipped one before.
 - When the lower layers are on `main`, rebase once more, onto `origin/main`. It is a pushed branch, so the
   force-push needs the owner's OK. Write down what the skipped layer needs if it comes back.
+- Point the PR at `main` (`gh pr edit <n> --base main`) before the push, not after. A push while the PR conflicts
+  with its old base starts no checks, and a new base starts none either. The PR then says `CLEAN` with no check
+  run at all, so look at `gh pr checks <n>` before merging. The next push starts them.
 
 Before merging PRs whose checks ran on an older `main`, test them together: `git switch --detach origin/main`,
 `git merge --no-edit origin/<top branch>`, build, type check, tests. Then switch back; nothing is pushed.
