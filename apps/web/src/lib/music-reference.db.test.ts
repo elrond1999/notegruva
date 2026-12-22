@@ -8,7 +8,7 @@ import { createId } from "@/lib/ids"
 import { connectTestDb, disconnectTestDb, hasTestDb, resetDb } from "@/test/db"
 import { readWaitingPages, seedMusicBatch, type SeededBatch, type Tune } from "@/test/music-batch"
 
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))
 const getOrgFeatureFlags = vi.fn(async (): Promise<ReadonlySet<string>> => new Set(["music"]))

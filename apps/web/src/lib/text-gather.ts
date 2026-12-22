@@ -51,6 +51,7 @@ import { contentChangedAt, isCurrent } from "@/lib/note-set-status"
 import { reviewedSetIds } from "@/lib/note-set-review-sql"
 import { readPageEvidence } from "@/lib/staged-page-evidence"
 import { isSyncLocked } from "@/lib/sync-lock"
+import { pagesCanMove } from "@/lib/page-move-plan"
 
 interface IndexedPage {
   id: string
@@ -110,6 +111,7 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
         title: noteSets.title,
         ingestTitle: noteSets.ingestTitle,
         pipelineStatus: noteSets.pipelineStatus,
+        analyzedAt: noteSets.analyzedAt,
         pagesAddedAt: noteSets.pagesAddedAt,
         externalIngestStatus: noteSets.externalIngestStatus,
         externalIngestedAt: noteSets.externalIngestedAt,
@@ -162,7 +164,7 @@ async function loadOrgPages(orgId: string): Promise<OrgPages> {
           const changedAt = contentChangedAt(s.pagesAddedAt, own?.latest ?? null)
           const blocked: GatherBlock | null = isSyncLocked(s.externalIngestStatus)
             ? "uploading"
-            : s.pipelineStatus !== "done" && s.pipelineStatus !== "failed"
+            : !pagesCanMove(s)
               ? "processing"
               : s.externalIngestStatus === "done" && isCurrent(s.externalIngestedAt, changedAt)
                 ? "published"
@@ -516,11 +518,11 @@ export async function loadUndoableGather(orgId: string, noteSetId: string): Prom
   const titleOf = new Map(titles.map((t) => [t.id, t.title ?? t.ingestTitle]))
   const set = await db.query.noteSets.findFirst({
     where: eq(noteSets.id, noteSetId),
-    columns: { pipelineStatus: true },
+    columns: { pipelineStatus: true, analyzedAt: true },
   })
   return {
     id: gather.id,
-    ready: set?.pipelineStatus === "done" || set?.pipelineStatus === "failed",
+    ready: set !== undefined && pagesCanMove(set),
     moved: gather.pages.length,
     unsorted: gather.pages.filter((p) => p.fromNoteSetId === null).length,
     from: [...perSet].map(([id, count]) => ({ title: titleOf.get(id) ?? "Uten tittel", count })),

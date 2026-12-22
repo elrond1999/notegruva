@@ -1,5 +1,17 @@
 import { describe, it, expect } from "vitest"
-import { planPageMove } from "./page-move-plan.js"
+import { pagesCanMove, planPageMove } from "./page-move-plan.js"
+
+describe("pagesCanMove", () => {
+  it("lets pages move from the first result on, also while the set is analyzed again", () => {
+    const analyzedAt = new Date()
+    for (const pipelineStatus of ["file_processing", "deduping", "analyzing", "storing"]) {
+      expect(pagesCanMove({ pipelineStatus, analyzedAt: null })).toBe(false)
+      expect(pagesCanMove({ pipelineStatus, analyzedAt })).toBe(true)
+    }
+    // A set whose first analysis failed has no result, but nobody is on it.
+    expect(pagesCanMove({ pipelineStatus: "failed", analyzedAt: null })).toBe(true)
+  })
+})
 
 describe("planPageMove", () => {
   const pages = [

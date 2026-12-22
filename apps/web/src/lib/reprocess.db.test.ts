@@ -6,7 +6,7 @@ import { files, noteSets, stageRuns } from "../db/schema.js"
 // Phase 2 itself is not under test.
 vi.mock("@/lib/run-dedupe", () => ({ runDedupe: vi.fn(async () => {}) }))
 const kickReadyCheck = vi.fn()
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck }))
 
 const { abortNoteSetProcessing, rerunNoteSetPipeline } = await import("./reprocess.js")
 

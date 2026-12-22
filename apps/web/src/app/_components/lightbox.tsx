@@ -1796,7 +1796,6 @@ export function Lightbox({
   coverFileId,
   onPipelineRestart,
   onMovePage,
-  moveOverLightbox = false,
   onMovePageToStaging,
   selection,
   voicePicker,
@@ -1810,13 +1809,11 @@ export function Lightbox({
   noteSetId?: string;
   coverFileId?: string | null;
   onPipelineRestart?: () => void;
-  /** "Flytt til annet notesett…" in the page menu. The lightbox closes first,
-   *  so the host's set picker opens on top of the page, not under this
-   *  overlay. */
+  /** "Flytt til annet notesett…" in the page menu. The host's set picker
+   *  opens over the lightbox, which stays open: the page leaves the host's
+   *  list after the pick, and the next one takes its place
+   *  (use-lightbox-focus.ts). */
   onMovePage?: (pageId: string) => void;
-  /** The staging area's picker opens over the lightbox instead, so the
-   *  reviewer stays on the page and goes on to the next one after the move. */
-  moveOverLightbox?: boolean;
   /** A tick for the page on screen, the same tick as on the host's grid
    *  (lightbox-selection.ts). The staging area passes it; a set's page does
    *  not, and has no tick here. X or Space ticks too. */
@@ -1824,7 +1821,8 @@ export function Lightbox({
   /** "Flytt til usorterte" in the page menu, under the item above: the page
    *  (and its other versions) goes to the staging area, as the bar's
    *  "Flytt til usorterte" does for ticked pages. Only on a set's page; the
-   *  staging area's own lightbox leaves it out. The lightbox closes first. */
+   *  staging area's own lightbox leaves it out. The lightbox stays open on
+   *  the next page. */
   onMovePageToStaging?: (pageId: string) => void;
   /** "Velg stemme" above the verdicts of a page with no voice, and "Flytt til
    *  annen stemme…" in the page menu (docs/use-cases.md, UC-6). The list of
@@ -2934,17 +2932,13 @@ export function Lightbox({
                     if (!editedImages.has(variant.id)) setEditingVariant(variant);
                   }}
                   onMove={
-                    onMovePage
-                      ? (variant) => {
-                          if (!moveOverLightbox) handleClose();
-                          onMovePage(variant.id);
-                        }
-                      : undefined
+                    onMovePage ? (variant) => onMovePage(variant.id) : undefined
                   }
                   onMoveToStaging={
                     onMovePageToStaging
                       ? (variant) => {
-                          handleClose();
+                          // The set goes with its last page: nothing to stay on.
+                          if (items.length === 1) handleClose();
                           onMovePageToStaging(variant.id);
                         }
                       : undefined

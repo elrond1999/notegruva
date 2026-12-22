@@ -107,16 +107,14 @@ export function MetadataHeader({
   };
 
   useEffect(() => {
-    if (!userEdited.title && initialTitle != null) {
-      setTitle(initialTitle);
-    }
+    if (!userEdited.title) setTitle(initialTitle ?? '');
   }, [initialTitle, userEdited.title]);
 
   useEffect(() => {
     setCredits((prev) => {
       const next = { ...prev };
       for (const field of CREDIT_ORDER) {
-        if (!userEdited[field] && initialByField[field] != null) {
+        if (!userEdited[field]) {
           next[field] = arrayToString(initialByField[field]);
         }
       }

@@ -7,7 +7,7 @@ import { files, musicMatches, omrJobs } from "@/db/schema"
 import { connectTestDb, disconnectTestDb, hasTestDb, resetDb, seedFile, seedNoteSet } from "@/test/db"
 import { readWaitingPages, seedMusicBatch } from "@/test/music-batch"
 
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))
 vi.mock("@/lib/auth", () => ({ getOrgFeatureFlags: vi.fn(async () => new Set(["music"])) }))

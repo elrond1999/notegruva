@@ -4,7 +4,7 @@ import { hasTestDb, connectTestDb, disconnectTestDb, resetDb, seedFile, seedNote
 import { files, noteSets, stageRuns } from "../db/schema.js"
 
 // The kick reaches no worker: what a move leaves behind is the test.
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: async () => {} }))
 
 const { claimWaitingSets, createWaitingSetTaker, findWaitingSets, WAITING_SET_MS } = await import("./waiting-sets.js")
@@ -39,7 +39,7 @@ describe.skipIf(!hasTestDb)("sets that wait for their analysis (DB integration)"
     const db = connectTestDb()
     const id = await seedWaiting(ago + 60, { pipelineStatus: "done" })
     await seedFile({ noteSetId: id, status: "done", withStages: true, sortOrder: 1 })
-    await db.update(stageRuns).set({ status: "done" }).where(eq(stageRuns.noteSetId, id))
+    await db.update(stageRuns).set({ status: "done", updatedAt: secondsAgo(ago + 60) }).where(eq(stageRuns.noteSetId, id))
     await db.update(files).set({ updatedAt: secondsAgo(ago + 60) }).where(eq(files.noteSetId, id))
     for (const stage of ["dedupe", "analyze", "store"]) {
       await db.insert(stageRuns).values({
@@ -67,6 +67,26 @@ describe.skipIf(!hasTestDb)("sets that wait for their analysis (DB integration)"
     expect(await claimWaitingSets()).toEqual([])
     const taken = await claimWaitingSets({ now: later(WAITING_SET_MS + 1_000) })
     expect(taken.map((s) => s.noteSetId).sort()).toEqual([source, target].sort())
+  })
+
+  it("counts the wait from the last of several moves", async () => {
+    const db = connectTestDb()
+    const source = await seedAnalyzed()
+    const [page] = await db.select({ id: files.id }).from(files).where(eq(files.noteSetId, source))
+    await movePages("test-org", source, [page.id], { kind: "existing", noteSetId: await seedAnalyzed() })
+    // The next move came 4 s later. It changed no page that stayed behind.
+    await db.update(noteSets).set({ abortRequested: later(4_000), updatedAt: secondsAgo(60) }).where(eq(noteSets.id, source))
+
+    const at = (ms: number) => findWaitingSets({ idleMs: WAITING_SET_MS, now: later(ms), only: [source] })
+    expect(await at(6_000)).toEqual([])
+    expect(await at(10_000)).toHaveLength(1)
+  })
+
+  it("does not take a set because a person changed a page", async () => {
+    const id = await seedAnalyzed()
+    await connectTestDb().update(noteSets).set({ pipelineStatus: "file_processing" }).where(eq(noteSets.id, id))
+    await connectTestDb().update(files).set({ updatedAt: secondsAgo(60) }).where(eq(files.noteSetId, id))
+    expect(await findWaitingSets({ idleMs: 0 })).toEqual([])
   })
 
   it("gives a set to one worker only, however many look at once", async () => {

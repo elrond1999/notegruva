@@ -897,6 +897,15 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "music_reference" jsonb`)
     await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "music_reference_step" text`)
 
+    // When the set last got a finished analysis (lib/set-draft.ts). A set that
+    // was analyzed before the column existed counts from the end of that run.
+    await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "analyzed_at" timestamp with time zone`)
+    await db.execute(sql`UPDATE "note_sets" SET "analyzed_at" = "updated_at"
+      WHERE "analyzed_at" IS NULL AND "pipeline_status" = 'done'`)
+
+    // The version of a page a member picked with "Bruk denne" (lib/page-review.ts).
+    await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "version_picked_at" timestamp with time zone`)
+
     // A page of the full score, apart from the instrument list (`overview`):
     // docs/spec.md, *Score pages and instrument lists*.
     await db.execute(sql`ALTER TYPE "page_category" ADD VALUE IF NOT EXISTS 'score'`)

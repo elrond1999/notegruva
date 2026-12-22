@@ -229,3 +229,17 @@ export function orderSetPages(
   }
   return ordered.flatMap((p) => [p, ...(versionsOf.get(p.id) ?? [])]);
 }
+
+/**
+ * The place in the list a lightbox shows. That of the page it is on; when the
+ * page has left the list (moved to another set), whatever sits at its old
+ * place now, which is the next page, or the last one when it was last.
+ */
+export function focusedIndex(
+  pages: readonly { id: string }[],
+  pageId: string | null,
+  lastIndex: number,
+): number {
+  const found = pageId === null ? -1 : pages.findIndex((p) => p.id === pageId);
+  return found >= 0 ? found : Math.max(0, Math.min(lastIndex, pages.length - 1));
+}

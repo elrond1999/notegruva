@@ -7,6 +7,7 @@
 import { and, eq } from "drizzle-orm"
 import { sameTitle, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
 import { db } from "@/db/index"
+import type { DbOrTx } from "@/lib/move-once"
 import { noteSets } from "@/db/schema"
 
 export const TYPED_FIELDS = ["title", "composer", "lyricist", "arranger", "recordingArtist"] as const
@@ -75,9 +76,10 @@ export async function saveAnalyzedMetadata(
   noteSetId: string,
   orgId: string,
   output: Pick<AnalyzeStageOutput, "title" | "credits" | "metadata">,
+  on: DbOrTx = db,
 ): Promise<void> {
   const where = and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId))
-  await db.transaction(async (tx) => {
+  await on.transaction(async (tx) => {
     // Locked, so a title typed while the analysis ends is seen here or saved after.
     const [stored] = await tx
       .select({ title: noteSets.title, ingestTitle: noteSets.ingestTitle, typedFields: noteSets.typedFields })

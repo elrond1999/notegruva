@@ -89,6 +89,8 @@ export function useNoteSetState(
   onPipelineComplete?: () => void,
   /** Render the page again on the server: pages were added, or the set moved to another phase. */
   onRefresh?: () => void,
+  /** The set has a result, which it keeps while it is analyzed again. */
+  hasResult = false,
 ): NoteSetState {
   const [jobs, setJobs] = useState<SplitJob[]>([])
   // Seed with non-terminal server pages so polling resumes after page reload
@@ -140,6 +142,8 @@ export function useNoteSetState(
   pipelineActiveRef.current = pipelineActive
   const onPipelineCompleteRef = useRef(onPipelineComplete)
   onPipelineCompleteRef.current = onPipelineComplete
+  const hasResultRef = useRef(hasResult)
+  hasResultRef.current = hasResult
   const onRefreshRef = useRef(onRefresh)
   onRefreshRef.current = onRefresh
   // A set with no pages that stays empty stops asking (see EMPTY_SET_TICKS);
@@ -226,6 +230,7 @@ export function useNoteSetState(
         uploading,
         lastPhase,
         phase: progress.pipelineStatus,
+        hasResult: hasResultRef.current,
       })
       lastPhase = progress.pipelineStatus
       if (reason === "phase") {

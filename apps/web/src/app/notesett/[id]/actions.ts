@@ -514,30 +514,12 @@ export async function updatePageCategory(
     (category === "overview" && previousCategory !== "overview") ||
     (category !== "overview" && previousCategory === "overview")
 
+  await refreshVoiceSummary(file.noteSetId)
   if (overviewChanged) {
-    // Clear auto-assigned categories on other files (preserve manual)
-    await db
-      .update(files)
-      .set({
-        pageCategory: null,
-        pageCategorySource: null,
-        assignedInstrument: null,
-        assignedInstrumentSource: null,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(files.noteSetId, file.noteSetId),
-          sql`${files.id} != ${fileId}`,
-          sql`(${files.pageCategorySource} IS NULL OR ${files.pageCategorySource} = 'auto')`,
-        ),
-      )
-
     await db
       .update(noteSets)
       .set({ pipelineStatus: "file_processing", updatedAt: new Date() })
       .where(eq(noteSets.id, file.noteSetId))
-
 
     // Fire-and-forget: re-run the note-set pipeline
     const { rerunNoteSetPipeline } = await import("@/lib/reprocess")
@@ -548,7 +530,6 @@ export async function updatePageCategory(
     return { reanalysisTriggered: true }
   }
 
-  await refreshVoiceSummary(file.noteSetId)
   return { reanalysisTriggered: false }
 }
 

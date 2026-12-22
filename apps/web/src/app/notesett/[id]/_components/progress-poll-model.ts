@@ -45,7 +45,9 @@ export type RefreshReason = "pages" | "phase"
  * expensive request: only when pages were added or removed (a PDF split, an
  * upload from another tab, a move) or the set moved to another phase. While
  * this tab uploads, its own new pages arrive through the upload, so a count
- * change then is not a reason.
+ * change then is not a reason. A set that has a result shows that one until
+ * the new one is stored, so its phases change nothing on the page but the
+ * step, which the answer itself carries.
  */
 export function refreshReason(input: {
   knownPageCount: number
@@ -53,8 +55,10 @@ export function refreshReason(input: {
   uploading: boolean
   lastPhase: string | null
   phase: string
+  hasResult: boolean
 }): RefreshReason | null {
   if (!input.uploading && input.serverPageCount !== input.knownPageCount) return "pages"
+  if (input.hasResult) return null
   if (input.lastPhase != null && input.phase !== input.lastPhase && !isTerminalPipeline(input.phase)) {
     return "phase"
   }

@@ -142,6 +142,7 @@ export default async function NoteSetPage({
     extract: extractMap.get(f.id) ?? null,
     assignedInstrument: f.assignedInstrument as { name: string; key: string; voice: number; clef?: string; part?: string; group?: string; pageIndex?: number } | null,
     isNew: previousOpened != null && createdAt > previousOpened,
+    sinceResult: noteSet.analyzedAt != null && createdAt > noteSet.analyzedAt,
   }))
 
   // Synced, then given pages by batch sorting: the archive is behind. Count
@@ -192,6 +193,7 @@ export default async function NoteSetPage({
         ),
         voiceNames: readVoiceNames(noteSet.voiceNames),
         pipelineStatus: noteSet.pipelineStatus,
+        analyzed: noteSet.analyzedAt != null,
         externalIngestStatus: noteSet.externalIngestStatus,
         // The check before an upload is stored, so a page opened while it
         // runs or waits for an answer shows it (lib/external/sync-check.ts).

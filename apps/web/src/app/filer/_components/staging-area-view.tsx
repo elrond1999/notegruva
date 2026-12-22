@@ -39,8 +39,6 @@ export interface StagingLightboxProps {
   onClose: () => void
   onNavigate: (index: number) => void
   onMovePage: (pageId: string) => void
-  /** The picker opens over the lightbox, which stays open. */
-  moveOverLightbox: true
   /** The grid's tick, also in the lightbox. */
   selection: LightboxSelection
 }
@@ -620,7 +618,6 @@ export function StagingAreaView({
             onClose: () => setOpenId(null),
             onNavigate: (i) => setOpenId(ids[i] ?? null),
             onMovePage: (id) => setPickerFor({ ids: [id], candidateIds: [] }),
-            moveOverLightbox: true,
             selection: {
               isSelected: multi.isSelected,
               toggle: (id) => multi.toggle(id),

@@ -17,7 +17,7 @@ vi.mock("@workos-inc/authkit-nextjs", () => ({ withAuth: vi.fn(async () => ({ us
 const executeExtractStage = vi.fn(async () => ({ ocrText: "Trumpet 1", lines: [] }))
 vi.mock("@notegruva/core/pipeline/stages/extract-stage", () => ({ executeExtractStage }))
 const kickProcessing = vi.fn(async () => ({ mode: "idle", pending: 0 }))
-vi.mock("@/lib/ingest-kick", () => ({ kickProcessing }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickProcessing }))
 const runDedupe = vi.fn(async () => {})
 vi.mock("@/lib/run-dedupe", () => ({ runDedupe }))
 
