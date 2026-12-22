@@ -368,6 +368,18 @@ answer, not a bug. Driving it like a printer → `.claude/skills/validate-sftp-i
 
 ## Running the production server file (`server.ts`) without touching production
 
+**As a `web` machine: `.claude/skills/dev-env/local-web.sh [--slow] ['<command, uses $BASE>']`** (2026-12-22).
+It starts its own throwaway Postgres, boots `server.ts` with made-up WorkOS values, prints when
+`/api/health/ready` says yes and how fast the first requests are, runs the command, and stops everything. It
+aborts unless the boot log says local Postgres. Signed out, so pages answer 307. To see the login cookies in
+that 307, send `sec-fetch-dest: document` and `accept: text/html`; without them WorkOS sets none.
+
+**After an edit of `server.ts`, run `.claude/skills/dev-env/check-server-types.sh`.** `tsc --noEmit` and CI
+leave that file out. On 2026-12-22 it reports one old error (`startMachineLifetime(process.env, …)`, TS2559),
+harmless at run time.
+
+By hand, for another role:
+
 To prove how a machine starts and stops (2026-11-24, the max-lifetime stop). Next loads
 `.env.local` in production mode too, and that file holds the production database, so a
 boot would run the schema sync and the sync queue there. After `next build`, from `apps/web`:
@@ -420,10 +432,22 @@ is accepted (2026-11-19); do not try to read the key out of a running machine.
 - `fly-replay: elsewhere=true` wakes a sleeping machine (9 s). `instance=<id>` of a machine that is gone gives
   up after `timeout`.
 
-To try such a thing again: a small Node stand-in that listens after 6 s and is ready after 14 s, the same
-`fly.toml` services, one machine of each group stopped, and a probe that asks every 250 ms. Run the probe on a
-machine inside Fly (`fly machine run node:22-alpine sleep 7200`, then `fly ssh console`): about 35 new
-connections a second from the laptop got its address blocked for that app. Destroy the app after.
+To try such a thing again, use `fly-trial/` beside this file. It makes an app on Fly, so ask first. Copy the
+folder to the scratchpad and run `bash up.sh` there: a stand-in server (`server.js`: listens after 6 s, ready
+after 14 s, `/ready`, `/alive`, a file per version), two `web` and two `worker` machines, and a machine to run
+the probes on. Then:
+
+- `bash ids.sh`: the machines with group, state and image. Stop one per group for the state production is in.
+- `echo v2 > version.txt; bash deploy-bluegreen.sh`: the deploy `fly-deploy.yml` does.
+- `bash remote.sh probe.mjs <url>/ 110`: a request every 250 ms; lists slow and failed ones. Start it in the
+  background before the deploy.
+- `bash remote.sh tabs.mjs <url> 110 yes|no`: opens pages like a browser, with or without the page cookie,
+  and counts missing files.
+- `bash remote.sh cold.mjs <url>/`: a first visit while every web machine sleeps.
+
+Run the probes with `remote.sh`, not from the laptop: about 35 new connections a second got the laptop's
+address blocked for that app. The scripts are the ones used on 2026-12-22, except `up.sh`, which puts the
+set-up commands of that day in one file and has not been run as a whole. Destroy the app after.
 
 **Images from the real (private) bucket in a throwaway run** (2026-12-14, to check signed image links): seed with `DEFAULT_STORAGE_MODE=remote BLOB_PATH_PREFIX=<test prefix>` and the AWS vars from `.env.local`, and start the app with the same two; `seed-fake-upload-set.mts` then puts its blank pages in the bucket under that prefix, not `production`. Load the AWS vars in a bash script with `set -a; eval "$(grep -E '^(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|S3_BUCKET|S3_REGION)=' .env.local)"; set +a`: macOS bash 3.2 silently loads nothing from `source <(...)`, and the S3 client then fails with "Resolved credential object is not valid".
 
