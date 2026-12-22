@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  focusedIndex,
   buildRenderedItems,
   flattenDuplicateChains,
   orderSetPages,
@@ -246,6 +247,21 @@ describe("voicePickTarget", () => {
   it("moves the page when the hidden version on screen was picked for use", () => {
     // "Bruk denne", not yet stored: the version is the page now.
     expect(voicePickTarget(item, trb2, true).id).toBe("trb-1");
+  });
+});
+
+describe("focusedIndex", () => {
+  const pages = ["a", "b", "c"].map((id) => ({ id }));
+  const without = (id: string) => pages.filter((p) => p.id !== id);
+
+  it("follows the page when the list is ordered anew", () => {
+    expect(focusedIndex([...pages].reverse(), "a", 0)).toBe(2);
+  });
+
+  it("goes to the next page when the page leaves the list, or to the last one left", () => {
+    expect(without("b")[focusedIndex(without("b"), "b", 1)].id).toBe("c");
+    expect(without("c")[focusedIndex(without("c"), "c", 2)].id).toBe("b");
+    expect(focusedIndex([], "a", 0)).toBe(0);
   });
 });
 

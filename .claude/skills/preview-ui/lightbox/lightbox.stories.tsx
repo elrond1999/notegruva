@@ -272,10 +272,10 @@ function SetHost({
   start: string;
   approved?: string[];
   /** Wire "Flytt til annet notesett…" and "Flytt til usorterte" as the set's
-   *  page does (note-set-detail.tsx): the lightbox closes, then the real set
-   *  picker opens for that page, or the page goes straight to the staging
-   *  area. Either takes the page (and its versions) out of the set, and the
-   *  line top left says where it went. */
+   *  page does (note-set-detail.tsx): the real set picker opens over the
+   *  lightbox, or the page goes straight to the staging area. Either takes
+   *  the page (and its versions) out of the set and leaves the lightbox open
+   *  on the next one. The line top left says where it went when it is closed. */
   move?: boolean;
   /** Give the voices real headings and the ✎ (a rename is kept by the story). */
   named?: boolean;
@@ -313,11 +313,15 @@ function SetHost({
         (window as { __swapAnswerMs?: number }).__swapAnswerMs ?? 600,
       );
     };
+    // A new analysis that puts the pages in another order.
+    const onAnalysis = () => setScans_((s) => s.map((p, i) => ({ ...p, sortOrder: s.length - i })));
     window.addEventListener("stub-verdict", on);
     window.addEventListener("stub-swap", onSwap);
+    window.addEventListener("stub-analysis", onAnalysis);
     return () => {
       window.removeEventListener("stub-verdict", on);
       window.removeEventListener("stub-swap", onSwap);
+      window.removeEventListener("stub-analysis", onAnalysis);
     };
   }, []);
   const stripPages = orderSetPages(withGroups(scans), []);
@@ -339,6 +343,7 @@ function SetHost({
         setMoveFor(null);
       }}
       onPickNew={async () => {
+        setScans_((all) => all.filter((p) => p.id !== moveFor && p.duplicateOfId !== moveFor));
         setMoved(`${moveFor} to a new set`);
         setMoveFor(null);
       }}
@@ -434,6 +439,7 @@ function SetHost({
             : undefined
         }
       />
+      {moveDialog}
       {newVoiceName !== null && (
         <NewVoiceDialog
           pageName="loose"

@@ -38,8 +38,8 @@ export interface DedupePage {
   id: string
   /**
    * A link the reset before this run kept: the copy was already a version of
-   * a page when a person marked that page (clearDuplicateLinks in
-   * note-set-ready.ts). It sits the stage out and stays that page's version;
+   * a page when a person marked that page (clearAutomaticValues in
+   * set-draft.ts). It sits the stage out and stays that page's version;
    * on its own it could come back as a page, or take the page's place.
    */
   duplicateOfId: string | null
@@ -47,6 +47,8 @@ export interface DedupePage {
   ignoredByHand: boolean
   /** When a member approved this version, or null. */
   approvedAtMs: number | null
+  /** When a member picked this version with "Bruk denne", or null/absent. */
+  pickedAtMs?: number | null
   /** The scanner cut the page off (`files.scan_cut`). */
   cut: boolean
   /** Pencil stroke pixels on the scan (`files.pencil_marks`), or null/absent
@@ -190,10 +192,13 @@ export function buildDedupeInputs(
   //
   // A version a member approved (lib/page-verdict.ts) goes first of all, the
   // latest approval first: the member chose that scan for the page, and a
-  // re-run must not hand the page to a scan nobody looked at.
+  // re-run must not hand the page to a scan nobody looked at. A version a
+  // member picked ("Bruk denne") and did not approve comes right after, the
+  // latest pick first, for the same reason.
   const byId = new Map(pages.map((p) => [p.id, p]))
   const tier = (id: string) => (byId.get(id)?.ignoredByHand ? 1 : byId.get(id)?.approvedAtMs != null ? -1 : 0)
   const approvedAt = (id: string) => byId.get(id)?.approvedAtMs ?? 0
+  const pickedAt = (id: string) => byId.get(id)?.pickedAtMs ?? 0
   // After the parsed-instrument key, a page the scanner cut off (docs/spec.md,
   // *Scan check*) goes after a copy it did not cut: the cut one lacks what
   // the other shows. Not before that key: a cut copy that kept its header
@@ -216,6 +221,8 @@ export function buildDedupeInputs(
     if (aTier !== bTier) return aTier - bTier
     const byApproval = approvedAt(b.fileId) - approvedAt(a.fileId)
     if (byApproval !== 0) return byApproval
+    const byPick = pickedAt(b.fileId) - pickedAt(a.fileId)
+    if (byPick !== 0) return byPick
     const aHas = a.instruments && a.instruments.length > 0 ? 0 : 1
     const bHas = b.instruments && b.instruments.length > 0 ? 0 : 1
     if (aHas !== bHas) return aHas - bHas
@@ -233,14 +240,14 @@ export function buildDedupeInputs(
 /**
  * What ranks a copy before the clipped-text key (docs/spec.md, *Dedupe*:
  * **Clipped copies lose canonical**), as `buildDedupeInputs` sorts: ignored by
- * hand, approved, an instrument read, cut by the scanner. A clipped copy may
+ * hand, approved, picked, an instrument read, cut by the scanner. A clipped copy may
  * only be replaced by one with the same key, so a member's pick, a readable
  * label and a whole scan still decide first.
  */
 export function rankBeforeClipped(page: DedupePage, input: DedupeFileInput | undefined): string {
   const tier = page.ignoredByHand ? 1 : page.approvedAtMs != null ? -1 : 0
   const read = input?.instruments && input.instruments.length > 0 ? 1 : 0
-  return `${tier}|${page.approvedAtMs ?? ""}|${read}|${page.cut ? 1 : 0}`
+  return `${tier}|${page.approvedAtMs ?? ""}|${page.pickedAtMs ?? ""}|${read}|${page.cut ? 1 : 0}`
 }
 
 /**

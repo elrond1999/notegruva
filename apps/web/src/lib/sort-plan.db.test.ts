@@ -4,7 +4,8 @@ import { files, ingestBatches, noteSets } from "@/db/schema"
 import { connectTestDb, disconnectTestDb, hasTestDb, resetDb, seedFile, seedNoteSet } from "@/test/db"
 
 const kickReadyCheck = vi.fn()
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck, kickProcessing: vi.fn() }))
+const analyzeWhenStill = vi.fn<(ids: string[], orgId: string) => void>()
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill, kickReadyCheck, kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 
 const { applySortPlan, parseSortPlan, sortPlanState } = await import("@/lib/sort-plan")
@@ -35,6 +36,7 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
   afterAll(async () => disconnectTestDb())
   beforeEach(async () => {
     kickReadyCheck.mockReset()
+    analyzeWhenStill.mockReset()
     await resetDb()
   })
 
@@ -76,6 +78,7 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
     const [left] = await db.select().from(noteSets).where(eq(noteSets.id, mixed.id))
     expect(left.pipelineStatus).toBe("file_processing")
     expect(kickReadyCheck.mock.calls.map(([id]) => id)).not.toContain(mixed.id)
+    expect(analyzeWhenStill).not.toHaveBeenCalled()
 
     // The new set is not analyzed yet, so its title waits.
     expect(await sortPlanState(ORG, plan)).toMatchObject({ retitle: [], titlesWaiting: 1 })

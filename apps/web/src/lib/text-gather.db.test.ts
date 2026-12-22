@@ -7,9 +7,8 @@ import type { GatherRequest } from "./text-gather-types.js"
 // The pages, the match and the moves are real; only the analysis they start
 // and the plan check (WorkOS) are stand-ins.
 const kickReadyCheck = vi.fn()
-const rerunNoteSetPipeline = vi.fn<(id: string, orgId: string) => Promise<void>>(async () => {})
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck }))
-vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline }))
+const analyzeWhenStill = vi.fn<(ids: string[], orgId: string) => void>()
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill, kickReadyCheck }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: async () => {} }))
 
 const { countGather, gatherPages, loadGatherLines, loadUndoableGather, undoGather } = await import("./text-gather.js")
@@ -24,12 +23,12 @@ describe.skipIf(!hasTestDb)("gathering pages by a line of text", () => {
   afterAll(() => disconnectTestDb())
   beforeEach(async () => {
     kickReadyCheck.mockReset()
-    rerunNoteSetPipeline.mockReset()
+    analyzeWhenStill.mockReset()
     await resetDb()
   })
 
   const seedSet = (title: string, overrides: Partial<typeof noteSets.$inferInsert> = {}) =>
-    seedNoteSet({ orgId: ORG, title, pipelineStatus: "done", storageMode: "local", ...overrides })
+    seedNoteSet({ orgId: ORG, title, pipelineStatus: "done", analyzedAt: new Date(), storageMode: "local", ...overrides })
 
   /** A holder of unsorted pages. */
   async function seedHolder(overrides: Partial<typeof ingestBatches.$inferInsert> = {}) {
@@ -126,7 +125,7 @@ describe.skipIf(!hasTestDb)("gathering pages by a line of text", () => {
     for (const [title, over] of [
       ["Reviewed", {}],
       ["Uploading", { externalIngestStatus: "running" as const }],
-      ["Running", { pipelineStatus: "analyzing" as const }],
+      ["Running", { pipelineStatus: "analyzing" as const, analyzedAt: null }],
     ] as const) {
       const other = await seedSet(title, over)
       await seedPage(other, "Mambo")
@@ -206,13 +205,11 @@ describe.skipIf(!hasTestDb)("gathering pages by a line of text", () => {
     ])
     for (const id of [stray, loose, copy]) expect(await setOf(id)).toBe(set)
     expect(await setOf(stays)).toBe(other)
-    expect(rerunNoteSetPipeline.mock.calls).toEqual([[other, ORG]])
+    expect(analyzeWhenStill.mock.calls).toEqual([[[other, set], ORG]])
 
     // The analysis finds that a page of the set is a copy of a gathered one.
     await connectTestDb().update(files).set({ duplicateOfId: stray }).where(eq(files.id, open))
 
-    await expect(undoGather(ORG, set, (await loadUndoableGather(ORG, set))?.id ?? "")).rejects.toThrow("ferdig behandlet")
-    await connectTestDb().update(noteSets).set({ pipelineStatus: "done" }).where(eq(noteSets.id, set))
     const undoable = await loadUndoableGather(ORG, set)
     expect(undoable).toMatchObject({ moved: 3, unsorted: 2, from: [{ title: "Polar Express", count: 1 }] })
     await undoGather(ORG, set, undoable?.id ?? "")

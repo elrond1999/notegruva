@@ -17,6 +17,15 @@ export interface PageMovePlan {
 }
 
 /**
+ * Whether pages may leave or enter the set: from its first finished analysis
+ * on, also while it is analyzed again, or when it failed. Before that its pages
+ * are still being sorted out, and there is nothing to pick from.
+ */
+export function pagesCanMove(set: { pipelineStatus: string; analyzedAt: Date | string | null }): boolean {
+  return set.analyzedAt !== null || set.pipelineStatus === "done" || set.pipelineStatus === "failed"
+}
+
+/**
  * A duplicate child is the same physical page as its primary, so it follows
  * the primary. A child picked without its primary moves alone and becomes a
  * primary of its own in the target; a link to a page left behind would point

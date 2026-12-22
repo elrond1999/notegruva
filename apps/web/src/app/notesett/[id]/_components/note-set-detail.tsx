@@ -38,6 +38,8 @@ import {
   summarizeVoices,
   type NoteSetStatusInput,
 } from "@/lib/note-set-status";
+import { mergeSetPages, pagesWithResult } from "./set-pages-model";
+import { isFinished } from "./progress-poll-model";
 import { FileGallery } from "./file-gallery";
 import { NoteSetPanel } from "./note-set-panel";
 import { CategoryView } from "./category-view";
@@ -124,6 +126,8 @@ interface NoteSetDetailProps {
     /** Voices a member renamed (lib/voice-names.ts). */
     voiceNames: VoiceNames;
     pipelineStatus: string;
+    /** An analysis has finished before: the set has a result to show. */
+    analyzed: boolean;
     externalIngestStatus: ExternalIngestStatus;
     /** The stored check before an upload, when one is open or just ended. */
     externalSyncCheck: SyncCheck | null;
@@ -189,6 +193,8 @@ interface NoteSetDetailProps {
     assignedInstrumentSource: AssignmentSource | null;
     updatedAt: number | null;
     isNew: boolean;
+    /** Came after the set's last result, so no analysis has placed it yet. */
+    sinceResult: boolean;
   }[];
 }
 
@@ -300,6 +306,7 @@ export function NoteSetDetail({
     noteSet.pipelineStatus as PipelineStatus,
     refreshPage,
     refreshPage,
+    noteSet.analyzed,
   );
 
   // This page in the tab's queue of small changes saved in the background
@@ -484,41 +491,13 @@ export function NoteSetDetail({
   }, [handleFilesDropped]);
 
 
-  // Merge server-fetched files with client-tracked pages
-  const clientPageIds = new Set(pages.map((p) => p.id));
-  const serverPages: PageEntry[] = initialFiles
-    .filter((f) => !clientPageIds.has(f.id))
-    .map((f) => ({
-      id: f.id,
-      name: f.originalName,
-      jobId: "",
-      images: f.images,
-      cleanStatus:
-        f.status === "done"
-          ? ("done" as const)
-          : f.status === "failed"
-            ? ("failed" as const)
-            : f.status === "processing"
-              ? ("cleaning" as const)
-              : ("queued" as const),
-      activeStage: (f.activeStage as FileStageName | null) ?? null,
-      duplicateOfId: f.duplicateOfId,
-      ignoredAt: f.ignoredAt,
-      rescanRequestedAt: f.rescanRequestedAt,
-    pageApprovedAt: f.pageApprovedAt,
-      hasOriginal: f.hasOriginal,
-      scanCut: f.scanCut,
-      extract: f.extract,
-      sortOrder: f.sortOrder,
-      pageCategory: f.pageCategory,
-      pageCategorySource: f.pageCategorySource,
-      assignedInstrument: f.assignedInstrument,
-      assignedInstrumentSource: f.assignedInstrumentSource,
-      fileSize: f.fileSize,
-      updatedAt: f.updatedAt ?? undefined,
-      analysis: f.cleanAnalysis as PageEntry["analysis"],
-      isNew: f.isNew,
-    }));
+  // The server's pages with what this tab knows since, and the last result on
+  // a page that is read again (set-pages-model.ts).
+  const { pages: knownPages, readAgain } = mergeSetPages(
+    initialPages,
+    pages,
+    new Set(noteSet.analyzed ? initialFiles.filter((f) => f.cleanedBlobUrl !== null).map((f) => f.id) : []),
+  );
 
   // Merge server + client pages. Group duplicates under their primary for
   // category/lightbox use, but also keep a flat list for the all-files gallery
@@ -529,7 +508,7 @@ export function NoteSetDetail({
   // from this.
   const shown = applyPatches<SetView>(
     {
-      pages: flattenDuplicateChains([...serverPages, ...pages]),
+      pages: flattenDuplicateChains(knownPages),
       coverFileId: noteSet.coverFileId,
       expectedInstruments: noteSet.expectedInstruments,
     },
@@ -574,15 +553,20 @@ export function NoteSetDetail({
   // FileGallery handles the ignored-visibility toggle itself).
   const galleryPages = merged.map(withGroup);
 
-  const allFilesDone =
-    allPages.length > 0 &&
-    allPages.every(
-      (p) => p.cleanStatus === "done" || p.cleanStatus === "failed",
-    );
+  const isRead = (p: PageEntry) => isFinished(p.cleanStatus) && !readAgain.has(p.id);
+  const allFilesDone = allPages.length > 0 && allPages.every(isRead);
 
   // Use client-side polled status when available, fall back to server-rendered status
   const effectiveStatus = (pipelineStatus ??
     noteSet.pipelineStatus) as PipelineStatus;
+  // From its first finished analysis on, the set can be reviewed at any time
+  // (docs/use-cases.md, *Guiding principle*): the voice table and the header
+  // show the last result while a new one is made. The status only decides the
+  // badge, the step line and the upload.
+  const hasResult = noteSet.analyzed || effectiveStatus === "done";
+
+  const onServer = new Set(initialFiles.map((f) => f.id));
+  const pagesSinceResult = new Set(initialFiles.filter((f) => f.sinceResult).map((f) => f.id));
 
   const hasContent = allPages.length > 0 || jobs.length > 0;
 
@@ -674,9 +658,13 @@ export function NoteSetDetail({
     ingest.ingestedAt != null &&
     (noteSet.externalIngestedAt == null || ingest.ingestedAt > noteSet.externalIngestedAt);
 
+  const resultPages = pagesWithResult(activePages, {
+    analyzing: hasResult && !pipelineDone,
+    isNew: (p) => pagesSinceResult.has(p.id) || !onServer.has(p.id),
+  });
   const validationSummary =
-    effectiveStatus === "done" && activePages.length > 0
-      ? computeVoiceValidationSummary(shown.expectedInstruments, activePages)
+    hasResult && resultPages.length > 0
+      ? computeVoiceValidationSummary(shown.expectedInstruments, resultPages)
       : null;
   // Page review over the pages that become files (the score and the voices):
   // the bar above the voice table, and the note under "Last opp alle stemmer".
@@ -685,9 +673,9 @@ export function NoteSetDetail({
     : { total: 0, approved: 0, rescan: 0 };
   // What the "Oversikt" button opens: what the voice list was checked
   // against, the instrument list, or the score when there is no list.
-  const listPages = activePages.filter((p) => p.pageCategory === "overview");
+  const listPages = resultPages.filter((p) => p.pageCategory === "overview");
   const overviewPages =
-    listPages.length > 0 ? listPages : activePages.filter((p) => p.pageCategory === "score");
+    listPages.length > 0 ? listPages : resultPages.filter((p) => p.pageCategory === "score");
   // What the lightbox's strip shows, wherever the lightbox is opened from.
   const stripPages = orderSetPages(
     galleryPages,
@@ -788,7 +776,7 @@ export function NoteSetDetail({
     ? {
         step,
         pages: {
-          done: allPages.filter((p) => p.cleanStatus === "done" || p.cleanStatus === "failed").length,
+          done: allPages.filter(isRead).length,
           total: allPages.length,
         },
       }
@@ -798,8 +786,9 @@ export function NoteSetDetail({
   // the banner offers it, and the upload waits for it.
   const editsPending = pipelineDone && noteSet.pendingImageEdits > 0;
   // Pages still coming in, being read or analysed (also again, while the set's
-  // own status says done): the upload button is left out, since the status
-  // line already says the set is not ready.
+  // own status says done): no upload. The button is left out until the first
+  // result, since the status line already says the set is not ready. After
+  // that it stays in place, disabled, so the header does not move.
   const stillProcessing = !pipelineDone || uploadInFlight || !allFilesDone;
   const ingestTooltip = stillProcessing
     ? "Vent til notesettet er ferdig behandlet"
@@ -811,12 +800,12 @@ export function NoteSetDetail({
           ? "Avgjør først hvor sidene hører hjemme"
           : null;
 
-  // Pages move only between settled sets: the move itself re-runs analysis
-  // on both, and a run in flight would be torn out from under it.
+  // Pages can move from the first result on, also while the set is analyzed
+  // again: the move stops that run, and both sets get a new one. The server
+  // asks the same (`pagesCanMove`, lib/page-move-plan.ts).
+  const firstRun = !hasResult && (pipelineActive || !allFilesDone);
   const moveDisabledReason =
-    pipelineActive || uploadInFlight || !allFilesDone
-      ? "Vent til notesettet er ferdig behandlet"
-      : null;
+    firstRun || uploadInFlight ? "Vent til notesettet er ferdig behandlet" : null;
   const canMovePages = moveDisabledReason === null;
   // "Flytt til annet notesett…" in the lightbox menu. Every lightbox of the
   // set gets it, wherever the page was opened from (cover, overview, voice
@@ -850,8 +839,9 @@ export function NoteSetDetail({
           run: () => movePagesToNoteSet(noteSet.id, fileIds, sent),
           onSaved: (result) => {
             setLastMove({ targetId: result.targetId, count: result.moved, isNew: target.kind === "new" });
-            // This set is analyzed again without the pages; poll until it settles.
-            startPipelinePolling("deduping");
+            // This set is analyzed again without the pages, a few seconds after
+            // the last move; poll until it settles.
+            startPipelinePolling("file_processing");
           },
         });
         return;
@@ -868,7 +858,7 @@ export function NoteSetDetail({
         setSelectedIds(new Set());
         setPickerFor(null);
         // This set is analyzed again without the pages; poll until it settles.
-        startPipelinePolling("deduping");
+        startPipelinePolling("file_processing");
         router.refresh();
       } finally {
         setMoveBusy(false);
@@ -906,7 +896,7 @@ export function NoteSetDetail({
           run: () => movePagesToStaging(noteSet.id, fileIds, pileId),
           onSaved: (result) => {
             setLastMove({ targetId: null, count: result.moved, isNew: false });
-            startPipelinePolling("deduping");
+            startPipelinePolling("file_processing");
           },
         });
         return;
@@ -919,7 +909,7 @@ export function NoteSetDetail({
         setLastMove({ targetId: null, count: result.moved, isNew: false });
         setMoveError(null);
         setSelectedIds(new Set());
-        startPipelinePolling("deduping");
+        startPipelinePolling("file_processing");
         router.refresh();
       } catch (err) {
         unstable_rethrow(err);
@@ -953,7 +943,7 @@ export function NoteSetDetail({
     }))
     .filter((piece) => piece.fileIds.length > 0);
   const showSplitSuggestion =
-    !splitHidden && suggestedPieces.length >= 2 && effectiveStatus === "done";
+    !splitHidden && suggestedPieces.length >= 2 && hasResult;
 
   // "Del opp": the other pieces leave at once and the split is saved behind.
   const splitSet = useCallback(async () => {
@@ -973,7 +963,7 @@ export function NoteSetDetail({
       onSaved: (results) => {
         setLastSplit(results);
         // This set is analyzed again with the largest piece; poll until it settles.
-        startPipelinePolling("deduping");
+        startPipelinePolling("file_processing");
       },
     });
   }, [noteSet.id, startPipelinePolling, saveInBackground, suggestedPieces]);
@@ -1035,7 +1025,7 @@ export function NoteSetDetail({
       onGathered={() => {
         // As after "Flytt til…": the set is analyzed again with the new pages.
         // `gatherIntoSet` answers with the page drawn again (revalidatePath).
-        startPipelinePolling("deduping");
+        startPipelinePolling("file_processing");
       }}
     >
     <FileDropzone onFilesDropped={handleFilesDropped}>
@@ -1076,7 +1066,7 @@ export function NoteSetDetail({
                     screen and a button that cannot be used yet is left out
                     (globals.css, .set-primary-actions). */}
                 <div className="set-primary-actions">
-                {!stillProcessing && (
+                {(!stillProcessing || hasResult) && (
                 <UploadButton
                   label={
                     ingest.phase === "done"
@@ -1181,7 +1171,7 @@ export function NoteSetDetail({
                 noteSetMeta?.recordingArtist ?? noteSet.recordingArtist
               }
               initialMetadata={noteSetMeta?.metadata ?? noteSet.metadata}
-              pipelineStatus={effectiveStatus}
+              filling={!hasResult && (jobs.length > 0 || pipelineActive)}
               pages={allPages}
               stripPages={stripPages}
               jobs={jobs}
@@ -1313,9 +1303,9 @@ export function NoteSetDetail({
           />
         )}
 
-        {effectiveStatus === "done" && activePages.length > 0 && (
+        {hasResult && resultPages.length > 0 && (
           <CategoryView
-            pages={activePages}
+            pages={resultPages}
             stripPages={stripPages}
             noteSetId={noteSet.id}
             coverFileId={shown.coverFileId}
@@ -1372,9 +1362,9 @@ export function NoteSetDetail({
                 validationSummary
                   ? {
                       noteSetId: noteSet.id,
-                      canPick: effectiveStatus === "done",
+                      canPick: hasResult,
                       sections: validationSummary.sections,
-                      pages: activePages,
+                      pages: resultPages,
                       voiceNames: noteSet.voiceNames,
                       usualVoices,
                     }

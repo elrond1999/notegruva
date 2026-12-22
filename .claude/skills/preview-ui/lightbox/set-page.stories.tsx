@@ -61,6 +61,7 @@ function Header({
               pipelineActive={false}
               allFilesDone
               pages={pages}
+              pickableSets={[]}
               onPipelineReprocessStart={() => {}}
               onMarkPagesReprocessing={() => {}}
             />
@@ -79,7 +80,7 @@ function Header({
           initialArranger={arranger}
           initialRecordingArtist={null}
           initialMetadata={null}
-          pipelineStatus="done"
+          filling={false}
           pages={pages}
           stripPages={pages}
           jobs={[]}

@@ -13,10 +13,9 @@ import { createId } from "../lib/ids.js"
  */
 const ORG = "org-a"
 const kickReadyCheck = vi.fn()
-const rerunNoteSetPipeline = vi.fn<(id: string, orgId: string) => Promise<void>>()
+const analyzeWhenStill = vi.fn<(ids: string[], orgId: string) => void>()
 vi.mock("@/lib/auth", () => ({ getOrgId: vi.fn(async () => ORG), getOrganizationName: vi.fn(async () => "Org") }))
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck, kickProcessing: vi.fn() }))
-vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline, resetForRerun: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill, kickReadyCheck, kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => {}) }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
@@ -42,11 +41,7 @@ describe.skipIf(!hasTestDb)("queued actions sent twice", () => {
   afterAll(disconnectTestDb)
   beforeEach(async () => {
     kickReadyCheck.mockReset()
-    rerunNoteSetPipeline.mockReset()
-    // As the real one: the source is in analysis from here on.
-    rerunNoteSetPipeline.mockImplementation(async (id) => {
-      await connectTestDb().update(noteSets).set({ pipelineStatus: "file_processing" }).where(eq(noteSets.id, id))
-    })
+    analyzeWhenStill.mockReset()
     await resetDb()
   })
 
@@ -274,17 +269,22 @@ describe.skipIf(!hasTestDb)("queued actions sent twice", () => {
     })
   })
 
-  it("starts the source's analysis when the first one stopped before it", async () => {
+  it("asks for the analysis when the first one stopped before it", async () => {
     const source = await doneSet()
     const [, goes] = [await page(source), await page(source)]
     const id = createId()
     // The machine went away right after the pages moved.
-    rerunNoteSetPipeline.mockRejectedValueOnce(new Error("stopped"))
+    analyzeWhenStill.mockImplementationOnce(() => {
+      throw new Error("stopped")
+    })
 
     const answer = await set.movePagesToNoteSet(source, [goes], { kind: "new", id })
 
     expect(answer).toEqual({ targetId: id, moved: 1 })
-    expect(rerunNoteSetPipeline).toHaveBeenCalledTimes(2)
+    expect(analyzeWhenStill.mock.calls).toEqual([
+      [[source, id], ORG],
+      [[source, id], ORG],
+    ])
   })
 
   it("leaves another org's set alone, whatever id the browser sends", async () => {

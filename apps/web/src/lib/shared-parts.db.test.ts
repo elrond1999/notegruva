@@ -22,7 +22,7 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn(), notFound: vi.fn() }))
 vi.mock("@workos-inc/authkit-nextjs", () => ({ withAuth: vi.fn(async () => ({})) }))
 
 const { runDedupe } = await import("@/lib/run-dedupe")
-const { resetNoteSetAnalysis } = await import("@/lib/note-set-ready")
+const { dropLastRun } = await import("@/lib/note-set-ready")
 
 describe.skipIf(!hasTestDb)("shared parts, through a real analysis", () => {
   beforeAll(() => {
@@ -87,7 +87,7 @@ describe.skipIf(!hasTestDb)("shared parts, through a real analysis", () => {
   }
 
   async function analyze(noteSetId: string) {
-    await resetNoteSetAnalysis(noteSetId)
+    await dropLastRun(noteSetId)
     await connectTestDb()
       .insert(stageRuns)
       .values([

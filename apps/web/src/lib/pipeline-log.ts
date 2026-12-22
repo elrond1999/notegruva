@@ -1,7 +1,7 @@
 import { db } from "@/db/index"
-import { noteSets } from "@/db/schema"
+import { noteSets, stageRuns } from "@/db/schema"
 import { recordTiming } from "@notegruva/telemetry"
-import { and, eq, notInArray } from "drizzle-orm"
+import { and, eq, notInArray, sql } from "drizzle-orm"
 
 /** Structured pipeline logging for diagnostics. */
 export function pipelineLog(
@@ -58,18 +58,14 @@ export async function pipelineTimed<T>(
 
 const activeRuns = new Map<string, AbortController>()
 
-/** Register a new pipeline run. Clears abortRequested in DB, creates local AbortController. */
-export async function registerPipelineRun(noteSetId: string, orgId: string): Promise<AbortSignal> {
+/** Register a new pipeline run: its local AbortController. The database flag was
+ *  cleared when the run was opened (`openRun`, lib/note-set-ready.ts). */
+export function registerPipelineRun(noteSetId: string): AbortSignal {
   const existing = activeRuns.get(noteSetId)
   if (existing) {
     pipelineLog("abort", noteSetId, "aborting previous run")
     existing.abort()
   }
-
-  await db
-    .update(noteSets)
-    .set({ abortRequested: null })
-    .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
 
   const ac = new AbortController()
   activeRuns.set(noteSetId, ac)
@@ -96,6 +92,47 @@ export async function abortPipelineRun(noteSetId: string, orgId: string): Promis
 /** Clean up the registry entry when a pipeline finishes (success or failure). */
 export function unregisterPipelineRun(noteSetId: string): void {
   activeRuns.delete(noteSetId)
+}
+
+/** A Phase 2 run as its steps know it: the set, and the stage run they report to. */
+export interface RunRef {
+  noteSetId: string
+  orgId: string
+  /** The stage run. Another run of the set deletes it (`dropLastRun`). */
+  stageRunId: string
+}
+
+/**
+ * Say how far the run has come. False when another run took over, or the set
+ * went back to waiting for one (a page move): its status is then not this
+ * run's to write, and the run must stop.
+ */
+export async function setRunStatus(
+  { noteSetId, orgId, stageRunId }: RunRef,
+  pipelineStatus: (typeof noteSets.$inferSelect)["pipelineStatus"],
+): Promise<boolean> {
+  const updated = await db
+    .update(noteSets)
+    .set({ pipelineStatus, updatedAt: new Date() })
+    .where(
+      and(
+        eq(noteSets.id, noteSetId),
+        eq(noteSets.orgId, orgId),
+        sql`EXISTS (SELECT 1 FROM stage_runs sr WHERE sr.id = ${stageRunId})`,
+      ),
+    )
+    .returning({ id: noteSets.id })
+  return updated.length > 0
+}
+
+/** The run failed or was stopped: its stage and the set say so. The set keeps
+ *  the result it had. False when another run took over, as above. */
+export async function failRun(run: RunRef, error: string): Promise<boolean> {
+  await db
+    .update(stageRuns)
+    .set({ status: "failed", error, updatedAt: new Date() })
+    .where(eq(stageRuns.id, run.stageRunId))
+  return setRunStatus(run, "failed")
 }
 
 /** Query an org's note sets with an active pipeline (single lightweight query). */

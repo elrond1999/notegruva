@@ -130,8 +130,8 @@ A small page preview that must not leave the page (the suggestion banner's thumb
   `lib/pickable-sets.ts` loads the list server-side. It is a combobox (↑ ↓
   Enter from the search; rules in `note-set-picker-model.ts`, story
   `note-set-picker--plain`). A Radix dialog opened while the lightbox is up
-  lands on top of it, so a host may open it over the lightbox
-  (`moveOverLightbox`, as the staging area does) instead of closing it.
+  lands on top of it, so "Flytt til annet notesett…" opens it over the
+  lightbox, which then stays open on the next page (`use-lightbox-focus.ts`).
 - **A new lightbox on a set's page** passes `onMovePage` and
   `onMovePageToStaging` (the detail page's `movePageFromLightbox` and
   `movePageToStagingFromLightbox`), so its menu has **Flytt til annet

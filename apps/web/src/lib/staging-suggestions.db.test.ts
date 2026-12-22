@@ -5,7 +5,7 @@ import { files, ingestBatchDocuments, ingestBatches, stageRuns } from "../db/sch
 import { createId } from "./ids.js"
 
 // Placing pages re-arms the target's ready-check through the kick module.
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 // Moving pages out of a set re-analyzes the source.
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))

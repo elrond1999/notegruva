@@ -125,7 +125,7 @@ a key or definition over a function per case.
   `ocrUpscaled: true` (without `rawLines` and `ocrUpscaled` analysis reads the
   image from storage and runs OCR again), `vi.stubEnv("ANTHROPIC_API_KEY", "")`
   so analysis uses its heuristics and calls no model, then
-  `resetNoteSetAnalysis`, insert the three note-set stage runs (`dedupe`
+  `dropLastRun`, insert the three note-set stage runs (`dedupe`
   pending, `analyze` and `store` blocked) and call `runDedupe`, which chains
   into the rest. Check `pipeline_status` is `done` afterwards: a stage that
   fails is caught inside the run. Give pages image hashes far apart

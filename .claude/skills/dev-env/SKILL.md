@@ -74,6 +74,25 @@ before the first commit, or start with `git reset -q` and `git add` only that co
 paths (`git add -A <path>` for a removed file). Wrong split and nothing pushed: `git reset
 --soft <base>`, `git reset -q`, add per commit, and reuse each message with `git commit -C <old sha>`.
 
+**Leaving one layer out of a stack** (2026-12-22: PR 86 skipped, 87 stood on it). The layers below merge as
+they are. For the one above:
+
+- `git rebase --onto <layer below the skipped one> <skipped layer> <upper>`. See the conflicts first, with
+  nothing touched: `git merge-tree --write-tree --name-only --merge-base <skipped> <below> <upper>`.
+  `git checkout --conflict=diff3 -- <file>` shows what the upper layer itself changed.
+- Files only the skipped layer has come back as "deleted by us": remove them. Then search the code, skills, both
+  documents and the upper layer's change folder for the skipped feature. Its delta, decisions and tasks can
+  name it, and so can the PR text and the screenshots. `check-delta.py --applied` proves the rest still fits.
+- Run the tests on this version: the upper layer never ran without the skipped one before.
+- When the lower layers are on `main`, rebase once more, onto `origin/main`. It is a pushed branch, so the
+  force-push needs the owner's OK. Write down what the skipped layer needs if it comes back.
+- Point the PR at `main` (`gh pr edit <n> --base main`) before the push, not after. A push while the PR conflicts
+  with its old base starts no checks, and a new base starts none either. The PR then says `CLEAN` with no check
+  run at all, so look at `gh pr checks <n>` before merging. The next push starts them.
+
+Before merging PRs whose checks ran on an older `main`, test them together: `git switch --detach origin/main`,
+`git merge --no-edit origin/<top branch>`, build, type check, tests. Then switch back; nothing is pushed.
+
 **"Merged" on GitHub does not mean "on `main`" for a stacked PR.** PR 13 was based on PR 12's
 branch and was merged into that branch five minutes after PR 12 went to `main` (2026-12-10), so
 GitHub said merged while none of its code was on `main`. After merging the lower PR, run
@@ -406,10 +425,13 @@ the "Resume unfinished work" POST to `/api/ingest/sweep` (needs the app's
 `SFTP_INGEST_TOKEN`; skip it and the gateway's minute sweep does the same). Remove the
 worktree after.
 
-Blue-green deploys (looked up 2026-12-22 for a web deploy with no gap, not tried):
-`flyctl deploy --strategy bluegreen` needs a health check on the machines and does not work with
-volumes; `--process-groups web` limits a deploy to one group. The docs do not say what it does
-with a stopped machine. Sources: https://docs.fly.io/launch/deploy and
+**Watch a deploy as a visitor would**: `.claude/skills/dev-env/watch-deploy.sh [run id ...]`, started in the
+background right after the merge. It asks production for `/api/health` once a second until each run ends,
+then prints the result, the failed and slow requests, and the machines per group. `web` is replaced
+blue-green since 2026-12-22. The first one took 7 minutes: about 6 to build, then the new web machines
+came up beside the old ones, and `worker` and `sync` followed. All 380 requests got an answer, the
+slowest in 0.15 s. So a failed request during a deploy is now a bug to look into.
+Fly's own pages: https://docs.fly.io/launch/deploy and
 https://docs.fly.io/blueprints/seamless-deployments (not read in full).
 
 **Prove a style change is live without signing in**: the body of the app's own 307 links its

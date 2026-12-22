@@ -17,6 +17,7 @@ import { hasFixtures, privateFixtures } from "../../../../test-support/private-f
 vi.mock("@/lib/ingest-kick", () => ({
   kickProcessing: vi.fn(async () => ({ mode: "idle" as const, pending: 0 })),
   kickReadyCheck: vi.fn(),
+  analyzeWhenStill: vi.fn(),
 }))
 vi.mock("@/lib/note-set-access", () => ({
   requireFileOrgOrResponse: vi.fn(async () => ({ orgId: "org", noteSetId: "set" })),

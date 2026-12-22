@@ -7,7 +7,10 @@
  *
  * Blobs are keyed by file id, so a move is a DB update: the page rows and
  * their file stage runs re-point, and only Phase 2 (dedupe, analyze, store)
- * runs again, on both sets. A source PDF stays shared by pages in two sets;
+ * runs again, on both sets. Each keeps its last result until then, so both
+ * can be worked on meanwhile, and a row of moves gives one analysis per set:
+ * a worker starts it when the set has been still for a few seconds
+ * (`analyzeWhenStill`, lib/ingest-kick.ts). A source PDF stays shared by pages in two sets;
  * deleting a set only deletes source blobs no other page refers to.
  *
  * `applySplitSuggestion` is "Del opp" on the split analysis suggested
@@ -24,12 +27,11 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm"
 import { createId } from "@/lib/ids"
 import { browserId, moveOnce, pagesAreIn, type Tx } from "@/lib/move-once"
 import { MOVED_CHANNEL } from "@/lib/batch-labels"
-import { kickReadyCheck } from "@/lib/ingest-kick"
-import { rerunNoteSetPipeline, resetForRerun } from "@/lib/reprocess"
-import { stampPagesAdded } from "@/lib/note-set-ready"
+import { analyzeWhenStill } from "@/lib/ingest-kick"
+import { queueAnalysis, stampPagesAdded } from "@/lib/note-set-ready"
 import { assertCanCreateNoteSet } from "@/lib/org-plan"
 import { recordNoteSetsCreated } from "@/lib/org-usage"
-import { planPageMove, type PageMovePlan } from "@/lib/page-move-plan"
+import { pagesCanMove, planPageMove, type PageMovePlan } from "@/lib/page-move-plan"
 import { parseSplitSuggestion, planSplit } from "@/lib/split-suggestion"
 import { parseOutcome } from "@/lib/ingest-grouping"
 
@@ -44,7 +46,6 @@ interface Destination {
 
 interface SourceSet {
   id: string
-  pipelineStatus: string
   storageMode: "local" | "remote"
   coverFileId: string | null
 }
@@ -55,19 +56,14 @@ interface SourceRow {
   status: "pending" | "processing" | "done" | "failed"
 }
 
-function isTerminal(pipelineStatus: string): boolean {
-  return pipelineStatus === "done" || pipelineStatus === "failed"
-}
-
-/** The source set, settled. Throws with a message the UI shows. */
+/** The source set, once it has a result. Throws with a message the UI shows. */
 async function loadSource(orgId: string, sourceId: string): Promise<SourceSet> {
   const source = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, sourceId), eq(noteSets.orgId, orgId)),
-    columns: { id: true, pipelineStatus: true, storageMode: true, coverFileId: true },
+    columns: { id: true, pipelineStatus: true, analyzedAt: true, storageMode: true, coverFileId: true },
   })
   if (!source) throw new Error("Fant ikke notesettet")
-  // A set still being analyzed would have its run torn out from under it.
-  if (!isTerminal(source.pipelineStatus)) throw new Error("Vent til notesettet er ferdig behandlet")
+  if (!pagesCanMove(source)) throw new Error("Vent til notesettet er ferdig behandlet")
   return source
 }
 
@@ -99,7 +95,8 @@ async function insertSet(tx: Tx, orgId: string, source: SourceSet, id: string): 
   await tx.insert(noteSets).values({ id, orgId, storageMode: source.storageMode })
 }
 
-/** Re-point the planned rows and their stage runs, and stamp both sets. */
+/** Re-point the planned rows and their stage runs, and queue both sets for a
+ *  new analysis. */
 async function applyMove(
   tx: Tx,
   source: SourceSet,
@@ -133,21 +130,25 @@ async function applyMove(
       updatedAt: now,
     })
     .where(eq(noteSets.id, source.id))
-  // New pages send the target back to review (docs/use-cases.md, *Status*)
-  // and back to processing: the stamp is what the derived status and the
-  // ready-check read, since moved pages keep their old created_at. A
-  // staging holder is never analyzed, so it gets no stamp.
+  // New pages send the target back to review (docs/use-cases.md, *Status*):
+  // the stamp is what the derived status reads, since moved pages keep their
+  // old created_at. A staging holder is never analyzed, so it gets neither.
   if (opts.stampTarget) await stampPagesAdded(targetId, now, tx)
+  await queueAnalysis(opts.stampTarget ? [source.id, targetId] : [source.id], now, tx)
 }
 
 /** The move was made by an earlier request whose answer never arrived. That
- *  request may have stopped before it started the source's analysis. */
-async function finishEarlierMove(orgId: string, sourceId: string): Promise<{ sourceDeleted: boolean }> {
+ *  request may have stopped before it asked for a worker: ask again. */
+async function finishEarlierMove(
+  orgId: string,
+  sourceId: string,
+  targetIds: string[] = [],
+): Promise<{ sourceDeleted: boolean }> {
   const source = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, sourceId), eq(noteSets.orgId, orgId)),
-    columns: { pipelineStatus: true },
+    columns: { id: true },
   })
-  if (source && isTerminal(source.pipelineStatus)) await rerunNoteSetPipeline(sourceId, orgId)
+  analyzeWhenStill(source ? [sourceId, ...targetIds] : targetIds, orgId)
   return { sourceDeleted: !source }
 }
 
@@ -167,8 +168,7 @@ export async function movePages(
     async () => {
       if (wanted === undefined || wanted === sourceId) return null
       if (!(await pagesAreIn(orgId, fileIds, wanted))) return null
-      await finishEarlierMove(orgId, sourceId)
-      kickReadyCheck(wanted, orgId)
+      await finishEarlierMove(orgId, sourceId, [wanted])
       return { targetId: wanted, moved: fileIds.length }
     },
   )
@@ -194,17 +194,14 @@ async function moveToTarget(
   })
   if (to.isNew) await recordNoteSetsCreated(orgId)
 
-  await rerunNoteSetPipeline(sourceId, orgId)
-  kickReadyCheck(to.id, orgId)
-
+  analyzeWhenStill([sourceId, to.id], orgId)
   return { targetId: to.id, moved: plan.movedIds.length }
 }
 
 /**
  * Move pages of several sets into one that exists, for gathering by a line of
- * text (lib/text-gather.ts). Every check is done before the first page moves,
- * and each set is analyzed again once, which `movePages` per source could not
- * do: the target is in analysis after the first. `first` runs between the
+ * text (lib/text-gather.ts). Every check is done before the first page moves.
+ * `first` runs between the
  * checks and the move. Returns the rows that moved, duplicates included.
  */
 export async function movePagesFromSets(
@@ -226,8 +223,7 @@ export async function movePagesFromSets(
   for (const { source, plan } of moves) {
     await db.transaction((tx) => applyMove(tx, source, targetId, plan))
   }
-  for (const { source } of moves) await rerunNoteSetPipeline(source.id, orgId)
-  if (moves.length > 0) kickReadyCheck(targetId, orgId)
+  if (moves.length > 0) analyzeWhenStill([...moves.map(({ source }) => source.id), targetId], orgId)
   return moves.map(({ source, plan }) => ({ sourceId: source.id, movedIds: plan.movedIds }))
 }
 
@@ -255,14 +251,14 @@ export async function returnPages(
   for (const { toId, plan } of plans) {
     if (toId) {
       await db.transaction((tx) => applyMove(tx, source, toId, plan))
-      kickReadyCheck(toId, orgId)
+      analyzeWhenStill([toId], orgId)
     } else {
       await moveToHolder(orgId, source, plan)
     }
   }
   const sourceDeleted = remaining.length === 0
   if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
-  else await rerunNoteSetPipeline(sourceId, orgId)
+  else analyzeWhenStill([sourceId], orgId)
   return { sourceDeleted }
 }
 
@@ -275,7 +271,7 @@ export async function returnPages(
  * source, which grouping never matches them back into on its own. When
  * every page goes, the emptied source is deleted (`sourceDeleted`), as a
  * merge deletes the set it empties. Throws with a message the UI shows.
- * `start: false` resets the source without starting its analysis, for a
+ * `start: false` asks for no worker to analyze the source, for a
  * script (lib/sort-plan.ts). `batchId` is the browser's (lib/move-once.ts).
  */
 export async function movePagesToStaging(
@@ -316,8 +312,7 @@ async function moveToStaging(
   const sourceDeleted = plan.movedIds.length === rows.length
   await moveToHolder(orgId, source, plan, opts.batchId)
   if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
-  else if (opts.start) await rerunNoteSetPipeline(sourceId, orgId)
-  else await resetForRerun(sourceId, orgId)
+  else if (opts.start) analyzeWhenStill([sourceId], orgId)
   return { batchId: opts.batchId, moved: plan.movedIds.length, sourceDeleted }
 }
 
@@ -438,8 +433,7 @@ async function splitPages(
   await recordNoteSetsCreated(orgId, moves.length)
   const results = moves.map(({ to, plan }) => ({ targetId: to.id, moved: plan.movedIds.length }))
 
-  await rerunNoteSetPipeline(sourceId, orgId)
-  for (const r of results) kickReadyCheck(r.targetId, orgId)
+  analyzeWhenStill([sourceId, ...results.map((r) => r.targetId)], orgId)
   return results
 }
 
@@ -467,8 +461,7 @@ export async function applySplitSuggestion(
         .where(and(eq(noteSets.orgId, orgId), inArray(noteSets.id, newSetIds)))
         .groupBy(noteSets.id)
       if (made.length === 0) return null
-      await finishEarlierMove(orgId, noteSetId)
-      for (const { targetId } of made) kickReadyCheck(targetId, orgId)
+      await finishEarlierMove(orgId, noteSetId, made.map((set) => set.targetId))
       return made.sort((a, b) => newSetIds.indexOf(a.targetId) - newSetIds.indexOf(b.targetId))
     },
   )
@@ -514,10 +507,10 @@ async function resolveTarget(
   if (target.noteSetId === source.id) throw new Error("Sidene er allerede i dette notesettet")
   const existing = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, target.noteSetId), eq(noteSets.orgId, orgId)),
-    columns: { id: true, pipelineStatus: true, storageMode: true },
+    columns: { id: true, pipelineStatus: true, analyzedAt: true, storageMode: true },
   })
   if (!existing) throw new Error("Fant ikke notesettet")
-  if (!isTerminal(existing.pipelineStatus)) throw new Error("Vent til notesettet er ferdig behandlet")
+  if (!pagesCanMove(existing)) throw new Error("Vent til notesettet er ferdig behandlet")
   if (existing.storageMode !== source.storageMode) throw new Error("Notesettene lagres på ulike måter")
   // A staging set of a batch still arriving or being sorted is not a note set yet.
   const staging = await db

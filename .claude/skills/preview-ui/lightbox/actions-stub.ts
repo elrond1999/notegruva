@@ -73,3 +73,34 @@ export const sendFeedback = noop;
 export const abortPipeline = noop;
 export const deleteNoteSetAndLeave = noop;
 export const moveNoteSetToStaging = noop;
+
+// The whole set page (whole-set.stories.tsx). The moves tell the story what
+// left the set, and answer after `__stubServer.answerMs`, like a verdict.
+const moved = async (fileIds: string[], targetId: string | null) => {
+  await answer();
+  window.dispatchEvent(new CustomEvent("stub-move", { detail: { fileIds, targetId } }));
+  return { targetId, moved: fileIds.length };
+};
+export const movePagesToNoteSet = (
+  _noteSetId: string,
+  fileIds: string[],
+  target: { kind: "new" } | { kind: "existing"; noteSetId: string },
+) => moved(fileIds, target.kind === "existing" ? target.noteSetId : "new-set");
+export const movePagesToStaging = (_noteSetId: string, fileIds: string[]) => moved(fileIds, null);
+export const applySplitSuggestion = async () => [];
+export const createVoice = async () => null;
+export const dismissSplitSuggestion = noop;
+export const markNoteSetOpened = noop;
+export const markRescan = noop;
+export const mergeNoteSetIntoAndLeave = noop;
+export const mergeVoiceInto = noop;
+export const removeVoice = noop;
+export const renameVoice = async () => ({ saved: true });
+export const unassignVoicePage = noop;
+export const updateAssignedInstrument = noop;
+
+// `@/app/actions` and `@/app/gather/actions`.
+export const keepAsNewNoteSet = noop;
+export const moveIntoNoteSet = noop;
+export const gatherCount = async () => null;
+export const gatherIntoSet = async () => ({ error: "stub" });

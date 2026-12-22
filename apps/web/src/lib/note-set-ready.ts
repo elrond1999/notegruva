@@ -1,11 +1,10 @@
 import { db } from "@/db/index"
 import type { DbOrTx } from "@/lib/move-once"
-import { notIgnoredByHand } from "@/lib/detect-ignored"
 import { files, stageRuns, noteSets } from "@/db/schema"
 import { pipeline } from "@notegruva/core/pipeline"
 import { createId } from "@/lib/ids"
-import { and, eq, gt, inArray, isNull, notInArray, sql } from "drizzle-orm"
-import { runDedupe } from "@/lib/run-dedupe"
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
+import { runDedupe, type RunOutcome } from "@/lib/run-dedupe"
 import { pipelineLog, registerPipelineRun, unregisterPipelineRun } from "@/lib/pipeline-log"
 import { logger } from "@/lib/log"
 import { findBatchByStagingSet, groupBatch } from "@/lib/ingest-grouping"
@@ -16,7 +15,6 @@ import { checkForDuplicateSet } from "@/lib/note-set-duplicates"
 import { isShuttingDown } from "@/lib/shutdown"
 import { holdBusy } from "@/lib/process-busy"
 import { isSyncLocked } from "@/lib/sync-lock"
-import { keptVersionIds } from "@/lib/later-scan"
 import { requeueEditedPages } from "@/lib/image-edits"
 
 const log = logger("pipeline")
@@ -70,7 +68,7 @@ const settleTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; rel
  * Repeated calls for the same noteSetId reset the timer so the
  * pipeline waits until no more files are finishing.
  */
-export function checkNoteSetReady(noteSetId: string, orgId: string): void {
+export function checkNoteSetReady(noteSetId: string, orgId: string, waitMs = settleMs): void {
   const existing = settleTimers.get(noteSetId)
   if (existing) clearTimeout(existing.timer)
   const release = existing?.release ?? holdBusy()
@@ -84,7 +82,7 @@ export function checkNoteSetReady(noteSetId: string, orgId: string): void {
           log.error("ready-check failed", err, { noteSetId })
         })
         .finally(release)
-    }, settleMs),
+    }, waitMs),
   })
 }
 
@@ -262,7 +260,7 @@ export async function startPipelineIfReady(
     // start; its stages are idempotent. Logged as a warning so a run that
     // keeps killing its machine shows up in alerting.
     log.warn("Phase 2 run lost its machine, running it again", { noteSetId })
-    await resetNoteSetAnalysis(noteSetId)
+    await dropLastRun(noteSetId)
   } else if (existingStages.length > 0) {
     // A run is underway (or queued) — let it finish; it re-arms this check when
     // it completes, catching anything that landed during the run. A failed run
@@ -270,8 +268,8 @@ export async function startPipelineIfReady(
     const anyActive = existingStages.some((s) => isActiveStage(s.status))
     if (anyActive) return
 
-    // The previous run is terminal. Re-run only if files reached `done` after
-    // it finished (a straggler drain, or a second drop), or pages were added
+    // The previous run is terminal. Re-run only if pages were read after it
+    // finished (a straggler drain, or a second drop), or pages were added
     // to the set after it started (a merge or a page move, which stamp
     // `pages_added_at`; the moved rows' own timestamps are not enough, since
     // a run on a target that was mid-merge ends after them). Otherwise the
@@ -284,14 +282,19 @@ export async function startPipelineIfReady(
       (min, s) => (s.createdAt < min ? s.createdAt : min),
       existingStages[0].createdAt,
     )
+    // The page's own `updated_at` does not tell: a voice a person set right
+    // after the run moves it too, and needs no new run.
     const newDone = await db
       .select({ count: sql<number>`count(*)::int` })
-      .from(files)
+      .from(stageRuns)
+      .innerJoin(files, eq(files.id, stageRuns.fileId))
       .where(
         and(
           eq(files.noteSetId, noteSetId),
           eq(files.status, "done"),
-          gt(files.updatedAt, lastRunAt),
+          eq(stageRuns.stage, lastFileStage.name),
+          eq(stageRuns.status, "done"),
+          gt(stageRuns.updatedAt, lastRunAt),
         ),
       )
       .then((r) => r[0]?.count ?? 0)
@@ -310,7 +313,7 @@ export async function startPipelineIfReady(
         ? `pages added since last run, re-running note-set pipeline`
         : `${newDone} files completed since last run, re-running note-set pipeline`,
     )
-    await resetNoteSetAnalysis(noteSetId)
+    await dropLastRun(noteSetId)
     // fall through to recreate stages + run
   }
 
@@ -330,68 +333,89 @@ export async function startPipelineIfReady(
     return
   }
 
-  // A set's first run has no earlier run to reset, but its pages may come from
-  // a set that was analyzed (a move, a split, the staging area) and bring that
-  // set's duplicate links along. Dedupe leaves a linked copy out, so a wrong
-  // link would stay: on 2026-11-24 "2ND Bb CLARINET" stayed hidden behind the
-  // 3rd in a set made by "Flytt til nytt notesett".
-  if (existingStages.length === 0) await clearDuplicateLinks(noteSetId)
-
-  // Create note-set-level stage_runs
-  for (const stage of pipeline.noteSetStages) {
-    await db.insert(stageRuns).values({
-      id: createId(),
-      stage: stage.name,
-      noteSetId,
-      status: stage.dependsOn.length === 0 ? "pending" : "blocked",
-    })
-  }
-
-  await db
-    .update(noteSets)
-    .set({ pipelineStatus: "deduping", updatedAt: new Date() })
-    .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-
+  if (!(await openRun(noteSetId, orgId))) return
   pipelineLog("ready-check", noteSetId, "files settled, starting note-set pipeline")
 
   // Register an AbortController for this pipeline run
-  const signal = await registerPipelineRun(noteSetId, orgId)
+  const signal = registerPipelineRun(noteSetId)
   const stopHeartbeat = heartbeatPhase2(noteSetId)
 
-  let aborted = false
+  let outcome: RunOutcome = "failed"
   try {
     // Dedupe chains into analyze → store
-    await runDedupe(noteSetId, signal, orgId)
+    outcome = await runDedupe(noteSetId, signal, orgId)
   } catch (err) {
-    if (signal.aborted) {
-      aborted = true
-      pipelineLog("dedupe", noteSetId, "aborted")
-    } else {
-      log.error("dedupe failed", err, { noteSetId })
-    }
+    log.error("dedupe failed", err, { noteSetId })
   } finally {
     stopHeartbeat()
     unregisterPipelineRun(noteSetId)
+  }
+
+  // Somebody stopped this run (a page move, "Avbryt", "Analyser på nytt"), and
+  // sees to it that the set is analyzed again where it should be.
+  if (outcome === "superseded") return
+  // The result was for other pages than the set has now, so it was not stored.
+  if (outcome === "pages-changed") {
+    await dropLastRun(noteSetId)
+    await db
+      .update(noteSets)
+      .set({ pipelineStatus: "file_processing", updatedAt: new Date() })
+      .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
+    checkNoteSetReady(noteSetId, orgId)
+    return
   }
 
   // Re-arm the ready-check: files may have finished draining *during* this run
   // (the drain that emptied while we were deduping/analyzing). The re-runnable
   // branch above re-runs only if new files completed after this run's stages,
   // and returns immediately once stable — so this converges, it doesn't loop.
-  // Skip when aborted (a newer run already took over).
-  if (!aborted) {
-    // Analysis may show this is a song grouping split, or one that exists:
-    // the set then goes to "Trenger tilsyn". Only sets of one SFTP batch are
-    // merged unasked; that re-arms the ready-check of the set that got the
-    // pages, and that run sends the email.
-    if ((await checkForDuplicateSet(noteSetId, orgId)) === "merged") return
-    // Two of its voices are read, for stray pages to be compared with
-    // (lib/music-reference.ts). The sweep does the work.
-    await requestMusicReference(noteSetId, orgId)
-    // The last set of an SFTP batch to finish sends the batch's email.
-    await maybeNotifyBatch(noteSetId)
-    checkNoteSetReady(noteSetId, orgId)
-  }
+  //
+  // Analysis may show this is a song grouping split, or one that exists:
+  // the set then goes to "Trenger tilsyn". Only sets of one SFTP batch are
+  // merged unasked; that re-arms the ready-check of the set that got the
+  // pages, and that run sends the email.
+  if ((await checkForDuplicateSet(noteSetId, orgId)) === "merged") return
+  // Two of its voices are read, for stray pages to be compared with
+  // (lib/music-reference.ts). The sweep does the work.
+  await requestMusicReference(noteSetId, orgId)
+  // The last set of an SFTP batch to finish sends the batch's email.
+  await maybeNotifyBatch(noteSetId)
+  checkNoteSetReady(noteSetId, orgId)
+}
+
+/**
+ * Create the run's stage rows and say that the set is being analyzed, at once:
+ * a page move in between would leave a set that says so with no run on it.
+ * False when another process opened a run meanwhile.
+ */
+async function openRun(noteSetId: string, orgId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [set] = await tx
+      .select({ id: noteSets.id })
+      .from(noteSets)
+      .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
+      .for("update")
+    if (!set) return false
+    const [other] = await tx
+      .select({ id: stageRuns.id })
+      .from(stageRuns)
+      .where(and(eq(stageRuns.noteSetId, noteSetId), isNull(stageRuns.fileId)))
+      .limit(1)
+    if (other) return false
+    await tx.insert(stageRuns).values(
+      pipeline.noteSetStages.map((stage) => ({
+        id: createId(),
+        stage: stage.name,
+        noteSetId,
+        status: stage.dependsOn.length === 0 ? ("pending" as const) : ("blocked" as const),
+      })),
+    )
+    await tx
+      .update(noteSets)
+      .set({ pipelineStatus: "deduping", abortRequested: null, updatedAt: new Date() })
+      .where(eq(noteSets.id, noteSetId))
+    return true
+  })
 }
 
 function isActiveStage(status: string): boolean {
@@ -438,76 +462,31 @@ function heartbeatPhase2(noteSetId: string): () => void {
 }
 
 /**
- * Clear the set's duplicate links before a run, so dedupe works them out
- * again. One kind of link stays: a copy that was already a version of a page
- * when a person marked that page, as needing a new scan or as off its voice
- * (`keptVersionIds` in lib/later-scan.ts). The pipeline cannot be trusted to
- * find such a copy again as the older version: it could come back as a page
- * of its own, or as the version in use. `run-dedupe.ts` leaves a copy that
- * still has a link out of the stage.
+ * Forget the set's last run, so the ready-check starts a new one. A run that
+ * is active finds its stage run gone and stores nothing (lib/commit-draft.ts).
+ * The set keeps the result it has: the new run clears the automatic values on
+ * its own copy of the pages (lib/set-draft.ts) and replaces them at the end.
  */
-export async function clearDuplicateLinks(noteSetId: string): Promise<void> {
-  const rows = await db
-    .select({
-      id: files.id,
-      duplicateOfId: files.duplicateOfId,
-      pageCategory: files.pageCategory,
-      pageCategorySource: files.pageCategorySource,
-      voiceUnassignedAt: files.voiceUnassignedAt,
-      rescanRequestedAt: files.rescanRequestedAt,
-      createdAt: files.createdAt,
-    })
-    .from(files)
-    .where(eq(files.noteSetId, noteSetId))
-  const kept = keptVersionIds(rows)
-
-  await db
-    .update(files)
-    .set({ duplicateOfId: null, updatedAt: new Date() })
-    .where(
-      kept.length > 0
-        ? and(eq(files.noteSetId, noteSetId), notInArray(files.id, kept))
-        : eq(files.noteSetId, noteSetId),
-    )
+export async function dropLastRun(noteSetId: string, on: DbOrTx = db): Promise<void> {
+  await on.delete(stageRuns).where(and(eq(stageRuns.noteSetId, noteSetId), isNull(stageRuns.fileId)))
 }
 
 /**
- * Reset note-set analysis so the pipeline can run fresh over the full file set:
- * drop the note-set stage_runs and clear auto-set duplicate flags + page
- * categories + instrument assignments (manual overrides preserved, and the
- * links `clearDuplicateLinks` keeps). Shared by the re-runnable ready-check
- * and the explicit reprocess path.
+ * Send sets back to wait for their analysis, together with the change that
+ * asks for one (`on` is its transaction). A run that is active on one of them
+ * read other pages than the set has now, so it is stopped. Nothing is started
+ * here: a worker takes each set once it has been still for a few seconds
+ * (lib/waiting-sets.ts).
  */
-export async function resetNoteSetAnalysis(noteSetId: string): Promise<void> {
-  await db
-    .delete(stageRuns)
-    .where(and(eq(stageRuns.noteSetId, noteSetId), isNull(stageRuns.fileId)))
-
-  await clearDuplicateLinks(noteSetId)
-
-  await db
-    .update(files)
-    .set({ pageCategory: null, pageCategorySource: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(files.noteSetId, noteSetId),
-        notIgnoredByHand,
-        sql`(${files.pageCategorySource} IS NULL OR ${files.pageCategorySource} = 'auto')`,
-      ),
-    )
-
-  await db
-    .update(files)
-    .set({ assignedInstrument: null, assignedInstrumentSource: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(files.noteSetId, noteSetId),
-        notIgnoredByHand,
-        sql`(${files.assignedInstrumentSource} IS NULL OR ${files.assignedInstrumentSource} = 'auto')`,
-      ),
-    )
+export async function queueAnalysis(noteSetIds: string[], now: Date, on: DbOrTx): Promise<void> {
+  // The sets first: that waits for a run being opened (`openRun`), whose stage
+  // rows the delete would not see.
+  await on
+    .update(noteSets)
+    .set({ pipelineStatus: "file_processing", abortRequested: now, updatedAt: now })
+    .where(inArray(noteSets.id, noteSetIds))
+  await on.delete(stageRuns).where(and(inArray(stageRuns.noteSetId, noteSetIds), isNull(stageRuns.fileId)))
 }
-
 
 /**
  * Pages of another set were moved into `noteSetId` (a merge, or a page move):

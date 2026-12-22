@@ -13,6 +13,7 @@ interface FileOpts {
   clef?: Clef
   scanCut?: boolean
   approvedAtMs?: number
+  pickedAtMs?: number
   fullText?: string
   firstPage?: boolean
   rawLines?: string[]
@@ -35,6 +36,7 @@ function file(
     ...(opts.clef !== undefined ? { clef: opts.clef } : {}),
     ...(opts.scanCut !== undefined ? { scanCut: opts.scanCut } : {}),
     ...(opts.approvedAtMs !== undefined ? { approvedAtMs: opts.approvedAtMs } : {}),
+    ...(opts.pickedAtMs !== undefined ? { pickedAtMs: opts.pickedAtMs } : {}),
     ...(opts.fullText !== undefined ? { fullText: opts.fullText } : {}),
     ...(opts.firstPage !== undefined ? { firstPage: opts.firstPage } : {}),
     ...(opts.rawLines !== undefined ? { rawLines: opts.rawLines } : {}),
@@ -152,6 +154,16 @@ describe("executeVoiceDedupeStage", () => {
       expect(dup.duplicateOfId).toBe("a")
     }
     expect(out.duplicates.map((d) => d.fileId).sort()).toEqual(["b", "c"])
+  })
+
+  it("keeps the scan a member picked as the primary, after an approved one", () => {
+    const files = [
+      file("first", "trombone||1", "", { sortOrder: 801, createdAtMs: 100, imageHash: PAGE1_HASH_A }),
+      file("picked", "trombone||1", "", { sortOrder: 901, createdAtMs: 200, imageHash: PAGE1_HASH_B, scanCut: true, pickedAtMs: 1000 }),
+    ]
+    expect(executeVoiceDedupeStage({ files }).duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["first", "picked"]])
+    files[0] = { ...files[0], approvedAtMs: 1 }
+    expect(executeVoiceDedupeStage({ files }).duplicates.map((d) => [d.fileId, d.duplicateOfId])).toEqual([["picked", "first"]])
   })
 
   it("keeps the scan a member approved as the primary, the latest approval first", () => {
@@ -917,10 +929,12 @@ describe("executeVoiceDedupeStage: a copy written on in pencil loses to a clean 
     expect(pairs(pages())).toEqual([["marked", "clean"]])
   })
 
-  it("keeps a copy a member approved, pencil or not", () => {
-    const files = pages()
-    files[0] = { ...files[0], approvedAtMs: 5 }
-    expect(pairs(files)).toEqual([["clean", "marked"]])
+  it("keeps a copy a member approved or picked, pencil or not", () => {
+    for (const chosen of [{ approvedAtMs: 5 }, { pickedAtMs: 5 }]) {
+      const files = pages()
+      files[0] = { ...files[0], ...chosen }
+      expect(pairs(files)).toEqual([["clean", "marked"]])
+    }
   })
 
   it("keeps a whole copy with pencil over a clean copy that is clipped", () => {
