@@ -122,7 +122,7 @@ When the user reports a specific wrong-result bug (wrong cover, wrong instrument
          (SELECT count(*) FROM files WHERE note_set_id = ns.id AND status IN ('pending','processing')) AS active
   FROM note_sets ns WHERE ns.pages_added_at IS NOT NULL ORDER BY ns.pages_added_at DESC LIMIT 20;
   ```
-  `last_run_started < pages_added_at` with `pipeline_status = 'file_processing'` and `active = 0` is a lost poke: the fire-and-forget claim to a worker (`kickReadyCheck`) never ran the settle timer. Since 2026-12-04 the recovery sweep (`sweepUnfinished` in `lib/ingest-recovery.ts`, every minute from the SFTP gateway while ingest is busy) re-fires it for any set after 2 minutes; before that only `sweepBatches` did, and only for sets of batches grouped in the last 24 h (set `1xGSfT6r4qJ_eI8vLKKHW`, a page move into a 17-day-old set, hung for good). If one still hangs, "Kjør på nytt" on the set's page. `prod-sql.sh` takes one statement per call (no `;`), so run the note set, files and stage_runs reads as three calls. Runs before 2026-10-26 did not stamp the status, so a stale-but-`done` target from before then is expected, not a bug.
+  `last_run_started < pages_added_at` with `pipeline_status = 'file_processing'` and `active = 0` is a lost poke: the fire-and-forget claim to a worker (`kickReadyCheck`) never ran the settle timer. Since 2026-12-04 the recovery sweep (`sweepUnfinished` in `lib/ingest-recovery.ts`, every minute from the SFTP gateway while ingest is busy) re-fires it for any set after 2 minutes; before that only `sweepBatches` did, and only for sets of batches grouped in the last 24 h (a page move into a 17-day-old set hung for good). Since 2026-12-22 the poke is checked and tried twice, and an idle worker takes such a set after 5 s (`lib/waiting-sets.ts`), but never a batch's staging set. If one still hangs, "Kjør på nytt" on the set's page. `prod-sql.sh` takes one statement per call (no `;`), so run the note set, files and stage_runs reads as three calls. Runs before 2026-10-26 did not stamp the status, so a stale-but-`done` target from before then is expected, not a bug.
 - **Set stuck after a deploy or a machine stop** (pages spin forever, or status stuck in `deduping`/`analyzing`): every merge to main runs `flyctl deploy` (`.github/workflows/fly-deploy.yml`). Since branch `hk/pause-resume-deployment-087e33` a stopping machine hands unfinished pages back to the queue, a Phase 2 run heartbeats its note-set `stage_runs` every 20 s and is re-run when they go 2 min untouched, and `sweepUnfinished` (the gateway's sweep tick, every minute while ingest is busy and every 30 min when idle, + the deploy workflow's last step) re-kicks both (docs/spec.md, *Deploys and shutdown*). Before that, a killed page sat `processing` until someone opened the set, and a killed Phase 2 stayed stuck for good. Find what is still stuck:
   ```sql
   SELECT note_set_id, 'page' AS kind, count(*) FROM files WHERE status IN ('pending','processing') AND updated_at < now() - interval '5 min' GROUP BY 1
@@ -1107,6 +1107,37 @@ select created_at, action, file_ids, after from manual_actions where note_set_id
 
 A correction of an `auto` value is a pipeline miss; a change of a `manual` value is the member changing their own mind (and a sign of an undo). The periodic analysis and its evidence bar are described in the spec; it is not built yet.
 
+### Is the review flowing? Pauses between actions, and the wait after a move (added 2026-12-22)
+
+The same log answers "where does the reviewer's time go". Three traps: `machine` is what the pipeline had read, not who acted (every row is a person, so never filter on it being null); never select the whole row (`before` and `machine` are large); a pause of over 10 min is a break, so leave it out.
+
+```sql
+-- pause before each action, inside a set and when changing set
+with a as (select note_set_id, extract(epoch from created_at - lag(created_at) over w) gap, lag(note_set_id) over w prev_set
+  from manual_actions window w as (partition by org_id order by created_at))
+select case when prev_set is distinct from note_set_id then 'between sets' else 'same set' end k, count(*),
+  round(percentile_cont(0.5) within group (order by gap)::numeric,1) p50_s, round(percentile_cont(0.9) within group (order by gap)::numeric,1) p90_s,
+  round((sum(gap)/60)::numeric) minutes
+from a where gap < 600 group by 1;
+
+-- after a move: how long until dedupe starts, for both sets
+with m as (select created_at, note_set_id src, after->>'targetId' tgt from manual_actions where action = 'pages.move')
+select created_at,
+  round(extract(epoch from (select min(s.recorded_at - s.duration_ms * interval '1 millisecond') from stage_timings s where s.note_set_id = m.src and s.stage = 'dedupe' and s.recorded_at > m.created_at) - created_at)::numeric) source_wait_s,
+  round(extract(epoch from (select min(s.recorded_at - s.duration_ms * interval '1 millisecond') from stage_timings s where s.note_set_id = m.tgt and s.stage = 'dedupe' and s.recorded_at > m.created_at) - created_at)::numeric) target_wait_s
+from m order by 1;
+```
+
+Measured 2026-12-22 (12 Nov to 20 Dec): 2.9 s in a set, 65 s between sets (p90 305 s), about 26 % of active time. The time between sets includes choosing a set and looking at its first page, so it is not all waiting.
+
+A wait of about 16 s is normal (a worker boots, 3 s settle), and Phase 2 itself takes about 10 s. A wait of over 2 minutes with nothing between 1 and 2 minutes is a lost poke that the recovery sweep picked up. In all 10 logged moves at least one of the two sets waited like that, against 3 of 40 plain re-runs. A move sends two pokes at once, the worker service has `hard_limit = 1`, and `fanOutClaims` swallows the error: that fits, but it is not proven. Since 2026-12-22 the poke is tried twice (`lib/ready-check-wake.ts`) and an idle worker looks for waiting sets itself (`lib/waiting-sets.ts`), so after that change is deployed no wait should be over 1 minute: run the second query again to check.
+
+Approvals left on a version that is not in use (a version swap that was never sent, since the lightbox sent swaps only on close until 2026-12-22; a later re-analysis that picked another primary would look the same). 8 pages in 4 sets on 2026-12-22, and the number should not grow after the fix:
+
+```sql
+select count(*), count(distinct f.note_set_id) sets from files f where f.duplicate_of_id is not null and f.page_approved_at is not null and f.ignored_at is null;
+```
+
 ### Voice renames: where members say the parser named a voice wrong
 
 Since 2026-11-03 a member can rename a voice on the set's page. The current names are on `note_sets.voice_names` (`{ "<name>|<key>|<voice>|<clef>": "Percussion I" }`); every rename is also a row in `voice_name_corrections` (detected heading, the overview's OCR text, before and after, who). Use it as a work list for the parser: each row is a voice we named wrong.
@@ -1700,7 +1731,7 @@ below ran against prod).
 | Innstillinger shows | `ingest_batches.status` | what fires the next step | what loses it | recovery |
 |---|---|---|---|---|
 | "tar imot" past `quiet_at` | `open` | the SFTP gateway's in-memory timer, or the browser's `uploading: false` call | gateway restart, closed tab | load `/notesett` or `/innstillinger`: both run `closeQuietBatches(orgId)` |
-| "sorteres" forever | `closed` | one fire-and-forget poke at a worker (`kickReadyCheck` → `fanOutClaims`, errors swallowed) | lost poke, worker deploy | "Kjør på nytt → Analyse" on the **staging set** (`staging_note_set_id`): `rerunNoteSetPipeline` → `checkNoteSetReady` → `startPipelineIfReady` sees the closed batch and groups it instead of analyzing |
+| "sorteres" forever | `closed` | one poke at a worker (`kickReadyCheck` → `wakeForReadyCheck`, tried twice; idle workers do not look for staging sets) | lost poke, worker deploy | "Kjør på nytt → Analyse" on the **staging set** (`staging_note_set_id`): `rerunNoteSetPipeline` → `checkNoteSetReady` → `startPipelineIfReady` sees the closed batch and groups it instead of analyzing |
 | "sortert", never "varslet", sets without title | `grouped` | 3 s in-process timers on the worker that grouped, one per outcome set | worker gone in that window | "Kjør på nytt → Analyse" on each outcome set; the email goes out when the last one finishes (`maybeNotifyBatch`) |
 
 "sortert" with no note sets at all means every file failed intake: `finishClose`
@@ -1742,7 +1773,7 @@ The pipeline chain threads an AbortSignal through every stage:
 the upload path where more files may still be arriving. `startNoteSetPipeline`
 skips the timer and is awaitable (the DB tests use it). Both run Phase 2 in the
 calling process, so code on the web machine uses `kickReadyCheck` instead,
-which pokes a worker in prod.
+which in prod makes sure a worker runs and pokes it (`ready-check-wake.ts`).
 
 ### Re-run entry points
 

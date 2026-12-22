@@ -26,7 +26,7 @@ The SFTP gateway's timer is the normal closer for `sftp`; "Sorter nå" on the st
 
 ### The sweep
 
-Every step a batch takes is fired once by something that can go missing: the gateway's in-memory quiet timer (lost on a restart), one fire-and-forget poke at a worker (`kickReadyCheck` → `fanOutClaims`, errors swallowed), and the 3-second settle timers on the worker that grouped. Before the sweep, a lost step left the batch waiting for a page load, which the missing email was supposed to cause.
+Every step a batch takes is fired once by something that can go missing: the gateway's in-memory quiet timer (lost on a restart), one poke at a worker (`kickReadyCheck`, tried twice; the worker loop does not look for staging sets), and the 3-second settle timers on the worker that grouped. Before the sweep, a lost step left the batch waiting for a page load, which the missing email was supposed to cause.
 
 The app has no scheduler, so the always-on SFTP gateway is its clock: it calls `POST /api/ingest/sftp/sweep` once at boot and then every minute (`SWEEP_SECONDS`) while ingest work is recent, and `sweepBatches()` in `lib/ingest-batch.ts` re-fires whatever went missing, for every org:
 

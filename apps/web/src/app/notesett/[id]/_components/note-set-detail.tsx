@@ -994,16 +994,16 @@ export function NoteSetDetail({
   const reanalyzeAfterEdits = useCallback(async () => {
     setReanalyzing(true);
     try {
+      // Its answer carries the page drawn again (revalidatePath).
       await rerunAnalysis(noteSet.id);
       setReanalyzeError(null);
       startPipelinePolling("deduping");
-      router.refresh();
     } catch (err) {
       setReanalyzeError(errorMessage(err, "Noe gikk galt"));
     } finally {
       setReanalyzing(false);
     }
-  }, [noteSet.id, router, startPipelinePolling]);
+  }, [noteSet.id, startPipelinePolling]);
 
   // "Se sidene": selection mode with the pages that would leave ticked, so
   // the director can adjust before moving them with the bar.
@@ -1044,8 +1044,8 @@ export function NoteSetDetail({
       onSet={noteSet.id}
       onGathered={() => {
         // As after "Flytt til…": the set is analyzed again with the new pages.
+        // `gatherIntoSet` answers with the page drawn again (revalidatePath).
         startPipelinePolling("deduping");
-        router.refresh();
       }}
     >
     <FileDropzone onFilesDropped={handleFilesDropped}>

@@ -34,15 +34,14 @@ export function StagingArea({
   canGather: boolean
 }) {
   const router = useRouter()
+  // Most of these actions call revalidatePath("/filer"), so their answer
+  // already carries this page drawn again. A router.refresh() on top would
+  // load it twice. Only the two that call no revalidatePath refresh here.
   return (
     <StagingAreaView
       area={area}
       pickable={pickable}
-      onPlace={async (fileIds, target) => {
-        const result = await placePages(fileIds, target)
-        router.refresh()
-        return result
-      }}
+      onPlace={placePages}
       onAccept={async (fileIds, noteSetId) => {
         const result = await acceptSuggestion(fileIds, noteSetId)
         router.refresh()
@@ -52,45 +51,20 @@ export function StagingArea({
         for (const noteSetId of noteSetIds) await dismissSuggestion(fileIds, noteSetId)
         router.refresh()
       }}
-      onRerunOcr={async (fileIds) => {
-        const result = await rerunOcr(fileIds)
-        router.refresh()
-        return result
-      }}
-      onResort={async (fileIds) => {
-        const result = await resortPages(fileIds)
-        router.refresh()
-        return result
-      }}
-      onRotate={async (pages, rotation) => {
-        const result = await rotatePages(pages, rotation, {
+      onRerunOcr={rerunOcr}
+      onResort={resortPages}
+      onRotate={(pages, rotation) =>
+        rotatePages(pages, rotation, {
           render: async (page, edit) => renderImageEdit(await loadImage(editableImageUrl(page.id, page.updatedAt)), edit),
           store: storeImageEdit,
           apply: applyImageEdit,
           read: readEditedPages,
         })
-        router.refresh()
-        return result
-      }}
-      onIgnore={async (fileIds, ignored) => {
-        const result = await ignorePages(fileIds, ignored)
-        router.refresh()
-        return result
-      }}
-      onRescan={async (fileIds, requested) => {
-        const result = await markPagesRescan(fileIds, requested)
-        router.refresh()
-        return result
-      }}
+      }
+      onIgnore={ignorePages}
+      onRescan={markPagesRescan}
       lightbox={(props, onGathered) => (
-        <TextGatherProvider
-          enabled={canGather}
-          onSet={null}
-          onGathered={(result) => {
-            onGathered(result)
-            router.refresh()
-          }}
-        >
+        <TextGatherProvider enabled={canGather} onSet={null} onGathered={onGathered}>
           <Lightbox {...props} />
         </TextGatherProvider>
       )}

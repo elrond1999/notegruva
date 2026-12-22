@@ -73,10 +73,12 @@ export default async function NoteSetPage({
   const processingIds = fileRows
     .filter((f) => f.status === "processing")
     .map((f) => f.id)
+  const fileIds = fileRows.map((f) => f.id)
 
-  const activeRuns =
+  // Read side by side, so the page waits for the slowest and not for the sum.
+  const [activeRuns, extractRuns, imageLinks, pickableSets, usualVoices, canGather, session] = await Promise.all([
     processingIds.length > 0
-      ? await db
+      ? db
           .select({ fileId: stageRuns.fileId, stage: stageRuns.stage })
           .from(stageRuns)
           .where(
@@ -85,18 +87,9 @@ export default async function NoteSetPage({
               inArray(stageRuns.fileId, processingIds),
             ),
           )
-      : []
-
-  const stageMap = new Map(
-    activeRuns
-      .filter((r): r is typeof r & { fileId: string } => r.fileId != null)
-      .map((r) => [r.fileId, r.stage]),
-  )
-
-  const fileIds = fileRows.map((f) => f.id)
-  const extractRuns =
+      : [],
     fileIds.length > 0
-      ? await db
+      ? db
           .select({ fileId: stageRuns.fileId, result: extractForBrowser })
           .from(stageRuns)
           .where(
@@ -106,23 +99,36 @@ export default async function NoteSetPage({
               inArray(stageRuns.fileId, fileIds),
             ),
           )
-      : []
+      : [],
+    // Signed links to each page's images (lib/page-image-links.ts): the browser
+    // loads them straight from the private bucket, not through the web machine.
+    Promise.all(fileRows.map((f) => pageImageLinks(f, f.updatedAt?.getTime()))),
+    // The org's sets, for "Hører til…" in review and for "Flytt til…" on some
+    // pages (docs/use-cases.md, UC-6b).
+    listPickableSets(orgId),
+    // The voices the band usually has, for "Andre stemmer" in the voice list.
+    loadUsualVoices(orgId),
+    // A tap on a line of text gathers pages (docs/use-cases.md, UC-6c).
+    orgHasFeature(orgId, "gather"),
+    db.query.externalSessions.findFirst({
+      where: and(eq(externalSessions.orgId, orgId), eq(externalSessions.portal, "styreportalen")),
+    }),
+  ])
+
+  const stageMap = new Map(
+    activeRuns.flatMap((r) => (r.fileId != null ? [[r.fileId, r.stage] as const] : [])),
+  )
 
   const extractMap = new Map<string, ExtractMetadata>(
-    extractRuns
-      .filter((r): r is typeof r & { fileId: string } => r.fileId != null && r.result != null)
-      .map((r) => [r.fileId, r.result as ExtractMetadata]),
+    extractRuns.flatMap((r) =>
+      r.fileId != null && r.result != null ? [[r.fileId, r.result as ExtractMetadata] as const] : [],
+    ),
   )
 
   // Pages that arrived after a member last looked at the set get a "Ny" chip.
   // The client stamps the new "last opened" once mounted (markNoteSetOpened),
   // so this read sees the previous visit, which is the one that matters.
   const previousOpened = noteSet.lastOpenedAt
-  // Signed links to each page's images (lib/page-image-links.ts): the browser
-  // loads them straight from the private bucket, not through the web machine.
-  const imageLinks = await Promise.all(
-    fileRows.map((f) => pageImageLinks(f, f.updatedAt?.getTime())),
-  )
   const initialFiles = fileRows.map(({ createdAt, originalExpiresAt, imageEditedAt, previewBlobUrl, displayBlobUrl, rawBlobUrl, ...f }, i) => ({
     ...f,
     images: imageLinks[i],
@@ -161,22 +167,11 @@ export default async function NoteSetPage({
         candidateIds: candidateIds(noteSet.reviewCandidates),
       }
     : null
-  // The org's sets, for "Hører til…" in review and for "Flytt til…" on some
-  // pages (docs/use-cases.md, UC-6b).
-  const pickableSets = await listPickableSets(orgId)
-  // The voices the band usually has, for "Andre stemmer" in the voice list.
-  const usualVoices = await loadUsualVoices(orgId)
-  // A tap on a line of text gathers pages (docs/use-cases.md, UC-6c).
-  const canGather = await orgHasFeature(orgId, "gather")
 
   // A sync whose machine died is taken up again (lib/external/sync-queue.ts).
   if (noteSet.externalIngestStatus === "queued" || noteSet.externalIngestStatus === "running") {
     kickSyncQueue()
   }
-
-  const session = await db.query.externalSessions.findFirst({
-    where: and(eq(externalSessions.orgId, orgId), eq(externalSessions.portal, "styreportalen")),
-  })
 
   return (
     <NoteSetDetail

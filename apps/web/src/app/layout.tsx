@@ -71,10 +71,16 @@ export default async function RootLayout({
   // and "none" the demo offer (lib/org-plan.ts). The header (with sign-out) renders
   // in every signed-in state so users are never trapped.
   const orgCtx = user ? await resolveOrgContext() : null;
-  // Only directors may take a set out of the Styreportalen queue; members see it.
-  const director = orgCtx?.status === "ok" ? await isDirector() : false;
-  const unsorted = orgCtx?.status === "ok" ? await countUnsortedPages(orgCtx.orgId) : 0;
-  const headerStats = orgCtx?.status === "ok" ? await readHeaderStats(orgCtx.orgId) : NO_HEADER_STATS;
+  // Read side by side: every page load waits for the slowest, not for the sum.
+  const [director, unsorted, headerStats] =
+    orgCtx?.status === "ok"
+      ? await Promise.all([
+          // Only directors may take a set out of the Styreportalen queue; members see it.
+          isDirector(),
+          countUnsortedPages(orgCtx.orgId),
+          readHeaderStats(orgCtx.orgId),
+        ])
+      : [false, 0, NO_HEADER_STATS];
   // Before an org is chosen, invitations waiting for the person are listed
   // above the picker or the demo offer (UC-7b), so someone invited who signed
   // in without the email's link is not offered only a demo.

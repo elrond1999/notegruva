@@ -391,7 +391,9 @@ nothing type-checks the stub, so a stale export stays unseen.
 **Check scripts** for the harness, run from `apps/web` while it is up; each prints
 `ok` / `FAIL` lines and exits 1 on a failure: `lightbox/keys-check.mjs` (the keys:
 W A S D like the arrows, N for a new scan, no move after a verdict, the "Alle sider er
-vurdert" pill), `lightbox/voice-list-check.mjs` (the voice list beside the page),
+vurdert" pill), `lightbox/version-pick-check.mjs` (choosing a page's version: saved at
+once, taken back, a failed save; the stub fails when `window.__failSwaps` is set and
+answers after `window.__swapAnswerMs`), `lightbox/voice-list-check.mjs` (the voice list beside the page),
 `lightbox/text-gather-check.mjs` (tapping a line of text to gather pages, stories
 `text-gather--on-set` and `text-gather--in-staging`; a fake scan whose id is
 "Title--Part--Edge" prints those three texts) and

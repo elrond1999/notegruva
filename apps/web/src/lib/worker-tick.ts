@@ -22,6 +22,8 @@ export type TickOutcome =
 export interface WorkerTickDeps {
   runner: Pick<DrainRunner, "request" | "isRunning">
   findQueued: () => Promise<string[]>
+  /** Start the analysis of sets that wait for one; how many it started (lib/waiting-sets.ts). */
+  startWaiting: () => Promise<number>
   runExport?: () => Promise<boolean>
   busy: () => BusyState
   shuttingDown: () => boolean
@@ -38,7 +40,7 @@ export interface WorkerTickDeps {
   longRun: (uptimeMs: number) => void
 }
 
-/** One look at the queue: drain what is there, or stop once idle (or stuck) long enough. */
+/** One look for work: drain and analyze what is there, or stop once idle (or stuck) long enough. */
 export async function workerTick(deps: WorkerTickDeps): Promise<TickOutcome> {
   if (deps.shuttingDown()) return "shutting-down"
 
@@ -75,6 +77,14 @@ export async function workerTick(deps: WorkerTickDeps): Promise<TickOutcome> {
     }
     return "draining"
   }
+
+  // Then sets whose pages are all read and whose analysis nobody started: the
+  // wake-up call after a page move or a re-run can get lost on the way here.
+  const started = await deps.startWaiting().catch((err: unknown) => {
+    log.warn("worker could not look for waiting note sets", { error: err instanceof Error ? err.message : String(err) })
+    return 0
+  })
+  if (started > 0) return "draining"
 
   // Only take an export when the ingest queue is empty. After a long
   // export, look again before considering idle shutdown.

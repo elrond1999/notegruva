@@ -406,6 +406,12 @@ the "Resume unfinished work" POST to `/api/ingest/sweep` (needs the app's
 `SFTP_INGEST_TOKEN`; skip it and the gateway's minute sweep does the same). Remove the
 worktree after.
 
+Blue-green deploys (looked up 2026-12-22 for a web deploy with no gap, not tried):
+`flyctl deploy --strategy bluegreen` needs a health check on the machines and does not work with
+volumes; `--process-groups web` limits a deploy to one group. The docs do not say what it does
+with a stopped machine. Sources: https://docs.fly.io/launch/deploy and
+https://docs.fly.io/blueprints/seamless-deployments (not read in full).
+
 **Prove a style change is live without signing in**: the body of the app's own 307 links its
 stylesheets. Curl it *without* `-L` (`-L` follows to WorkOS's login page, whose CSS is not ours,
 2026-11-25) and grep them for a new class:
@@ -640,6 +646,12 @@ already serves the edits, so check against it (`find` in the Chrome tools
 reports a link's `href`, which is faster than a screenshot for "does the button
 go where it should"), leave it running, and skip the `rm -rf apps/web/.next`
 half of the backend skill's rebuild rule.
+
+**Does an action load the page twice?** Signed in on localhost, open the network list, do the
+action once, and count: the action is one `POST` to the page's own address, and each extra load is
+a `GET` of the same address with `_rsc=` in it. An action that calls `revalidatePath` should have
+the `POST` and no such `GET`. Written 2026-12-22 from the code (staging area, **Analyser på nytt**),
+not run yet: that session only had the built-in pane, which has no localhost session.
 
 ## Headless smoke check against a production build
 

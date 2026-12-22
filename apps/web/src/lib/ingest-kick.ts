@@ -2,9 +2,10 @@ import { db } from "@/db/index"
 import { files, noteSets } from "@/db/schema"
 import { getStorage } from "@/lib/storage"
 import { drainQueue } from "@/lib/ingest-queue"
-import { computeFanoutWidth, fanOutClaims, getFanoutUrl, maxFleet, warmWorkers } from "@/lib/ingest-fanout"
+import { computeFanoutWidth, fanOutClaims, getFanoutUrl, maxFleet, pokeClaim, warmWorkers } from "@/lib/ingest-fanout"
 import { getFleetScaler } from "@/lib/fleet-scale"
 import { checkNoteSetReady } from "@/lib/note-set-ready"
+import { wakeForReadyCheck } from "@/lib/ready-check-wake"
 import { logger } from "@/lib/log"
 import { and, eq, sql } from "drizzle-orm"
 
@@ -122,15 +123,18 @@ async function runLocalDrain(noteSetId: string, orgId: string): Promise<void> {
 
 /**
  * Re-run a note set's ready-check where Phase 2 belongs. In prod that is a
- * worker, not the small web machine: one claim poke finds nothing to drain and
- * runs the ready-check, exactly as the last drain of an upload would. Used
- * when an SFTP batch closes long after its pages were processed, so no drain
- * is left to trigger it. In dev it simply runs here.
+ * worker, not the small web machine: make sure one runs and poke it
+ * (lib/ready-check-wake.ts). The poke finds nothing to drain and runs the
+ * ready-check, exactly as the last drain of an upload would. In dev it simply
+ * runs here. Returns at once either way.
  */
 export function kickReadyCheck(noteSetId: string, orgId: string): void {
   const fanoutUrl = getFanoutUrl()
   if (fanoutUrl) {
-    fanOutClaims(fanoutUrl, noteSetId, 1)
+    void wakeForReadyCheck(noteSetId, {
+      ensureWorkers: getFleetScaler(),
+      poke: (id) => pokeClaim(fanoutUrl, id),
+    })
     return
   }
   checkNoteSetReady(noteSetId, orgId)

@@ -228,11 +228,10 @@ export async function swapDuplicatePrimary(keepFileId: string, demoteFileId: str
   })
 
   await refreshVoiceSummary(keep.noteSetId)
-  // No revalidatePath: the lightbox sends its swaps when it closes, often
-  // several at once, and refreshes the page once after all are in
-  // (lightbox.tsx, handleClose). A revalidatePath each re-rendered the whole
-  // set page per swap (docs/spec/processing-pipeline.md, *Fast requests on
-  // the web machine*).
+  // No revalidatePath: the lightbox sends each swap as it is picked and
+  // refreshes the page once, when it closes (lightbox.tsx, handleClose). A
+  // revalidatePath each re-rendered the whole set page per swap
+  // (docs/spec/processing-pipeline.md, *Fast requests on the web machine*).
 }
 
 /**

@@ -56,7 +56,8 @@ export default async function NoteSettPage() {
   const orgId = await getOrgId()
   // Backstop for the SFTP gateway's quiet timer and the sweep (lib/ingest-batch.ts).
   await closeQuietBatches(orgId)
-  const allRows = await db
+  // Started together, so the page waits for the slowest read and not for the sum.
+  const setRows = db
     .select({
       id: noteSets.id,
       title: noteSets.title,
@@ -103,7 +104,7 @@ export default async function NoteSettPage() {
   // and a "Sorter nå" button instead of a title. A sorted batch's staging
   // set that still holds unsorted pages is not a note set: it lives under
   // Filer only (lib/staging-sets.ts).
-  const inFlight = await db
+  const batchRows = db
     .select({
       id: ingestBatches.id,
       stagingNoteSetId: ingestBatches.stagingNoteSetId,
@@ -116,6 +117,20 @@ export default async function NoteSettPage() {
         or(ne(ingestBatches.status, "grouped"), gt(ingestBatches.unsortedPages, 0)),
       ),
     )
+  const [allRows, inFlight, pickable, rescan, session, demo, bulkRun] = await Promise.all([
+    setRows,
+    batchRows,
+    listPickableSets(orgId),
+    countRescanPages(orgId),
+    db.query.externalSessions.findFirst({
+      where: and(eq(externalSessions.orgId, orgId), eq(externalSessions.portal, "styreportalen")),
+      columns: { capturedAt: true },
+    }),
+    getDemoState(orgId),
+    // A bulk upload whose check or question waits on the server
+    // (lib/external/bulk-sync.ts): shown again after the page was left.
+    readOrgBulkRun(orgId),
+  ])
   const holders = new Set(inFlight.filter((b) => b.status === "grouped").map((b) => b.stagingNoteSetId))
   const rows = allRows.filter((r) => !holders.has(r.id))
   // Signed links to each set's cover preview (lib/page-image-links.ts): the
@@ -194,18 +209,6 @@ export default async function NoteSettPage() {
   const filterEntries: Record<string, FilterEntry> = Object.fromEntries(
     sets.map((s) => [s.id, { review: !!s.reviewReason, status: s.status }]),
   )
-  const [pickable, rescan, session, demo, bulkRun] = await Promise.all([
-    listPickableSets(orgId),
-    countRescanPages(orgId),
-    db.query.externalSessions.findFirst({
-      where: and(eq(externalSessions.orgId, orgId), eq(externalSessions.portal, "styreportalen")),
-      columns: { capturedAt: true },
-    }),
-    getDemoState(orgId),
-    // A bulk upload whose check or question waits on the server
-    // (lib/external/bulk-sync.ts): shown again after the page was left.
-    readOrgBulkRun(orgId),
-  ])
   const locked = demo.demo && demo.exhausted
   // Sets the server is uploading now (lib/external/sync-queue.ts), so the
   // bulk upload's progress shows again after a reload or in another tab.
