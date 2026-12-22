@@ -140,6 +140,25 @@ export function usedVersion(
 }
 
 /**
+ * The version to show when the lightbox lands on `focused`, or when the data
+ * under it changed. Landing on a page shows the version in use, landing on
+ * one of its other versions shows that one. When the page was on screen
+ * already (`shown`), the version on screen stays: a version picked for use
+ * becomes the page in the next render, and that must not turn the page.
+ */
+export function versionOnScreen(
+  item: RenderedItem,
+  focused: PageEntry,
+  shown: { pageId: string; versionId: string } | null,
+  usedId: string,
+): string {
+  if (shown?.pageId === focused.id && itemVersions(item).some((v) => v.id === shown.versionId)) {
+    return shown.versionId;
+  }
+  return focused.id === item.groupId ? usedId : focused.id;
+}
+
+/**
  * Every page of a set, in the order the lightbox walks it: cover, overview,
  * the score, the voices as the voice table lists them, then pages in no voice. An ignored page
  * stays at its place in its voice, so ignoring it does not move the strip. Each

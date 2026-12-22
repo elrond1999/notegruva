@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
-import { computeFanoutWidth, fanOutClaims, getFanoutUrl, warmWorkers } from "./ingest-fanout.js"
+import { computeFanoutWidth, fanOutClaims, getFanoutUrl, pokeClaim, warmWorkers } from "./ingest-fanout.js"
 
 describe("computeFanoutWidth", () => {
   // Explicit args (maxFleet=8, pagesPerMachine=10) so the test is independent
@@ -102,5 +102,20 @@ describe("warmWorkers", () => {
   it("swallows fetch rejections so a missed warm never throws", () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("unreachable"))))
     expect(() => warmWorkers("http://w.flycast:8080", 2)).not.toThrow()
+  })
+})
+
+describe("pokeClaim", () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const answer = (fetchFn: () => Promise<Response>) => {
+    vi.stubGlobal("fetch", vi.fn(fetchFn))
+    return pokeClaim("http://worker:8080", "set-1")
+  }
+
+  it("says whether a worker took the poke", async () => {
+    expect(await answer(async () => Response.json({ status: "idle" }))).toBe(true)
+    // A worker that is stopping answers 503 and takes nothing.
+    expect(await answer(async () => Response.json({ status: "shutting-down" }, { status: 503 }))).toBe(false)
+    expect(await answer(async () => Promise.reject(new Error("other side closed")))).toBe(false)
   })
 })

@@ -1,6 +1,11 @@
 // Stands in for `@/app/notesett/[id]/actions` in the lightbox harness. Saves nothing.
 const noop = async () => {};
-export const swapDuplicatePrimary = noop;
+// Tells the story, like setPageVerdict below (version-pick-check.mjs). With
+// `window.__failSwaps` set, the save fails.
+export const swapDuplicatePrimary = async (keep: string, demote: string) => {
+  window.dispatchEvent(new CustomEvent("stub-swap", { detail: { keep, demote } }));
+  if ((window as { __failSwaps?: boolean }).__failSwaps) throw new Error("Lagringen feilet");
+};
 export const unlinkDuplicate = noop;
 export const ignoreFile = noop;
 export const unignoreFile = noop;

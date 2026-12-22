@@ -56,8 +56,8 @@ export function MoreActionsButton({
     setReprocessing(true);
     onPipelineReprocessStart("deduping");
     try {
+      // Its answer carries the page drawn again (revalidatePath).
       await rerunAnalysis(noteSetId);
-      router.refresh();
     } finally {
       setTimeout(() => setReprocessing(false), 2000);
     }

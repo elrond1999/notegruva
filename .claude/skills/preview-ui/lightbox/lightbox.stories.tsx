@@ -193,6 +193,26 @@ function answer(scans: PageEntry[], d: { fileId: string; verdict: string | null;
   });
 }
 
+/** The server's answer to "Bruk denne" (`promoteVersion` in lib/page-review.ts, copied by hand). */
+function answerSwap(scans: PageEntry[], d: { keep: string; demote: string }): PageEntry[] {
+  const at = scans.find((p) => p.id === d.demote);
+  const root = scans.find((p) => p.id === (at?.duplicateOfId ?? at?.id));
+  if (!root || root.id === d.keep) return scans;
+  return scans.map((p) => {
+    if (p.id === d.keep) {
+      return {
+        ...p,
+        duplicateOfId: null,
+        pageCategory: root.pageCategory,
+        assignedInstrument: root.assignedInstrument,
+      };
+    }
+    return p.id === root.id || p.duplicateOfId === root.id
+      ? { ...p, duplicateOfId: d.keep, pageApprovedAt: null, rescanRequestedAt: null }
+      : p;
+  });
+}
+
 /** The set's voices as "Velg stemme" lists them (the real page builds this
  *  with `pickerGroups` from the voice table's rows). */
 function voiceGroups(scans: PageEntry[]): PickerGroup[] {
@@ -285,8 +305,20 @@ function SetHost({
       const detail = (e as CustomEvent).detail;
       setTimeout(() => setScans_((s) => answer(s, detail)), 600);
     };
+    const onSwap = (e: Event) => {
+      if ((window as { __failSwaps?: boolean }).__failSwaps) return;
+      const detail = (e as CustomEvent).detail as Parameters<typeof answerSwap>[1];
+      setTimeout(
+        () => setScans_((s) => answerSwap(s, detail)),
+        (window as { __swapAnswerMs?: number }).__swapAnswerMs ?? 600,
+      );
+    };
     window.addEventListener("stub-verdict", on);
-    return () => window.removeEventListener("stub-verdict", on);
+    window.addEventListener("stub-swap", onSwap);
+    return () => {
+      window.removeEventListener("stub-verdict", on);
+      window.removeEventListener("stub-swap", onSwap);
+    };
   }, []);
   const stripPages = orderSetPages(withGroups(scans), []);
   const focus = useLightboxFocus(stripPages);

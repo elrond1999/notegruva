@@ -102,6 +102,28 @@ describe.skipIf(!hasTestDb)("page review", () => {
     expect((await read(older))?.duplicateOfId).toBeNull()
   })
 
+  // The lightbox saves a pick as it is made: Enter on an older version sends
+  // the pick and then the approval, and going back sends the page's own
+  // verdict again (chooseVersion in lightbox.tsx).
+  it("a pick, its approval, and the way back leave the page as it was", async () => {
+    const set = await seedNoteSet({ pipelineStatus: "done" })
+    const page = await seedFile({ noteSetId: set, status: "done" })
+    const older = await seedFile({ noteSetId: set, status: "done" })
+    const db = connectTestDb()
+    await db.update(files).set({ duplicateOfId: page }).where(eq(files.id, older))
+    await setPageVerdict({ noteSetId: set, fileId: page, verdict: "approved", by: "a@x.no" })
+
+    await db.transaction((tx) => promoteVersion(tx, older, page))
+    await setPageVerdict({ noteSetId: set, fileId: older, verdict: "approved", by: "a@x.no" })
+    expect(await read(older)).toMatchObject({ duplicateOfId: null, pageApprovedBy: "a@x.no" })
+    expect(await read(page)).toMatchObject({ duplicateOfId: older, pageApprovedAt: null })
+
+    await db.transaction((tx) => promoteVersion(tx, page, older))
+    await setPageVerdict({ noteSetId: set, fileId: page, verdict: "approved", by: "a@x.no" })
+    expect(await read(page)).toMatchObject({ duplicateOfId: null, pageApprovedBy: "a@x.no" })
+    expect(await read(older)).toMatchObject({ duplicateOfId: page, pageApprovedAt: null })
+  })
+
   // lib/later-scan.ts: on a re-run only a scan made after the mark replaces a
   // marked page, so a mark left on the demoted page would undo the pick.
   it("taking an older version into use spends the page's rescan mark, a newer scan leaves it", async () => {

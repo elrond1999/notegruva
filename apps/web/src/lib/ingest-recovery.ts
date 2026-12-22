@@ -3,6 +3,7 @@ import { files, noteSets, stageRuns } from "@/db/schema"
 import { kickProcessing, kickReadyCheck } from "@/lib/ingest-kick"
 import { CLAIM_VISIBILITY_TIMEOUT } from "@/lib/ingest-queue"
 import { PHASE2_STALE_MS } from "@/lib/note-set-ready"
+import { findWaitingSets, LOOKBACK_MS } from "@/lib/waiting-sets"
 import { logger } from "@/lib/log"
 import { and, eq, gt, isNull, sql } from "drizzle-orm"
 
@@ -20,7 +21,8 @@ const log = logger("ingest")
  * 2. **Phase 2 runs** whose machine died (see `isDeadRun` in
  *    lib/note-set-ready.ts): `kickReadyCheck`, which runs them again.
  * 3. **Lost pokes**: every page is terminal and at least one is `done`, but
- *    Phase 2 never started (the 3 s settle timer died with its machine).
+ *    Phase 2 never started (the 3 s settle timer died with its machine, or
+ *    the poke reached none). The backstop for `findWaitingSets`.
  *
  * Every kick is idempotent, so a set that is in fact fine costs one claim
  * request. Run by the SFTP gateway's minute tick and right after a deploy.
@@ -28,9 +30,6 @@ const log = logger("ingest")
 
 /** No page of the set moved for this long: nobody is draining it. */
 export const DEFAULT_IDLE_MS = 2 * 60_000
-
-/** How far back Phase 2 runs and lost pokes are looked for. Older is history. */
-const LOOKBACK_MS = 7 * 24 * 60 * 60_000
 
 export interface RecoveryResult {
   /** Sets whose pages were re-kicked. */
@@ -79,42 +78,9 @@ export async function sweepUnfinished(
     )
   for (const set of deadRuns) kickReadyCheck(set.noteSetId, set.orgId)
 
-  // A lost poke: the set is `file_processing` with every page terminal, no
-  // Phase 2 run is active, and the ready-check would start one: there is no
-  // run yet, a page reached `done` after the last run ended, or pages were
-  // moved in (`pages_added_at`) after it started. The last of those happened
-  // over `idleMs` ago, so its settle timer should long have fired. Without the
-  // last two, a merge or page move into an older set whose poke went missing
-  // stayed "Behandles..." for good (set 1xGSfT6r4qJ_eI8vLKKHW, 2026-12-04).
-  // A batch's staging set is never analyzed itself (sweepBatches owns it).
-  const lastRunStart = sql`(SELECT min(sr.created_at) FROM stage_runs sr WHERE sr.note_set_id = ${noteSets.id} AND sr.file_id IS NULL)`
-  const lastRunEnd = sql`(SELECT max(sr.updated_at) FROM stage_runs sr WHERE sr.note_set_id = ${noteSets.id} AND sr.file_id IS NULL)`
-  const lastDone = sql`max(${files.updatedAt}) FILTER (WHERE ${files.status} = 'done')`
-  const lastChange = sql`GREATEST(max(${files.updatedAt}), max(${noteSets.pagesAddedAt}))`
-  const lostPokes = await db
-    .select({ noteSetId: noteSets.id, orgId: noteSets.orgId })
-    .from(noteSets)
-    .innerJoin(files, eq(files.noteSetId, noteSets.id))
-    .where(
-      and(
-        eq(noteSets.pipelineStatus, "file_processing"),
-        sql`NOT EXISTS (SELECT 1 FROM stage_runs sr WHERE sr.note_set_id = ${noteSets.id} AND sr.file_id IS NULL
-          AND sr.status IN ('pending', 'processing', 'blocked'))`,
-        sql`NOT EXISTS (SELECT 1 FROM ingest_batches b WHERE b.staging_note_set_id = ${noteSets.id})`,
-      ),
-    )
-    .groupBy(noteSets.id, noteSets.orgId)
-    .having(
-      and(
-        sql`count(*) FILTER (WHERE ${files.status} IN ('pending', 'processing')) = 0`,
-        sql`count(*) FILTER (WHERE ${files.status} = 'done') > 0`,
-        sql`(${lastRunStart} IS NULL
-          OR ${lastDone} > ${lastRunEnd}
-          OR max(${noteSets.pagesAddedAt}) > ${lastRunStart})`,
-        sql`${lastChange} < ${before(DEFAULT_IDLE_MS)}`,
-        sql`${lastChange} > ${before(LOOKBACK_MS)}`,
-      ),
-    )
+  // Lost pokes (lib/waiting-sets.ts). A running worker takes these within
+  // seconds; what is left here waited for a worker that never started.
+  const lostPokes = await findWaitingSets({ idleMs: DEFAULT_IDLE_MS, now })
   for (const set of lostPokes) kickReadyCheck(set.noteSetId, set.orgId)
 
   const result = { pages: stuckPages.length, phase2: deadRuns.length, lostPokes: lostPokes.length }
