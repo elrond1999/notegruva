@@ -9,6 +9,10 @@
  * A `worker` or `sync` process also ends after a fixed time, whatever it does
  * (src/lib/machine-lifetime.ts).
  *
+ * It answers Fly's readiness check (src/lib/page-warmup.ts), and during a deploy
+ * passes a request for a file of the other build on to the machine that has it
+ * (src/lib/page-machine.ts).
+ *
  * On the stop signal it gives running work time to finish or hand itself
  * back before the exit (src/lib/shutdown.ts, docs/spec.md *Deploys and
  * shutdown*).
@@ -17,11 +21,15 @@
  * `next dev` (see apps/web/package.json scripts).
  */
 import { createServer } from "node:http"
+import { createRequire } from "node:module"
+import { join } from "node:path"
 import next from "next"
 import { beginShutdown } from "./src/lib/shutdown.js"
 import { flushErrorReporting, initErrorReporting, logger } from "./src/lib/log.js"
 import { startMachineLifetime } from "./src/lib/machine-lifetime.js"
 import { noteStopReason, recordMachineLife } from "./src/lib/metrics/machine.js"
+import { buildFiles, replayToPageMachine } from "./src/lib/page-machine.js"
+import { pageFiles, pageWarmup } from "./src/lib/page-warmup.js"
 
 // The production process entry: start reporting before Next boots, so a crash
 // while preparing the app is an alert and not just a dead machine. Idempotent —
@@ -54,11 +62,36 @@ const REQUEST_GRACE_MS = 10_000
 /** The process is gone by then, whatever is still running. */
 const HARD_EXIT_MS = 55_000
 
+/** Fly's check on a web machine (fly.toml). Answered here and not by a route,
+ *  since only this process can see which pages Next has loaded. */
+const READY_PATH = "/api/health/ready"
+
 const app = next({ dev: false, hostname, port })
 const handle = app.getRequestHandler()
 
 app.prepare().then(() => {
+  const distDir = join(process.cwd(), ".next")
+  const files = buildFiles(distDir)
+  const pagesLoaded = pageWarmup(
+    pageFiles(distDir),
+    createRequire(import.meta.url).cache,
+    (missing) => log.warn("pages not loaded in time, taking requests anyway", { missing: missing.slice(0, 5), count: missing.length }),
+  )
+
   const server = createServer((req, res) => {
+    if (req.url === READY_PATH) {
+      const ready = pagesLoaded()
+      res.writeHead(ready ? 200 : 503, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
+      res.end(ready ? "ready" : "loading pages")
+      return
+    }
+    // A page the other build made during a deploy: its machine has the file.
+    const replay = replayToPageMachine(req, files, process.env.FLY_MACHINE_ID)
+    if (replay) {
+      res.writeHead(404, { "fly-replay": replay, "cache-control": "no-store" })
+      res.end()
+      return
+    }
     handle(req, res).catch((err: unknown) => {
       log.error("request handler failed", err, { url: req.url })
       if (!res.headersSent) {

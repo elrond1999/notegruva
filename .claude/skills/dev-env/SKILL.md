@@ -217,7 +217,7 @@ Auth is enforced everywhere including local dev — there is no escape hatch —
 |---|---|---|
 | `ci.yml` | PRs that touch `apps/**` or `packages/**` (not marketing, email-worker or `*.md`) or root build config | one job on `ubuntu-24.04`: the fast tests (every test file without `.pixel.` in its name) with `turbo run test --affected` (changed packages plus their dependents; every package when `ci.yml` itself changes), then the web type check. No OCR tools: it fails when a fast test uses one |
 | `ci-pixel.yml` | PRs that touch a path in its `paths` list (image and OCR code, the web page flow, the lockfile, any `*.pixel.*` file); by hand with `gh workflow run ci-pixel.yml --ref <branch>`; a push to `main` that changes the lockfile only saves the caches | 2 jobs on `ubuntu-24.04` (pinned, see below): installs the prod OCR native deps (tesseract 5.5.x from the PPA, poppler) and runs `turbo run test:pixel` (the `*.pixel.test.ts` files in core, ocr and web) |
-| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway, omr); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, `flyctl deploy --remote-only` (the app), guard again |
+| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway, omr); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, one image build, `flyctl deploy` of `web` (blue-green), then of `worker,sync` (in place), database check, guard again, sweep |
 | `pages-deploy.yml` | push to `main`, path `apps/marketing/**` | `pnpm deploy:www` |
 | `worker-deploy.yml` | push to `main`, path `apps/email-worker/**`; PRs check-only | `pnpm deploy:email`; on PRs typecheck + `wrangler deploy --dry-run` |
 | `ci-omr.yml` | PRs that touch `apps/omr/**` | the OMR service's Python tests (`python3 -m unittest test_bar_facts test_service`); they need no homr. Nothing deploys the service: `pnpm deploy:omr` by hand |
@@ -368,6 +368,18 @@ answer, not a bug. Driving it like a printer → `.claude/skills/validate-sftp-i
 
 ## Running the production server file (`server.ts`) without touching production
 
+**As a `web` machine: `.claude/skills/dev-env/local-web.sh [--slow] ['<command, uses $BASE>']`** (2026-12-22).
+It starts its own throwaway Postgres, boots `server.ts` with made-up WorkOS values, prints when
+`/api/health/ready` says yes and how fast the first requests are, runs the command, and stops everything. It
+aborts unless the boot log says local Postgres. Signed out, so pages answer 307. To see the login cookies in
+that 307, send `sec-fetch-dest: document` and `accept: text/html`; without them WorkOS sets none.
+
+**After an edit of `server.ts`, run `.claude/skills/dev-env/check-server-types.sh`.** `tsc --noEmit` and CI
+leave that file out. On 2026-12-22 it reports one old error (`startMachineLifetime(process.env, …)`, TS2559),
+harmless at run time.
+
+By hand, for another role:
+
 To prove how a machine starts and stops (2026-11-24, the max-lifetime stop). Next loads
 `.env.local` in production mode too, and that file holds the production database, so a
 boot would run the schema sync and the sync queue there. After `next build`, from `apps/web`:
@@ -379,9 +391,12 @@ background, or the command hangs until its timeout.
 
 ## Deploying the web app by hand (when CI cannot run)
 
-`fly-deploy.yml` runs on every push to `main`, with no `paths` filter. To do it
+To do what `fly-deploy.yml` does
 locally: `git worktree add --detach <scratchpad>/deploy origin/main`, then from there
-`.github/scripts/fly-machine-count.sh notegruva 20` and `flyctl deploy --remote-only --max-concurrent 1`.
+`.github/scripts/fly-machine-count.sh notegruva 20` and the three `flyctl deploy` commands of its *Deploy*
+step (build with `--build-only --push --image-label`, `web` with `--strategy bluegreen`, `worker,sync` with
+`--max-concurrent 1`). A plain `flyctl deploy` replaces both web machines at once, and the app is gone for
+about 20 s. `web` machines get new ids on every deploy.
 After it: `curl -fsS https://app.notegruva.no/api/health/db`, the machine count again (exit 0 is no proof:
 on 2026-11-24 two deploys that ended OK took it from 11 to 15 to 25, all extras stopped: one machine
 that fails to be replaced cancels the updates in flight, up to 8, and the retries leave replacements
@@ -403,6 +418,36 @@ once, and a tab opened before the deploy shows "Notegruva er oppdatert. Last inn
 på nytt" on its next click. The next CI deploy with the key renames them back. That
 is accepted (2026-11-19); do not try to read the key out of a running machine.
 `email-worker` and `marketing` deploy only when their `paths` changed.
+
+**What Fly does with web machines** (tried on a throwaway app, 2026-12-22; its docs do not say):
+
+- A rolling deploy updates a stopped machine at the same time as the running one, whatever
+  `--max-concurrent` says. Blue-green starts a new machine for the stopped one too, and autostop
+  stops one of them again later.
+- In blue-green the old and the new machines both answer for about 10 s, request by request, also on
+  one HTTP/2 connection.
+- A release that never passes its check: exit 1 after about 5 min, new machines removed, old ones kept.
+- A request that wakes a machine is held until the machine's check passes. The check runs several times a
+  second then, not every `interval`.
+- `fly-replay: elsewhere=true` wakes a sleeping machine (9 s). `instance=<id>` of a machine that is gone gives
+  up after `timeout`.
+
+To try such a thing again, use `fly-trial/` beside this file. It makes an app on Fly, so ask first. Copy the
+folder to the scratchpad and run `bash up.sh` there: a stand-in server (`server.js`: listens after 6 s, ready
+after 14 s, `/ready`, `/alive`, a file per version), two `web` and two `worker` machines, and a machine to run
+the probes on. Then:
+
+- `bash ids.sh`: the machines with group, state and image. Stop one per group for the state production is in.
+- `echo v2 > version.txt; bash deploy-bluegreen.sh`: the deploy `fly-deploy.yml` does.
+- `bash remote.sh probe.mjs <url>/ 110`: a request every 250 ms; lists slow and failed ones. Start it in the
+  background before the deploy.
+- `bash remote.sh tabs.mjs <url> 110 yes|no`: opens pages like a browser, with or without the page cookie,
+  and counts missing files.
+- `bash remote.sh cold.mjs <url>/`: a first visit while every web machine sleeps.
+
+Run the probes with `remote.sh`, not from the laptop: about 35 new connections a second got the laptop's
+address blocked for that app. The scripts are the ones used on 2026-12-22, except `up.sh`, which puts the
+set-up commands of that day in one file and has not been run as a whole. Destroy the app after.
 
 **Images from the real (private) bucket in a throwaway run** (2026-12-14, to check signed image links): seed with `DEFAULT_STORAGE_MODE=remote BLOB_PATH_PREFIX=<test prefix>` and the AWS vars from `.env.local`, and start the app with the same two; `seed-fake-upload-set.mts` then puts its blank pages in the bucket under that prefix, not `production`. Load the AWS vars in a bash script with `set -a; eval "$(grep -E '^(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|S3_BUCKET|S3_REGION)=' .env.local)"; set +a`: macOS bash 3.2 silently loads nothing from `source <(...)`, and the S3 client then fails with "Resolved credential object is not valid".
 

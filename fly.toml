@@ -135,10 +135,11 @@ kill_timeout = 60
     timeout = '10s'
     grace_period = '1m0s'
     method = 'GET'
-    # /api/health, not /, so the check stays a 200 once the WorkOS auth gate
-    # (M10) redirects anonymous page requests to sign-in. It's the dedicated
-    # liveness probe and is allowlisted in the proxy.
-    path = '/api/health'
+    # Says yes when the process has its pages in memory (server.ts), so a deploy
+    # keeps the old web machines until the new ones answer fast (docs/spec.md,
+    # *Deploys and shutdown*). `/api/health` says yes earlier; the splash polls
+    # that one.
+    path = '/api/health/ready'
 
 # Internal (flycast-only) claim service → `worker` group. The claim burst the
 # kick fires autostarts workers; the low soft_limit also spreads it across them.
