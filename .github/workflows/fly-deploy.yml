@@ -62,11 +62,25 @@ jobs:
           else
             echo "::warning::NEXT_SERVER_ACTIONS_ENCRYPTION_KEY secret not set; open tabs break on this deploy"
           fi
-          # One machine at a time (flyctl's default is 8). When Fly fails to
-          # replace one machine, flyctl cancels the updates in flight and
-          # retries, and the replacements those had made stay: two deploys on
-          # 2026-11-24 took the app from 11 machines to 25, both with exit 0.
-          flyctl deploy --remote-only --max-concurrent 1 "${args[@]}"
+          # Build once, deploy twice: the strategy is chosen per command.
+          label="deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          image="registry.fly.io/notegruva:$label"
+          flyctl deploy --remote-only --build-only --push --image-label "$label" "${args[@]}"
+
+          # `web` first, blue-green: new machines start next to the old ones and
+          # take over when /api/health/ready says yes, so one always answers. A
+          # rolling deploy updates the stopped web machine at the same time as
+          # the running one, whatever --max-concurrent says, and then nothing
+          # answers (24 s on 2026-12-16). A release that never gets ready fails
+          # here: flyctl removes its machines and the old ones stay.
+          flyctl deploy --image "$image" --process-groups web --strategy bluegreen
+
+          # The rest in place, one machine at a time (flyctl's default is 8).
+          # When Fly fails to replace one machine, flyctl cancels the updates in
+          # flight and retries, and the replacements those had made stay: two
+          # deploys on 2026-11-24 took the app from 11 machines to 25, both with
+          # exit 0.
+          flyctl deploy --image "$image" --process-groups worker,sync --max-concurrent 1
       # Prove the new release can reach the database: `select 1` through the
       # app's own pool (/api/health/db). Fails the run, and so alerts by
       # email, when it can't. The retries cover a web machine that is still

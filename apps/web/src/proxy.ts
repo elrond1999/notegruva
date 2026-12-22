@@ -12,15 +12,18 @@
  * optional locally, since the worker drain runs in-process in dev.)
  */
 import { authkitProxy } from "@workos-inc/authkit-nextjs"
+import type { NextFetchEvent, NextRequest } from "next/server"
+import { machineCookie } from "@/lib/page-machine"
 
-export default authkitProxy({
+const gate = authkitProxy({
   middlewareAuth: {
     enabled: true,
     // Everything else requires a user session. Exemptions:
     // - `/`               public landing / sign-in fallback.
     // - `/login`          sign-in entry point (redirects to the hosted flow).
     // - `/callback`       the AuthKit redirect target.
-    // - `/api/health`     Fly liveness + cold-start probe.
+    // - `/api/health`     cold-start probe, polled by the splash. (Fly's own
+    //                     check, `/api/health/ready`, is answered by server.ts.)
     // - `/api/health/db`  database probe, called by the deploy workflow.
     // - `/api/ingest/claim` machine-to-machine worker drain (no session);
     //                     auth'd by its own INGEST_CLAIM_TOKEN instead.
@@ -58,6 +61,15 @@ export default authkitProxy({
     ],
   },
 })
+
+export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  const response = await gate(request, event)
+  // Names this machine, for the files of the page (lib/page-machine.ts). Here
+  // and not in server.ts: a renewed session replaces every cookie set earlier.
+  const cookie = machineCookie(process.env.FLY_MACHINE_ID)
+  if (cookie) response?.headers.append("set-cookie", cookie)
+  return response
+}
 
 export const config = {
   matcher: [

@@ -217,7 +217,7 @@ Auth is enforced everywhere including local dev — there is no escape hatch —
 |---|---|---|
 | `ci.yml` | PRs that touch `apps/**` or `packages/**` (not marketing, email-worker or `*.md`) or root build config | one job on `ubuntu-24.04`: the fast tests (every test file without `.pixel.` in its name) with `turbo run test --affected` (changed packages plus their dependents; every package when `ci.yml` itself changes), then the web type check. No OCR tools: it fails when a fast test uses one |
 | `ci-pixel.yml` | PRs that touch a path in its `paths` list (image and OCR code, the web page flow, the lockfile, any `*.pixel.*` file); by hand with `gh workflow run ci-pixel.yml --ref <branch>`; a push to `main` that changes the lockfile only saves the caches | 2 jobs on `ubuntu-24.04` (pinned, see below): installs the prod OCR native deps (tesseract 5.5.x from the PPA, poppler) and runs `turbo run test:pixel` (the `*.pixel.test.ts` files in core, ocr and web) |
-| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway, omr); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, `flyctl deploy --remote-only` (the app), guard again |
+| `fly-deploy.yml` | push to `main` (queued, never cancelled), unless every changed file is docs, `.claude`, Markdown, another workflow, or an app with its own deploy (marketing, email-worker, sftp-gateway, omr); by hand with `gh workflow run fly-deploy.yml` | machine-count guard, one image build, `flyctl deploy` of `web` (blue-green), then of `worker,sync` (in place), database check, guard again, sweep |
 | `pages-deploy.yml` | push to `main`, path `apps/marketing/**` | `pnpm deploy:www` |
 | `worker-deploy.yml` | push to `main`, path `apps/email-worker/**`; PRs check-only | `pnpm deploy:email`; on PRs typecheck + `wrangler deploy --dry-run` |
 | `ci-omr.yml` | PRs that touch `apps/omr/**` | the OMR service's Python tests (`python3 -m unittest test_bar_facts test_service`); they need no homr. Nothing deploys the service: `pnpm deploy:omr` by hand |
@@ -379,9 +379,12 @@ background, or the command hangs until its timeout.
 
 ## Deploying the web app by hand (when CI cannot run)
 
-`fly-deploy.yml` runs on every push to `main`, with no `paths` filter. To do it
+To do what `fly-deploy.yml` does
 locally: `git worktree add --detach <scratchpad>/deploy origin/main`, then from there
-`.github/scripts/fly-machine-count.sh notegruva 20` and `flyctl deploy --remote-only --max-concurrent 1`.
+`.github/scripts/fly-machine-count.sh notegruva 20` and the three `flyctl deploy` commands of its *Deploy*
+step (build with `--build-only --push --image-label`, `web` with `--strategy bluegreen`, `worker,sync` with
+`--max-concurrent 1`). A plain `flyctl deploy` replaces both web machines at once, and the app is gone for
+about 20 s. `web` machines get new ids on every deploy.
 After it: `curl -fsS https://app.notegruva.no/api/health/db`, the machine count again (exit 0 is no proof:
 on 2026-11-24 two deploys that ended OK took it from 11 to 15 to 25, all extras stopped: one machine
 that fails to be replaced cancels the updates in flight, up to 8, and the retries leave replacements
@@ -390,6 +393,24 @@ said yes to that. `--max-concurrent 1` is meant to stop this; the first two depl
 the "Resume unfinished work" POST to `/api/ingest/sweep` (needs the app's
 `SFTP_INGEST_TOKEN`; skip it and the gateway's minute sweep does the same). Remove the
 worktree after.
+
+**What Fly does with web machines** (tried on a throwaway app, 2026-12-22; its docs do not say):
+
+- A rolling deploy updates a stopped machine at the same time as the running one, whatever
+  `--max-concurrent` says. Blue-green starts a new machine for the stopped one too, and autostop
+  stops one of them again later.
+- In blue-green the old and the new machines both answer for about 10 s, request by request, also on
+  one HTTP/2 connection.
+- A release that never passes its check: exit 1 after about 5 min, new machines removed, old ones kept.
+- A request that wakes a machine is held until the machine's check passes. The check runs several times a
+  second then, not every `interval`.
+- `fly-replay: elsewhere=true` wakes a sleeping machine (9 s). `instance=<id>` of a machine that is gone gives
+  up after `timeout`.
+
+To try such a thing again: a small Node stand-in that listens after 6 s and is ready after 14 s, the same
+`fly.toml` services, one machine of each group stopped, and a probe that asks every 250 ms. Run the probe on a
+machine inside Fly (`fly machine run node:22-alpine sleep 7200`, then `fly ssh console`): about 35 new
+connections a second from the laptop got its address blocked for that app. Destroy the app after.
 
 **Prove a style change is live without signing in**: the body of the app's own 307 links its
 stylesheets. Curl it *without* `-L` (`-L` follows to WorkOS's login page, whose CSS is not ours,
