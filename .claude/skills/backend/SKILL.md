@@ -164,7 +164,10 @@ DB tests. A static `import` of `@/lib/auth` or `@/lib/org-plan` (which imports
 auth) there drags the WorkOS/Next session layer in, and vitest dies with
 `Cannot find module '…/next/cache'` from `@workos-inc/authkit-nextjs`. Do what
 `batch-notify.ts` and `placeUnsortedPages` do: `await import("@/lib/org-plan")`
-inside the function that needs it. The same goes for `@/lib/ingest-kick` from
+inside the function that needs it. That counts for a module that reaches it too:
+`edition-split.ts` loads `note-set-split.ts` only when an edition is about to
+move, inside its `try`. Loaded on every run, it broke 8 `ingest-queue` tests with
+nothing to split (2026-12-23). The same goes for `@/lib/ingest-kick` from
 a module the ready-check imports (a cycle): import it lazily, as
 `note-set-merge.ts` and `ingest-grouping.ts` do.
 

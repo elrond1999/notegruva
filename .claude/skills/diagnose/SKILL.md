@@ -190,7 +190,7 @@ Four tools compare HEAD's code with yours on stored prod data, read-only, each f
 
 | change | tool | what it shows |
 |---|---|---|
-| parser / analyze (labels, page types, voices) | `replay-sweep.sh <outDir> [--titles]` | every done set's analyze output, before and after, as a diff (needs `PGSSLROOTCERT=/etc/ssl/cert.pem` until the replays set it themselves; do not edit `packages/` while it runs, it swaps in HEAD's files) |
+| parser / analyze (labels, page types, voices) | `replay-sweep.sh <outDir> [--titles]` | every done set's analyze output, before and after, as a diff (needs `PGSSLROOTCERT=/etc/ssl/cert.pem` until the replays set it themselves; HEAD runs from a copy, so you can go on working) |
 | `usableTitle` (NOTATION_WORDS, noise lines) | `npx tsx .claude/skills/diagnose/compare-titles.mts` | every distinct OCR line in prod (about 20,000) whose title-or-not changes; each one should be junk |
 | `detectMusicRegions` (what counts as music) | `npx tsx .claude/skills/diagnose/compare-regions.mts <outDir> [perSet] [maxPages]` | header-lost pages and a random sample per set: regions before and after, and the `ocrText` each gives, rebuilt from stored `rawLines` (`storedMatchesHead` proves the rebuild) |
 | `sortPagesInPart` or a page-order hint reader | `npx tsx .claude/skills/diagnose/compare-page-order.mts` | every voice whose shown order changes: today, at deploy, and after an Analyse (hints re-read); the owner wants this list before merge |
@@ -229,6 +229,42 @@ What a Letter upload leaves behind, next to a later A3 scan of the same parts:
 - Pages from before 2026-11-05 have no `scan_cut`. `cd apps/web && npx tsx --env-file=.env.local scripts/backfill-scan-cut.mts <noteSetId>` re-reads them from their source PDF and prints what it would mark; `--write` stores it (a prod write, no email). Then re-run the set. Its detection part was checked on the 4 source PDFs of set `4AiMZ2mamfd97EJ2UltwG`: 44 of 53, 15 of 17 and 2 of 11 Letter pages marked, 0 of 31 A3 pages.
 
 `files.sort_order` restarts for every upload, so a set with several uploads has many pages with sort order 1. Name a page by sort order plus `created_at`, never by sort order alone.
+
+**Our own crop can cut the header too** (found and fixed 2026-12-23 in `detect-bleed.ts`; a page stored before the fix was deployed is still cut, and "OCR + Analyse" reads the cut image, so it has to be processed again from its source page). Signs: a page with no voice, no `scan_cut`, a `crop.top` of about 65 to 75 in its `clean` stage run where its neighbours in the upload have 0 to 15, and other copies of the sheet that do have the name. The source page then shows the name. `detectBleed` takes one short line over a white gap for a strip of the next page: its guard keeps a line with more than 32 px of ink in one row (4% of 800), and on an A4 sheet scanned on A3 glass "Flute" has 15 to 18 and "Horn in F" 25 to 30. "Cornet in Bb" and "Trombone" (33 to 38) sit at the limit, so one copy of four loses its name. See which step cuts:
+
+```bash
+cd apps/web && npx tsx --env-file=.env.local ../../.claude/skills/diagnose/fetch-source-page.mts <files.source_id> <files.source_page_number> <outDir>   # downloads the whole PDF; for more pages of it: pdfimages -f N -l M -j <outDir>/source.pdf <newDir>/p
+npx tsx .claude/skills/diagnose/crop-steps.mts <outDir>/page-<n>.png   # the box after crop, edge lines, bleed, shadow
+```
+
+To read the name yourself, mask the source page and open that copy. Delete the source files after.
+
+### Which part is a page with no header? Ask its music (added 2026-12-23)
+
+```bash
+cd apps/web && npx tsx --env-file=.env.local ../../.claude/skills/diagnose/set-music.mts <noteSetId> [--pages <sort order>,...] [--top 5]
+```
+
+It scores each unplaced page against the labelled pages of its set, by the music already read, and says which key each is written in. The score ignores the key, so parts with one shared line tie (a small-band edition: flute, clarinet, alto sax and horn all scored 72): the written key and the clef then tell them apart (F is the horn, Eb the alto sax, C in treble clef the flute). Scan order helps as a third sign: such parts are often fed in score order.
+
+### One set, several editions of one piece (added 2026-12-23)
+
+A set can hold a full-band, a flex and a small-band edition with one title. The split check compares titles and says "one piece", every edition's "Clarinet 1" lands in one voice row, all as page 1, and the flex parts lose their "Part N" because fewer than half of the voices print one. Signs: rows with several `p1` pages in `voice-rows.mts`, and header lines that come in two or three layouts. Do not judge the parser on such a set as a whole. Replay each edition alone, picked by a line only it prints, and see which errors are left:
+
+```bash
+npx tsx .claude/skills/diagnose/replay-analyze.mts <noteSetId> --only "<regex>" [--not "<regex>"]
+```
+
+Which sets are like this, and which sheet goes with which edition (offline, from the export of *Census of every page*):
+
+```bash
+npx tsx .claude/skills/diagnose/edition-census.mts <scratchpad>/pages.csv                 # sets with a flex edition beside an ordinary one
+npx tsx .claude/skills/diagnose/edition-census.mts <scratchpad>/pages.csv --set <id>      # one set: the header lines of each edition, where each sheet goes
+```
+
+It runs the real `detectEditions` (`packages/core/src/pipeline/editions.ts`), so run it before and after a change to the rule. `--flex-is-out` asks what a set that was split already is asked: is there a third edition? What tells editions apart, measured 2026-12-23: printed part numbers (1 of 87 sets, the right one) and, once those are found, the header lines compared as printed, since "Fanfare & Funk!" and "Fanfare & Funk" are two editions and a normalized compare loses that. What does not: bar counts (one arrangement read as 60 to 75 bars, since OMR misreads long rests), header lines alone (14 false of 15), and groups of pages whose music fits (books of short songs and page 2s give most of the hits). The music is the last sign, not the first: a solo sheet scores low against every other part of its own edition, so a low score does not mean another edition.
+
+Errors that stay in a replay of one edition are parser bugs; those that go away need the set split. The voice count ("42 of 42") says nothing here: scans that match no listed voice are added to the list as found.
 
 ### "Avskåret?" on pages that look whole (false cut marks, 2026-12-10)
 
@@ -1068,7 +1104,7 @@ Before/after diff over all of prod in one command (do not edit `packages/` while
 .claude/skills/diagnose/replay-sweep.sh <outdir> [--split]
 ```
 
-It replays every done set with HEAD's code into `<outdir>/before/`, puts your working tree back (from a tar, also on Ctrl-C; no `git stash`, which every worktree shares), replays again into `<outdir>/after/` and prints `diff -r`. It rebuilds the changed leaf packages for each pass, since core imports `@notegruva/parser` from `dist/`. Only the pages you meant to fix should change. Read every changed line, not just the set you fixed: on 2026-11-09 the sweep caught a regression on another set (a stray bass-clef glyph "Trombone 2 7:" became an extra expected voice) and confirmed 20 new keys on 2 other sets against their headers. 8 sets took about 4 minutes. Voice `v0` in the output is the solo voice (`SOLO_VOICE`), not "no voice".
+It replays every done set with HEAD's code (a copy in `<outdir>/head`, your files are not touched) into `<outdir>/before/` and with your working tree into `<outdir>/after/`, both at once, and prints `diff -r`. About a minute for 141 sets. Only the pages you meant to fix should change. Read every changed line, not just the set you fixed: on 2026-11-09 the sweep caught a regression on another set (a stray bass-clef glyph "Trombone 2 7:" became an extra expected voice) and confirmed 20 new keys on 2 other sets against their headers. 8 sets took about 4 minutes. Voice `v0` in the output is the solo voice (`SOLO_VOICE`), not "no voice".
 
 For a parser change, prove it on every done set, not just the reported one (it caught two more mislabelled "MALLET PERCUSSION" pages, 2026-11-03). Without the shared stash: copy the changed source files aside, `git checkout HEAD -- <files>`, rebuild, replay, copy them back, rebuild, then `diff -r old new`. The shell is zsh, so keep the file list in an array (`FILES=(a b c)`); a space-separated string in `$FILES` is not split and every step silently does nothing.
 
