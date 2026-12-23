@@ -4,7 +4,7 @@ import { stageRuns, noteSets } from "@/db/schema"
 import { and, eq, isNull, inArray, sql } from "drizzle-orm"
 import { executeAnalyzeStage } from "@notegruva/core/pipeline/stages/analyze-stage"
 import { executeExtractStage } from "@notegruva/core/pipeline/stages/extract-stage"
-import { edgeLines, type AnalyzeFileInput, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
+import { detectEditions, edgeLines, type AnalyzeFileInput, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
 import type { OcrLine } from "@notegruva/core/pipeline"
 import type { ImageType } from "@notegruva/core"
 import {
@@ -19,6 +19,7 @@ import {
   executePieceClusterStage,
   type PieceClusterPageInput,
 } from "@notegruva/core/pipeline/stages/piece-cluster-stage"
+import { EDITIONS } from "@/lib/editions"
 import type { SplitSuggestion } from "@/lib/split-suggestion"
 import { pipelineLog, pipelineTimed, checkAborted, failRun, setRunStatus } from "@/lib/pipeline-log"
 import { commitDraft } from "@/lib/commit-draft"
@@ -45,7 +46,7 @@ import {
   type ScanInstrument,
 } from "@/lib/expected-variants"
 import type { Clef, InstrumentGroupKey, PageType, TurnedLine } from "@notegruva/parser"
-import { hasVariableClef } from "@notegruva/parser"
+import { hasVariableClef, sharedPartNames } from "@notegruva/parser"
 import { voiceSlot } from "@/lib/voice-slot"
 import { missingPageParts, moveMergedIds, moveVoiceIds, voiceIdsWithPart } from "@/lib/flex-parts"
 import { parseVoiceNameId, readMergedVoices, readVoiceNames, voiceNameId } from "@/lib/voice-names"
@@ -56,6 +57,13 @@ const log = logger("pipeline")
 
 /** How `preparePageAndStore` names the parts cut from one page. */
 const SPLIT_PAGE_NAME = / \(del \d+\)$/
+
+/** The page of the uploaded file this page is. Null for a photo, and for a part
+ *  cut from a page. */
+function sheetOf(page: DraftPage): { sourceId: string; pageNumber: number } | null {
+  if (!page.sourceId || page.sourcePageNumber === null || SPLIT_PAGE_NAME.test(page.originalName)) return null
+  return { sourceId: page.sourceId, pageNumber: page.sourcePageNumber }
+}
 
 /** `files.assigned_instrument` as stored. */
 interface StoredInstrument {
@@ -250,6 +258,60 @@ function applyFlexPageParts(draft: SetDraft, output: AnalyzeStageOutput): Map<st
   return voiceIdsWithPart(pages.map((p) => ({ ...p.voice, part: p.voice.part ?? found.get(p.fileId) })))
 }
 
+interface FoundSplit {
+  split: SplitSuggestion | null
+  /** Page ids that voice dedupe must not mix: one list per piece. */
+  clusters: string[][] | null
+}
+
+/**
+ * Does the set hold two editions of its song (docs/spec/batch-ingestion.md, *Two
+ * editions of one song*)? Null when it does not. The numbered edition moves out
+ * once the result is stored, when nobody has worked on the set
+ * (lib/edition-split.ts).
+ *
+ * `clusters` stand also when a person merged the editions back: the set then
+ * holds both, and a sheet of one is still no copy of a sheet of the other.
+ */
+function detectEditionSplit(
+  draft: SetDraft,
+  output: AnalyzeStageOutput,
+  extractMap: Map<string, { lines: OcrLine[]; rawLines?: OcrLine[]; pageHeight: number }>,
+): FoundSplit | null {
+  const editions = detectEditions(
+    pagesInUse(draft).filter((p) => p.status === "done").map((page) => {
+      const inst = page.assignedInstrument as StoredInstrument | null
+      const extract = extractMap.get(page.id)
+      const sheet = sheetOf(page)
+      return {
+        fileId: page.id,
+        pageType: page.pageCategory,
+        voice: inst?.name ? { instrument: sharedPartNames(inst.name)[0], number: inst.voice ?? 1 } : null,
+        ...(inst?.pageIndex !== undefined ? { pageIndex: inst.pageIndex } : {}),
+        lines: (extract?.rawLines ?? extract?.lines ?? []).map((l) => ({
+          text: l.text,
+          y: l.centerY / (extract?.pageHeight || 1),
+        })),
+        ...(sheet ? { sheet } : {}),
+      }
+    }),
+    { flexIsOut: draft.set.editionSplitOff },
+  )
+  if (!editions) return null
+  const pieces = EDITIONS.filter((edition) => editions[edition].length > 0).map((edition) => ({
+    edition,
+    fileIds: editions[edition],
+    titleGuess: output.title,
+    confidence: 1,
+  }))
+  if (pieces.length < 2) return null
+  pipelineLog("analyze", draft.noteSetId, "set holds two editions of its song", {
+    pages: Object.fromEntries(pieces.map((p) => [p.edition, p.fileIds.length])),
+    dismissed: draft.set.splitDismissed,
+  })
+  return { split: { pieces, detectedAt: new Date().toISOString() }, clusters: pieces.map((p) => p.fileIds) }
+}
+
 /**
  * Does the set look like more than one piece? A PDF or a drop can hold two
  * songs back to back (docs/use-cases.md, UC-6b). The piece-cluster stage
@@ -267,7 +329,7 @@ function detectPieceSplit(
   draft: SetDraft,
   output: AnalyzeStageOutput,
   extractMap: Map<string, { ocrText: string; imageHash?: string }>,
-): { split: SplitSuggestion | null; clusters: string[][] | null } {
+): FoundSplit {
   const analyzed = new Map(output.pages.map((p) => [p.fileId, p]))
   const pages: PieceClusterPageInput[] = pagesInUse(draft).filter((p) => p.status === "done").map((r) => {
     const inst = r.assignedInstrument as StoredInstrument | null
@@ -706,6 +768,7 @@ async function runAnalyzeScoped(draft: SetDraft, signal: AbortSignal): Promise<R
       const extract = extractMap.get(f.id)
       if (!extract) continue
       const cleanAnalysis = f.cleanAnalysis as { imageType?: ImageType } | null
+      const sheet = sheetOf(f)
       const placedOn =
         f.assignedInstrumentSource === "manual" ? (f.assignedInstrument as StoredInstrument | null) : null
       analyzeInputs.push({
@@ -719,9 +782,7 @@ async function runAnalyzeScoped(draft: SetDraft, signal: AbortSignal): Promise<R
         imageType: cleanAnalysis?.imageType,
         detectedClef: extract.detectedClef,
         turnedLines: extract.turnedLines,
-        ...(f.sourceId && f.sourcePageNumber !== null && !SPLIT_PAGE_NAME.test(f.originalName)
-          ? { sheet: { sourceId: f.sourceId, pageNumber: f.sourcePageNumber } }
-          : {}),
+        ...(sheet ? { sheet } : {}),
         ...(placedOn?.name
           ? { placedOn: { ...placedOn, name: placedOn.name, key: placedOn.key ?? "", voice: placedOn.voice ?? 1 } }
           : {}),
@@ -758,10 +819,11 @@ async function runAnalyzeScoped(draft: SetDraft, signal: AbortSignal): Promise<R
 
     const voicesWithPart = applyFlexPageParts(draft, output)
 
-    // Does the set hold more than one piece? Stored for the set's page to
+    // Does the set hold two editions, or more than one piece? Stored for the set's page to
     // offer a split; while the suggestion stands, voice-dedupe runs per
     // piece so the second piece's parts are not hidden as duplicates.
-    const { split, clusters } = detectPieceSplit(draft, output, extractMap)
+    const { split, clusters } =
+      detectEditionSplit(draft, output, extractMap) ?? detectPieceSplit(draft, output, extractMap)
 
     // Within-voice dedupe: catch scan-twins that escaped the global dedupe
     // because of OCR wobble (different key readings, stray trailing garbage).

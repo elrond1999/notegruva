@@ -17,6 +17,7 @@ import { orgHasFeature } from "@/lib/org-features"
 import { listPickableSets } from "@/lib/pickable-sets"
 import { loadUsualVoices } from "@/lib/usual-voices-load"
 import { hasLiveOriginal } from "@/lib/original-scan"
+import { loadEditions } from "@/lib/edition-links"
 import { parseSplitSuggestion } from "@/lib/split-suggestion"
 import { dropMergedVoices, readMergedVoices, readVoiceNames } from "@/lib/voice-names"
 import { countNewPagesAfterSync } from "@/lib/new-pages-after-sync"
@@ -76,7 +77,7 @@ export default async function NoteSetPage({
   const fileIds = fileRows.map((f) => f.id)
 
   // Read side by side, so the page waits for the slowest and not for the sum.
-  const [activeRuns, extractRuns, imageLinks, pickableSets, usualVoices, canGather, session] = await Promise.all([
+  const [activeRuns, extractRuns, imageLinks, pickableSets, usualVoices, canGather, session, editions] = await Promise.all([
     processingIds.length > 0
       ? db
           .select({ fileId: stageRuns.fileId, stage: stageRuns.stage })
@@ -113,6 +114,8 @@ export default async function NoteSetPage({
     db.query.externalSessions.findFirst({
       where: and(eq(externalSessions.orgId, orgId), eq(externalSessions.portal, "styreportalen")),
     }),
+    // Other editions of the song, split from this set (docs/use-cases.md, UC-6b).
+    loadEditions(orgId, noteSet),
   ])
 
   const stageMap = new Map(
@@ -231,6 +234,7 @@ export default async function NoteSetPage({
       splitSuggestion={
         noteSet.splitSuggestionDismissedAt ? null : parseSplitSuggestion(noteSet.splitSuggestion)
       }
+      editions={editions}
       // Unsorted pages that may belong here (docs/use-cases.md, UC-7). Streamed
       // in on its own, so the set's page never waits for the staging area.
       unsortedSuggestion={

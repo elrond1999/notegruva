@@ -31,6 +31,8 @@ import {
 import { and, asc, eq, gt, inArray, isNull, ne, notInArray, sql } from "drizzle-orm"
 import { createId } from "@/lib/ids"
 import { browserId, moveOnce, pagesAreIn, type DbOrTx } from "@/lib/move-once"
+import { hasNumberedParts } from "@/lib/edition-links"
+import { songTitle } from "@/lib/editions"
 import { recordNoteSetsCreated } from "@/lib/org-usage"
 import { stagingSetsNotYetNoteSets } from "@/lib/staging-sets"
 import { isSyncLocked, SYNC_LOCKED_MESSAGE } from "@/lib/sync-lock"
@@ -38,6 +40,7 @@ import {
   groupPages,
   matchExistingSet,
   pagesNamedBy,
+  separateEditions,
   unattendedMergeTarget,
   type DocumentEvidence,
   type ExistingSet,
@@ -148,6 +151,7 @@ async function loadStagingEvidence(
         credited: page?.credited ?? false,
         fingerprints: page?.fingerprints ?? [],
         runningTitles: page?.runningTitles ?? [],
+        ...(page && page.numberedPart !== null ? { numberedPart: page.numberedPart } : {}),
       }
     }),
   }))
@@ -209,6 +213,8 @@ async function loadExistingSets(
       ingestTitle: noteSets.ingestTitle,
       arranger: noteSets.arranger,
       externalIngestStatus: noteSets.externalIngestStatus,
+      editionOfNoteSetId: noteSets.editionOfNoteSetId,
+      numbered: hasNumberedParts,
     })
     .from(noteSets)
     .where(
@@ -221,8 +227,10 @@ async function loadExistingSets(
   return {
     sets: rows.map((r) => ({
       id: r.id,
-      title: r.title ?? r.ingestTitle,
+      title: songTitle(r) ?? r.ingestTitle,
       arrangers: r.arranger ?? [],
+      editionOf: r.editionOfNoteSetId,
+      numbered: r.numbered,
     })),
     locked: new Set(rows.filter((r) => isSyncLocked(r.externalIngestStatus)).map((r) => r.id)),
   }
@@ -335,8 +343,9 @@ export async function groupBatch(batchId: string, orgId: string): Promise<string
     }
   }
 
-  const groups = groupPages(evidence, { titleHint: claimed.titleHint })
   const { sets: existing, locked } = await loadExistingSets(orgId, stagingId)
+  const pageById = new Map(evidence.flatMap((doc) => doc.pages).map((page) => [page.id, page]))
+  const groups = separateEditions(groupPages(evidence, { titleHint: claimed.titleHint }), pageById, existing)
   // Who decides where matching pages go (decided 2026-11-10):
   // - A drop on the home page or an email has a person behind it, so pages
   //   never go into an existing set without asking. Even a sure match is only
@@ -372,7 +381,6 @@ export async function groupBatch(batchId: string, orgId: string): Promise<string
   // before the loop adds new sets to `existing`, so the pages moved are the
   // pages counted here. The staging set can only become the first new set
   // when none of its own pages stay behind in it.
-  const pageById = new Map(evidence.flatMap((doc) => doc.pages).map((page) => [page.id, page]))
   const weakPlacements = new Map(
     groups.flatMap((group) => {
       if (group.unsure === null) return []
@@ -716,8 +724,9 @@ export async function resortStagingPages(orgId: string, fileIds: string[]): Prom
   }
   if (evidence.length === 0) return { noteSetIds: [], sorted: 0 }
 
-  const groups = groupPages(evidence)
   const { sets: existing } = await loadExistingSets(orgId, "")
+  const pageById = new Map(evidence.flatMap((doc) => doc.pages).map((page) => [page.id, page]))
+  const groups = separateEditions(groupPages(evidence), pageById, existing)
   const made: Array<{ noteSetId: string; kind: OutcomeEntry["kind"]; holders: Set<string> }> = []
   let sorted = 0
   for (const group of groups) {

@@ -90,15 +90,15 @@ const INSTRUMENTS: InstrumentDef[] = [
 
   // Woodwinds — clarinets
   { canonical: "contrabass clarinet", aliases: ["contrabass clarinet", "contra bass clarinet", "contra-bass clarinet", "kontrabassklarinett", "kontrabass klarinett"] },
-  { canonical: "bass clarinet", aliases: ["bass clarinet", "bass clarinct", "bassklarinett", "basklarinet", "bas klarinet", "b. cl.", "b.cl.", "bcl."] },
+  { canonical: "bass clarinet", aliases: ["bass clarinet", "bass clarinct", "bass clar", "bassklarinett", "basklarinet", "bas klarinet", "b. cl.", "b.cl.", "bcl."] },
   { canonical: "alto clarinet", aliases: ["alto clarinet", "altklarinett", "alt klarinet", "altklarinet", "a. cl.", "a.cl."] },
   { canonical: "clarinet", aliases: ["clarinet", "klarinett", "klarinet", "cl."] },
 
   // Woodwinds — saxophones
   { canonical: "soprano sax", aliases: ["soprano sax", "soprano saxophone", "sopransaksofon"] },
-  { canonical: "alto sax", aliases: ["alto sax", "alto saxophone", "altsaksofon", "alt saxofoon", "altsaxofoon", "a. sax"] },
-  { canonical: "tenor sax", aliases: ["tenor sax", "tenor saxophone", "tenorsaksofon", "tenor saxofoon", "tenorsaxofoon", "t. sax"] },
-  { canonical: "baritone sax", aliases: ["baritone sax", "baritone saxophone", "barytonsaksofon", "bariton saxofoon", "baritonsaxofoon", "bari sax", "b. sax"] },
+  { canonical: "alto sax", aliases: ["alto sax", "alto saxophone", "altsaksofon", "alt saxofoon", "altsaxofoon", "altsax", "a. sax"] },
+  { canonical: "tenor sax", aliases: ["tenor sax", "tenor saxophone", "tenorsaksofon", "tenor saxofoon", "tenorsaxofoon", "tenorsax", "t. sax"] },
+  { canonical: "baritone sax", aliases: ["baritone sax", "baritone saxophone", "barytonsaksofon", "bariton saxofoon", "baritonsaxofoon", "barytonsax", "bari sax", "b. sax"] },
   { canonical: "bass sax", aliases: ["bass sax", "bass saxophone", "bassaksofon"] },
   { canonical: "saxophone", aliases: ["saxophone", "saksofon", "saxofoon", "sax"] },
 
@@ -146,7 +146,7 @@ const INSTRUMENTS: InstrumentDef[] = [
   { canonical: "electric guitar", aliases: ["electric guitar", "el-gitar", "el.gitar"] },
 
   // Percussion
-  { canonical: "drum set", aliases: ["drum set", "trommesett", "drum kit", "batterie"] },
+  { canonical: "drum set", aliases: ["drum set", "drumset", "trommesett", "drum kit", "batterie"] },
   { canonical: "snare drum", aliases: ["snare drum", "skarptromme", "snare"] },
   { canonical: "bass drum", aliases: ["bass drum", "stortromme"] },
   { canonical: "cymbals", aliases: ["cymbals", "cymbal", "bekken"] },
@@ -1456,6 +1456,44 @@ function labelChain(hits: AliasHit[], view: string): AliasHit[] {
   return chain
 }
 
+const SHORT_NAMES: Readonly<Record<string, string>> = {
+  trb: "Trombone",
+  tbn: "Trombone",
+  bar: "Baritone",
+  euph: "Euphonium",
+}
+
+/** "Bb Trb", "Bar 1", "Bass": a key, a short name, a number. */
+const SHORT_NAME = /^((?:B[b♭h]?|E[b♭h]?|C|F)\s+)?(trb|tbn|bar|euph|bass)\b\.?(\s*\d)?$/i
+
+/**
+ * The second line of a shared label in short names, written out: "Trb., Bar 1"
+ * under "Bb Tenor Sax" is "Trombone, Baritone 1", and "Bb Trb, Bar, Bass" is
+ * "Bb Trombone, Baritone, Bb Bass". Otherwise the page is filed under its
+ * first name only, and the trombone does not find its sheet.
+ *
+ * "Trb" and "Bar" are no aliases: they stand as cues inside the music and as
+ * staff labels on scores ("C Trb/Bar 1"), on over 100 lines of the stored
+ * pages (2026-12-23). So only a line in the label's place that holds two or
+ * more of these names and nothing else is read this way.
+ */
+function spellOutShortNames(line: string, y: number | undefined): string {
+  if (y !== undefined && y > LABEL_BLOCK_TOP) return line
+  const parts = line.split(/[,/]/).map((p) => p.trim()).filter(Boolean)
+  const names = parts.map((p) => SHORT_NAME.exec(p))
+  if (parts.length < 2 || !names.some((m) => m && m[2].toLowerCase() !== "bass")) return line
+  if (names.some((m) => m === null)) return line
+  // A bare "Bass" names no instrument; with the line's key it is the tuba.
+  const lineKey = names[0]?.[1] ?? ""
+  return names
+    .map((m) => {
+      const [, key = "", name = "", number = ""] = m ?? []
+      const full = SHORT_NAMES[name.toLowerCase()]
+      return full ? `${key}${full}${number}` : `${key || lineKey}Bass${number}`
+    })
+    .join(", ")
+}
+
 /**
  * The line with every title in quotation marks replaced by spaces, so the
  * positions stay. A part page prints the movement it is in over the music
@@ -1916,7 +1954,7 @@ export function matchInstruments(
         continue
       }
       const flex = flexPartHeader(row)
-      const rawLine = flex ? flex.label : row
+      const rawLine = spellOutShortNames(flex ? flex.label : row, yPositions?.[i])
       // Orphan paren-tail: a line that closes a paren without opening one
       // (e.g. "timpani)" stranded from a "Percussion II (...)" umbrella whose
       // merge bailed on a column-listing-prefix line). Matching it as
@@ -2217,12 +2255,28 @@ export function matchInstruments(
 const FLEX_PART_LABEL =
   /^\s*part\s*([1-9lI])([a-c])?(?:\s*(?:in|,)\s*([A-G](?:b|♭|h)?))?(?![A-Za-zæøå♭])\s*(?:[-–]\s*(\d{1,2}))?\s*$/i
 
+/** "Soloist 2 in Bb", "Aspirant Solo 2 in Eb", "Aspirant Solo 3 Bb (TC)": a
+ *  numbered solo part and its key. OCR can glue the title to the line. */
+const SOLOIST_LABEL = /^\s*(?:soloist|aspirant\s?solo)\s*([1-9])\s*(?:in\s*|,\s*)?([A-G](?:b|♭|h)?)(?![A-Za-zæøå♭])/i
+
+/** The number, key and page marker of a flex part's label, and what it is. */
+function readPartLabel(line: string): { kind: "part" | "soloist"; number: string; key?: string; page?: string } | undefined {
+  const part = FLEX_PART_LABEL.exec(line)
+  if (part) {
+    const number = part[1].replace(/[lI]/, "1") + (part[2] ?? "").toLowerCase()
+    return { kind: "part", number, key: part[3], page: part[4] }
+  }
+  const soloist = SOLOIST_LABEL.exec(line)
+  return soloist ? { kind: "soloist", number: soloist[1], key: soloist[2] } : undefined
+}
+
 /**
  * A flex part that prints only its number and key ("Part 6 in Eb") and no
  * instrument, so the band decides who plays it. It is read as a voice named
  * by its label, the shape of a named part (`NAMED_PARTS`): name "part 6", the
  * key kept so "Part 6 in Eb" and "Part 6 in Bb" stay two voices, label
- * "Part 6 in Eb". Only on a page that names no instrument (Pie Jesu prints
+ * "Part 6 in Eb". A numbered solo part is one too ("Aspirant Solo 2 in Eb" is
+ * "Soloist 2 in Eb"). Only on a page that names no instrument (Pie Jesu prints
  * "Part 1 in C" under "Flute 2": there the line is only the key), only in the
  * page's header, and only when one such line is on the page (a flex score
  * prints "PART 1" to "PART 5" down its staves). Seen 2026-11-30: 62 of the
@@ -2233,23 +2287,24 @@ function flexPartLabel(
   yPositions?: readonly number[],
 ): { lineIdx: number; entry: InstrumentEntry } | undefined {
   const hits = lines.flatMap((line, lineIdx) => {
-    const m = FLEX_PART_LABEL.exec(stripSymbolTokens(line))
-    return m ? [{ lineIdx, m }] : []
+    const read = readPartLabel(stripSymbolTokens(line))
+    return read ? [{ lineIdx, read }] : []
   })
   if (hits.length !== 1) return undefined
-  const { lineIdx, m } = hits[0]
+  const { lineIdx, read } = hits[0]
   if (yPositions && yPositions[lineIdx] > NAMED_PART_TOP_SHARE) return undefined
-  const number = m[1].replace(/[lI]/, "1") + (m[2] ?? "").toLowerCase()
-  const key = m[3] ? (KEY_PATTERNS.find(({ aliases }) => aliases.includes(m[3].toLowerCase()))?.canonical ?? "") : ""
-  if (m[3] && !key) return undefined
+  const printedKey = read.key?.toLowerCase()
+  const key = printedKey ? (KEY_PATTERNS.find(({ aliases }) => aliases.includes(printedKey))?.canonical ?? "") : ""
+  if (printedKey && !key) return undefined
+  const word = read.kind === "part" ? "Part" : "Soloist"
   const entry: InstrumentEntry = {
-    name: `part ${number}`,
+    name: `${read.kind} ${read.number}`,
     key,
     voice: 1,
     raw: lines[lineIdx],
-    label: `Part ${number}${key ? ` in ${key}` : ""}`,
+    label: `${word} ${read.number}${key ? ` in ${key}` : ""}`,
     ...(yPositions ? { score: 1.0 - 0.7 * yPositions[lineIdx] } : {}),
-    ...(m[4] ? { pageIndex: Number(m[4]) } : {}),
+    ...(read.page ? { pageIndex: Number(read.page) } : {}),
   }
   return { lineIdx, entry }
 }
