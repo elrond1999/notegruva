@@ -14,10 +14,10 @@
 import type { CropBox, BleedResult } from "./types.js"
 
 /** Pixel value below which a pixel is considered "ink". */
-const INK_THRESHOLD = 200
+export const INK_THRESHOLD = 200
 
 /** Minimum dark pixels in a row/column to count as significant. */
-const MIN_INK_PIXELS = 5
+export const MIN_INK_PIXELS = 5
 
 /**
  * Minimum consecutive empty cols/rows to confirm a bleed gap,
@@ -113,7 +113,7 @@ const MIN_HEADER_MARGIN = 4
 
 /** Fewer rows than this is a speck or a scanner line, not a line of print. The
  *  smallest part name measured is 5 rows high. */
-const MIN_HEADER_HEIGHT = 4
+export const MIN_HEADER_HEIGHT = 4
 
 /** Only scan the outer portion of each edge. */
 const SCAN_LIMIT_FRACTION = 0.30

@@ -7,7 +7,7 @@ import { computeCrop, computeCropWithProfiles } from "./crop.js"
 import { inkDensity, sobelEnergy, variance, linearRegression, medianAbsoluteDeviation, filterOutliersByMAD } from "@notegruva/image"
 import { detectBleed } from "./detect-bleed.js"
 import { trimShadowEdges } from "./detect-shadow.js"
-import { clean } from "./index.js"
+import { clean, findCutHeader } from "./index.js"
 import { splitPdf } from "../pdf/index.js"
 import type { CropBox, EdgeProfiles } from "./types.js"
 import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
@@ -949,6 +949,32 @@ describe("detectBleed", () => {
       expect(result.bleedDetected.top).toBe(true)
       expect(result.crop.top).toBeGreaterThan(rows[1])
     }
+  })
+
+  describe("findCutHeader", () => {
+    const png = ({ buf, w, h }: { buf: Uint8Array; w: number; h: number }) =>
+      sharp(buf, { raw: { width: w, height: h, channels: 1 } }).png().toBuffer()
+    const flute = () => png(pageWithHeader([50, 59], [174, 199], (x) => x % 3 !== 0))
+    const stored = { left: 55, top: 85, width: 690, height: 850 }
+
+    it("finds the part name above the crop a page was stored with", async () => {
+      expect(await findCutHeader(await flute(), stored)).toMatchObject({
+        from: 50,
+        to: 58,
+        crop: { top: 25 },
+        storedSize: { width: 690, height: 850 },
+      })
+    })
+
+    it("finds nothing when the stored page has the header, or only lost white paper", async () => {
+      expect(await findCutHeader(await flute(), { ...stored, top: 30 })).toBeNull()
+      const noHeader = await png(pageWithHeader([0, 0], [0, 0], () => false))
+      expect(await findCutHeader(noHeader, { ...stored, top: 100 })).toBeNull()
+    })
+
+    it("does not call print a cut header when the stored crop runs through it", async () => {
+      expect(await findCutHeader(await flute(), { ...stored, top: 57 })).toBeNull()
+    })
   })
 
   it("does not treat a multi-band publisher header as top-edge bleed", () => {

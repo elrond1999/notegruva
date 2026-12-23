@@ -18,6 +18,7 @@
  * the page verdicts stay with the pages they were given to, and a page moved
  * in without one puts the set back in review.
  */
+import { isDeepStrictEqual } from "node:util"
 import { and, eq, gt, inArray } from "drizzle-orm"
 import { db } from "@/db/index"
 import { files, ingestBatches, noteSets } from "@/db/schema"
@@ -27,6 +28,7 @@ import { movePagesToStaging } from "@/lib/note-set-split"
 import { setPageVerdict } from "@/lib/page-review"
 import { resetForRerun } from "@/lib/reprocess"
 import { isSyncLocked } from "@/lib/sync-lock"
+import { saveTypedMetadata } from "@/lib/typed-metadata"
 import { refreshVoiceSummary } from "@/lib/voice-summary"
 
 export interface SortPlan {
@@ -35,10 +37,12 @@ export interface SortPlan {
   merge: Array<{ from: string; into: string }>
   /**
    * Titles for the sets holding these pages, where the analysis reads a wrong
-   * one. Set once the moves are done and the set is analyzed, since an analysis
-   * writes the title again; so this takes a second run of the command.
+   * one, and the arrangers where a page of another song gave a wrong name (an
+   * empty list for none). Saved as if typed on the set's page, so a later
+   * analysis leaves them alone. Set once the moves are done and the set is
+   * analyzed: a second run of the command.
    */
-  titles: Array<{ page: string; title: string }>
+  titles: Array<{ page: string; title: string; arranger?: string[] }>
   /**
    * Pages of `place` that are set aside ("Ignorer") once they are in their set:
    * they belong with the song but are no part of it. The info sheet of a series
@@ -80,9 +84,14 @@ export function parseSortPlan(value: unknown): SortPlan {
   })
   const merge = list(plan.merge, "merge").map((v) => ({ from: id(record(v).from), into: id(record(v).into) }))
   const titles = list(plan.titles ?? [], "titles").map((v) => {
-    const { page, title } = record(v)
+    const { page, title, arranger } = record(v)
     if (typeof title !== "string" || title.trim() === "") throw new Error("Bad plan: an empty title")
-    return { page: id(page), title: title.trim() }
+    if (arranger === undefined) return { page: id(page), title: title.trim() }
+    const names = list(arranger, "arranger").map((name) => {
+      if (typeof name !== "string" || name.trim() === "") throw new Error("Bad plan: an empty arranger")
+      return name.trim()
+    })
+    return { page: id(page), title: title.trim(), arranger: names }
   })
   const voices = list(plan.voices ?? [], "voices").map((v) => {
     const { page, like, voice } = record(v)
@@ -113,7 +122,7 @@ export interface SortPlanState {
   /** Pages to set aside; `setId` when the page is in its place already. */
   ignore: Array<{ page: string; setId?: string }>
   /** Titles that can be set now, and how many wait for an analysis or a move. */
-  retitle: Array<{ setId: string; was: string | null; title: string }>
+  retitle: Array<{ setId: string; was: string | null; title: string; arranger?: string[] }>
   titlesWaiting: number
   /** Voices that can be set now, and how many wait as titles do. */
   revoice: Array<{ setId: string; page: string; instrument: Voice; hidden: boolean }>
@@ -238,17 +247,17 @@ export async function sortPlanState(orgId: string, plan: SortPlan): Promise<Sort
   const moving = takeOut.size > 0 || putIn.length > 0 || merge.length > 0 || ignore.length > 0
   const retitle: SortPlanState["retitle"] = []
   let titlesWaiting = 0
-  for (const { page, title } of plan.titles) {
+  for (const { page, title, arranger } of plan.titles) {
     const [set] = await db
-      .select({ id: noteSets.id, title: noteSets.title, status: noteSets.pipelineStatus, sync: noteSets.externalIngestStatus })
+      .select({ id: noteSets.id, title: noteSets.title, arranger: noteSets.arranger, status: noteSets.pipelineStatus, sync: noteSets.externalIngestStatus })
       .from(files)
       .innerJoin(noteSets, eq(noteSets.id, files.noteSetId))
       .where(and(eq(files.id, page), eq(noteSets.orgId, orgId)))
     if (!set) refused.push(`page ${page}: not found`)
     else if (moving || set.status !== "done") titlesWaiting++
-    else if (set.title === title) continue
+    else if (set.title === title && (!arranger || isDeepStrictEqual(set.arranger, arranger))) continue
     else if (isSyncLocked(set.sync)) refused.push(`"${set.title}" is being sent, its title is left alone`)
-    else retitle.push({ setId: set.id, was: set.title, title })
+    else retitle.push({ setId: set.id, was: set.title, title, arranger })
   }
   const revoice: SortPlanState["revoice"] = []
   let voicesWaiting = 0
@@ -309,9 +318,9 @@ export async function applySortPlan(orgId: string, state: SortPlanState, log: (l
     await mergeNoteSetInto(orgId, from, into)
     log(`merged ${name(from)} into ${name(into)}`)
   }
-  for (const { setId, title } of state.retitle) {
-    await db.update(noteSets).set({ title, updatedAt: new Date() }).where(and(eq(noteSets.id, setId), eq(noteSets.orgId, orgId)))
-    log(`titled "${title}"`)
+  for (const { setId, title, arranger } of state.retitle) {
+    await saveTypedMetadata(setId, orgId, { title, arranger })
+    log(`titled "${title}"${arranger ? `, arranger: ${arranger.join(", ") || "none"}` : ""}`)
   }
   for (const { page, instrument, hidden } of state.revoice) {
     await db

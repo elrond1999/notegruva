@@ -19,5 +19,7 @@ export const opsCommands: Record<string, () => Promise<OpsCommand>> = {
   "music-report": () => import("@/ops/commands/music-report").then((m) => m.musicReport),
   "read-margins": () => import("@/ops/commands/read-margins").then((m) => m.readMargins),
   "recheck-scan-cut": () => import("@/ops/commands/recheck-scan-cut").then((m) => m.recheckScanCut),
+  "restore-cut-headers": () =>
+    import("@/ops/commands/restore-cut-headers").then((m) => m.restoreCutHeadersCommand),
   "s3-usage": () => import("@/ops/commands/s3-usage").then((m) => m.s3Usage),
 }

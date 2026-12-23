@@ -502,11 +502,9 @@ export async function orient(
   )
 
   // ── Apply combined rotation ─────────────────────────────────────
-  const totalRotation = totalOrientation + skewDeg
-  const needsCorrection =
-    totalOrientation !== 0 || Math.abs(skewDeg) > 0.05
+  const correctedBuffer = await turnPage(input, totalOrientation, skewDeg)
 
-  if (!needsCorrection) {
+  if (correctedBuffer === null) {
     return {
       outputBuffer: typeof input === "string" ? await readFile(input) : input,
       analysis: {
@@ -523,11 +521,6 @@ export async function orient(
     }
   }
 
-  const correctedBuffer = await sharp(input)
-    .rotate(totalRotation, { background: "#ffffff" })
-    .png({ compressionLevel: 9 })
-    .toBuffer()
-
   return {
     outputBuffer: correctedBuffer,
     analysis: {
@@ -542,6 +535,24 @@ export async function orient(
     ocrLines: winningLines,
     ocrImageWidth: ocrW,
   }
+}
+
+/**
+ * Turn a scan upright and straight, as `orient` found it should be: `orient`
+ * does it with the angles it just measured, and a stored page is made again
+ * from its source scan with the angles kept in `clean_analysis`. Null when the
+ * page is right as it is.
+ */
+export async function turnPage(
+  input: string | Buffer,
+  orientation: number,
+  skewDeg: number,
+): Promise<Buffer | null> {
+  if (orientation === 0 && Math.abs(skewDeg) <= 0.05) return null
+  return sharp(input)
+    .rotate(orientation + skewDeg, { background: "#ffffff" })
+    .png({ compressionLevel: 9 })
+    .toBuffer()
 }
 
 // ---------------------------------------------------------------------------
