@@ -51,7 +51,13 @@ export interface SetDraft {
   /** The same pages as they were stored when the run began. */
   read: ReadonlyMap<string, Readonly<DraftPage>>
   /** The set itself when the run began. */
-  set: { coverFileId: string | null; storageMode: "local" | "remote"; splitDismissed: boolean }
+  set: {
+    coverFileId: string | null
+    storageMode: "local" | "remote"
+    splitDismissed: boolean
+    /** An edition of the song was split from this set before (lib/edition-split.ts). */
+    editionSplitOff: boolean
+  }
 }
 
 /**
@@ -89,7 +95,7 @@ export function draftOf(
   noteSetId: string,
   orgId: string,
   stored: readonly DraftPage[],
-  set: SetDraft["set"] = { coverFileId: null, storageMode: "remote", splitDismissed: false },
+  set: SetDraft["set"] = { coverFileId: null, storageMode: "remote", splitDismissed: false, editionSplitOff: false },
 ): SetDraft {
   const pages = new Map(stored.map((page) => [page.id, structuredClone(page)]))
   clearAutomaticValues(pages)
@@ -98,7 +104,7 @@ export function draftOf(
 
 /** Read the set into a draft. Throws when the set is gone. */
 export async function loadSetDraft(noteSetId: string, orgId: string): Promise<SetDraft> {
-  const [set, pages] = await Promise.all([
+  const [set, pages, edition] = await Promise.all([
     db.query.noteSets.findFirst({
       where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
       columns: { coverFileId: true, storageMode: true, splitSuggestionDismissedAt: true },
@@ -108,12 +114,14 @@ export async function loadSetDraft(noteSetId: string, orgId: string): Promise<Se
       .from(files)
       .where(eq(files.noteSetId, noteSetId))
       .orderBy(asc(files.sortOrder), asc(files.createdAt), asc(files.id)),
+    db.query.noteSets.findFirst({ where: eq(noteSets.editionOfNoteSetId, noteSetId), columns: { id: true } }),
   ])
   if (!set) throw new Error("the note set is gone")
   return draftOf(noteSetId, orgId, pages, {
     coverFileId: set.coverFileId,
     storageMode: set.storageMode,
     splitDismissed: set.splitSuggestionDismissedAt !== null,
+    editionSplitOff: edition !== undefined,
   })
 }
 

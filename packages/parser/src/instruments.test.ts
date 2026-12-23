@@ -372,6 +372,22 @@ describe("matchInstruments", () => {
       expect(matchInstruments(["Part 2 in Bb Clarinet"]).entries[0]?.name).toBe("clarinet")
     })
 
+    it("reads a numbered solo part that names no instrument as a voice named by its label", () => {
+      expect(matchInstruments(["Aspirant Solo 2 in Eb", "Evening Song"], [0.04, 0.06]).entries).toMatchObject([
+        { name: "soloist 2", key: "Eb", voice: 1, label: "Soloist 2 in Eb" },
+      ])
+      expect(matchInstruments(["Soloist 1 in C"]).entries).toMatchObject([{ name: "soloist 1", key: "C" }])
+      expect(matchInstruments(["Aspirant Solo 3 Bb (TC)"]).entries).toMatchObject([{ name: "soloist 3", key: "Bb" }])
+      expect(matchInstruments(["Aspirant Solo 3 C (BC)"]).entries).toMatchObject([{ name: "soloist 3", key: "C" }])
+      // OCR glued the title to the label.
+      expect(matchInstruments(["Aspirant Solo 1 in Bb Evening Song"]).entries).toMatchObject([
+        { name: "soloist 1", key: "Bb", label: "Soloist 1 in Bb" },
+      ])
+      // The instrument on the page wins, and the part is stored beside it.
+      expect(matchInstruments(["Aspirant Solo 2 in Eb", "Altsax"]).entries).toMatchObject([{ name: "alto sax" }])
+      expect(matchInstruments(["Aspirant Solo", "Evening Song"]).entries).toEqual([])
+    })
+
     it("matches a standalone bare 'Bass' marching-band label as tuba", () => {
       // Bill Moffit "Soundpower" part labels print the tuba as a lone "BASS".
       expect(matchInstruments(["BASS"]).entries).toEqual([
@@ -2060,5 +2076,32 @@ describe("Chicken Run's labels (2026-12-10)", () => {
 
   it("reads no part from the French cue 'à déf.'", () => {
     expect(matchInstruments(["à déf. Picc."]).entries).toEqual([])
+  })
+})
+
+describe("short names on a flex edition's labels (2026-12-23)", () => {
+  const read = (...lines: string[]) => matchInstruments(lines, lines.map((_, i) => 0.05 + i * 0.015)).entries[0]
+
+  it("reads the short names of single parts", () => {
+    expect(read("Bb Bass Clar,")).toMatchObject({ name: "bass clarinet", key: "Bb" })
+    expect(read("Altsax").name).toBe("alto sax")
+    expect(read("Drumset").name).toBe("drum set")
+  })
+
+  it("names every instrument of a shared label that uses short names", () => {
+    expect(read("Bb Tenor Sax,", "Trb., Bar 1")).toMatchObject({
+      name: "tenor sax+trombone+baritone",
+      key: "Bb",
+      label: "Bb Tenor Sax / Trombone, Baritone 1",
+    })
+    expect(read("Bb Bass Clar,", "Bb Trb, Bar, Bass")).toMatchObject({
+      name: "bass clarinet+trombone+baritone+tuba",
+      key: "Bb",
+    })
+  })
+
+  it("leaves the same short names alone as cues and staff labels", () => {
+    expect(matchInstruments(["C Trb/Bar 1"], [0.6]).entries).toEqual([])
+    expect(matchInstruments(["Trb.", "Bar 12"], [0.05, 0.07]).entries).toEqual([])
   })
 })

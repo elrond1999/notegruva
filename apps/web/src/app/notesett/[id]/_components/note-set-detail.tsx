@@ -20,12 +20,16 @@ import {
   markNoteSetOpened,
   markRescan,
   movePagesToNoteSet,
+  mergeNoteSetIntoAndLeave,
   movePagesToStaging,
   rerunAnalysis,
   type MovePagesTarget,
 } from "../actions";
+import { moveIntoNoteSet } from "@/app/actions";
 import { PageSelectionBar } from "./page-selection-bar";
 import { SplitSuggestionBanner } from "./split-suggestion-banner";
+import { EditionsLine } from "./editions-line";
+import { mergeBack } from "./editions-text";
 import { PendingEditsBanner } from "./pending-edits-banner";
 import { StatusLine } from "./status-line";
 import type { ProcessingProgress } from "./processing-progress";
@@ -44,6 +48,8 @@ import { FileGallery } from "./file-gallery";
 import { NoteSetPanel } from "./note-set-panel";
 import { CategoryView } from "./category-view";
 import { errorMessage } from "@/lib/error-message";
+import type { LinkedEdition } from "@/lib/editions";
+import { planSplit, type SplitSuggestion } from "@/lib/split-suggestion";
 import type { VoiceNames } from "@/lib/voice-names";
 import { ExternalIngestStatusRow } from "./external-ingest-panel";
 import type { ExternalIngestStatus } from "./external-ingest-panel";
@@ -160,9 +166,9 @@ interface NoteSetDetailProps {
   newPagesAfterSync: number;
   /** Analysis thinks the set holds these pieces (lib/split-suggestion.ts);
    *  null when it looks like one piece or the director dismissed the idea. */
-  splitSuggestion: {
-    pieces: Array<{ fileIds: string[]; titleGuess: string }>;
-  } | null;
+  splitSuggestion: SplitSuggestion | null;
+  /** Other editions of the song, split from this set or the one it came from. */
+  editions?: LinkedEdition[];
   /** The banner of unsorted pages that may belong here, streamed from the
    *  server (unsorted-suggestion-slot.tsx); renders nothing when none do. */
   unsortedSuggestion?: ReactNode;
@@ -207,6 +213,7 @@ export function NoteSetDetail({
   usualVoices,
   newPagesAfterSync,
   splitSuggestion,
+  editions = [],
   unsortedSuggestion,
   canGather = false,
   gathered,
@@ -222,6 +229,8 @@ export function NoteSetDetail({
   const [reanalyzing, setReanalyzing] = useState(false);
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const [splitError, setSplitError] = useState<string | null>(null);
+  const [mergingEdition, setMergingEdition] = useState<string | null>(null);
+  const [mergeError, setMergeError] = useState<string | null>(null);
   const [lastSplit, setLastSplit] = useState<Array<{
     targetId: string;
     moved: number;
@@ -936,21 +945,12 @@ export function NoteSetDetail({
   // The suggested pieces as they stand now: pages deleted or moved since
   // the analysis are left out, and a piece left empty is dropped.
   const presentIds = new Set(allPages.map((p) => p.id));
-  const suggestedPieces = (splitSuggestion?.pieces ?? [])
-    .map((piece) => ({
-      title: piece.titleGuess,
-      fileIds: piece.fileIds.filter((id) => presentIds.has(id)),
-    }))
-    .filter((piece) => piece.fileIds.length > 0);
-  const showSplitSuggestion =
-    !splitHidden && suggestedPieces.length >= 2 && hasResult;
+  const splitPlan = splitSuggestion ? planSplit(splitSuggestion, presentIds) : null;
 
   // "Del opp": the other pieces leave at once and the split is saved behind.
   const splitSet = useCallback(async () => {
-    const largest = suggestedPieces.reduce((best, piece) =>
-      piece.fileIds.length > best.fileIds.length ? piece : best,
-    );
-    const others = suggestedPieces.filter((p) => p !== largest);
+    if (!splitPlan) return;
+    const { others } = splitPlan;
     const newSetIds = others.map(() => createId());
     setSplitHidden(true);
     setSplitError(null);
@@ -962,12 +962,11 @@ export function NoteSetDetail({
       onFailed: () => setSplitHidden(false),
       onSaved: (results) => {
         setLastSplit(results);
-        // This set is analyzed again with the largest piece; poll until it settles.
+        // This set is analyzed again with what stayed; poll until it settles.
         startPipelinePolling("file_processing");
       },
     });
-  }, [noteSet.id, startPipelinePolling, saveInBackground, suggestedPieces]);
-
+  }, [noteSet.id, startPipelinePolling, saveInBackground, splitPlan]);
 
   // "Analyser på nytt" in the pending-edits banner: one re-run over every
   // page edited so far.
@@ -988,19 +987,39 @@ export function NoteSetDetail({
   // "Se sidene": selection mode with the pages that would leave ticked, so
   // the director can adjust before moving them with the bar.
   const reviewSplit = useCallback(() => {
-    const largest = suggestedPieces.reduce((best, piece) =>
-      piece.fileIds.length > best.fileIds.length ? piece : best,
-    );
-    setSelectedIds(
-      new Set(suggestedPieces.filter((p) => p !== largest).flatMap((p) => p.fileIds)),
-    );
+    setSelectedIds(new Set((splitPlan?.others ?? []).flatMap((p) => p.fileIds)));
     setMoveError(null);
-  }, [suggestedPieces]);
+  }, [splitPlan]);
 
   const dismissSplit = useCallback(() => {
     setSplitHidden(true);
     saveInBackground({ failText: null, run: () => dismissSplitSuggestion(noteSet.id) });
   }, [noteSet.id, saveInBackground]);
+
+  // "Slå sammen igjen". When this set is the one that goes away, the action
+  // redirects to the other; when it stays, the page follows its new analysis.
+  const mergeEdition = useCallback(
+    async (edition: LinkedEdition) => {
+      const { sourceId, targetId } = mergeBack(noteSet.id, edition);
+      setMergingEdition(edition.id);
+      setMergeError(null);
+      try {
+        if (targetId !== noteSet.id) {
+          await afterSaves(() => mergeNoteSetIntoAndLeave(sourceId, targetId));
+          return;
+        }
+        await afterSaves(() => moveIntoNoteSet(sourceId, targetId));
+        startPipelinePolling("file_processing");
+        router.refresh();
+      } catch (err) {
+        unstable_rethrow(err);
+        setMergeError(errorMessage(err, "Kunne ikke slå sammen notesettene."));
+      } finally {
+        setMergingEdition(null);
+      }
+    },
+    [noteSet.id, router, startPipelinePolling],
+  );
 
   // While the upload runs, the page is only the upload: nothing to edit,
   // drop or move that could change the set under it.
@@ -1109,11 +1128,12 @@ export function NoteSetDetail({
               />
             )}
 
-            {showSplitSuggestion && (
+            {splitPlan && !splitHidden && hasResult && (
               <SplitSuggestionBanner
-                pieces={suggestedPieces.map((p) => ({
-                  title: p.title,
+                pieces={splitPlan.pieces.map((p) => ({
+                  title: p.titleGuess,
                   pageCount: p.fileIds.length,
+                  edition: p.edition,
                 }))}
                 busy={false}
                 disabledReason={moveDisabledReason}
@@ -1145,6 +1165,16 @@ export function NoteSetDetail({
                     )}
                   </Flex>
                 }
+              />
+            )}
+
+            {editions.length > 0 && (
+              <EditionsLine
+                editions={editions}
+                thisSetBusy={pipelineActive}
+                merging={mergingEdition}
+                error={mergeError}
+                onMergeBack={(edition) => void mergeEdition(edition)}
               />
             )}
 

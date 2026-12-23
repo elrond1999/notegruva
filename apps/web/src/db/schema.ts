@@ -1,5 +1,5 @@
 import {
-  bigint, doublePrecision, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
+  type AnyPgColumn, bigint, doublePrecision, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
 import type { TypedField } from "@/lib/typed-metadata"
 
@@ -177,6 +177,13 @@ export const noteSets = pgTable("note_sets", {
   // "Avvis" on that offer. Sticks through later analyses: the suggestion is
   // still stored, but not shown, and voice-dedupe runs on the whole set again.
   splitSuggestionDismissedAt: timestamp("split_suggestion_dismissed_at", { withTimezone: true }),
+  // The set this one was split from as another edition of its song
+  // (lib/edition-split.ts): the flex edition, or a third one. The two are
+  // never merged or matched with each other by the pipeline. Null for every
+  // other set, and again when that set is deleted.
+  editionOfNoteSetId: text("edition_of_note_set_id").references((): AnyPgColumn => noteSets.id, {
+    onDelete: "set null",
+  }),
   // The set's music reference (lib/music-reference.ts): the file ids of two
   // voices whose music matches, which stray pages are compared with. Empty
   // when no two voices matched; null until picked. Ids only.

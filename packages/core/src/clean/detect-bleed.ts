@@ -94,6 +94,27 @@ const STRONG_BLEED_GAP_FRACTION = 0.06
  */
 const MIN_BLEED_SIZE_TO_GAP_RATIO = 0.3
 
+/**
+ * A strip at the top that starts this many rows or more below the scan's edge
+ * has white paper above it, so it is the page's own header, not a neighbour.
+ *
+ * A sheet that lies above this one runs off the edge of the scan, and so does
+ * what shows of it. A part name has the page's top margin above it. The ink
+ * checks alone cannot tell the two apart: a short name is as light as a
+ * fragment ("Flute" has 16 dark pixels in its densest row, "Horn in F" 25 to
+ * 32, against a limit of 32). Measured on 550 source pages of 83 uploads,
+ * all with a deep top crop (2026-12-23): 37 lost a strip at the top, 29 of
+ * them a header and 8 a stray mark. None lost a neighbouring sheet.
+ *
+ * Keeping a stray line costs nothing. Losing the name leaves the page with no
+ * voice.
+ */
+const MIN_HEADER_MARGIN = 4
+
+/** Fewer rows than this is a speck or a scanner line, not a line of print. The
+ *  smallest part name measured is 5 rows high. */
+const MIN_HEADER_HEIGHT = 4
+
 /** Only scan the outer portion of each edge. */
 const SCAN_LIMIT_FRACTION = 0.30
 
@@ -107,7 +128,8 @@ const PADDING = 25
  * Scans from each image edge toward the center looking for the pattern:
  * [optional margin] → [bleed ink] → [gap ≥ MIN_GAP] → [main content ink].
  * If found and the bleed zone is < MAX_BLEED_FRACTION of the dimension,
- * the crop is adjusted to exclude the bleed.
+ * the crop is adjusted to exclude the bleed. At the top, a strip with white
+ * paper above it is the page's header and stays.
  */
 export function detectBleed(
   gray: Uint8Array,
@@ -154,6 +176,7 @@ export function detectBleed(
   const topResult = findBleedGap(
     (pos) => countRowInk(gray, width, pos),
     0, topScanEnd, 1, height, vGap, vPeakLimit,
+    (start, size) => start >= MIN_HEADER_MARGIN && size >= MIN_HEADER_HEIGHT,
   )
   if (topResult !== null) {
     newTop = Math.max(0, topResult - PADDING)
@@ -190,7 +213,8 @@ type ScanState = "seeking_ink" | "in_ink" | "in_gap"
  * [optional margin] → [ink zone] → [gap of ≥ minGap empty positions] → [ink].
  *
  * Returns the position of the first ink after the gap (new content edge),
- * or null if no bleed pattern found.
+ * or null if no bleed pattern found. `isOwnPrint` says that a strip at this
+ * position, of this size, belongs to the page.
  */
 function findBleedGap(
   countInk: (pos: number) => number,
@@ -200,6 +224,7 @@ function findBleedGap(
   totalSpan: number,
   minGap: number,
   peakInkLimit: number,
+  isOwnPrint: (inkStart: number, size: number) => boolean = () => false,
 ): number | null {
   let state: ScanState = "seeking_ink"
   let inkStart = -1
@@ -245,6 +270,7 @@ function findBleedGap(
             // multi-band publisher header.
             const bleedSize = Math.abs(inkEnd - inkStart) + 1
             if (bleedSize / totalSpan > MAX_BLEED_FRACTION) return null
+            if (isOwnPrint(inkStart, bleedSize)) return null
             if (internalGaps > MAX_INTERNAL_GAPS_FOR_BLEED) return null
             // Peak-ink check (density guard against publisher headers)
             // can be bypassed when two things hold together: the gap to

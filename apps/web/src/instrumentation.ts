@@ -903,6 +903,10 @@ export async function syncSchema(db: SchemaSyncDb): Promise<void> {
     await db.execute(sql`UPDATE "note_sets" SET "analyzed_at" = "updated_at"
       WHERE "analyzed_at" IS NULL AND "pipeline_status" = 'done'`)
 
+    // The set another edition of the same song was split from (lib/edition-split.ts).
+    await db.execute(sql`ALTER TABLE "note_sets" ADD COLUMN IF NOT EXISTS "edition_of_note_set_id" text
+      REFERENCES "note_sets"("id") ON DELETE SET NULL`)
+
     // The version of a page a member picked with "Bruk denne" (lib/page-review.ts).
     await db.execute(sql`ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "version_picked_at" timestamp with time zone`)
 

@@ -11,11 +11,13 @@
  * source for its notification waits on the target instead, and an email
  * delivery that linked the source links the target. A source that sat in
  * "Trenger tilsyn" gives its count back to the org's usage, and a target
- * that was asking about the source stops asking.
+ * that was asking about the source stops asking. Two editions of one song that
+ * are merged stay one set: the analysis never splits it again.
  */
 import { db } from "@/db/index"
 import { emailDeliveries, files, ingestBatches, noteSets, stageRuns } from "@/db/schema"
-import { and, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
+import { areEditions } from "@/lib/editions"
 import { kickReadyCheck } from "@/lib/ingest-kick"
 import { stampPagesAdded } from "@/lib/note-set-ready"
 import { parseOutcome, type OutcomeEntry } from "@/lib/ingest-grouping"
@@ -37,6 +39,7 @@ export async function mergeNoteSetInto(
           reviewReason: true,
           reviewCandidates: true,
           ingestBatchId: true,
+          editionOfNoteSetId: true,
         },
       }),
     ),
@@ -57,6 +60,14 @@ export async function mergeNoteSetInto(
     await db.update(stageRuns).set({ noteSetId: targetId }).where(inArray(stageRuns.fileId, movedIds))
   }
   await db.delete(stageRuns).where(and(eq(stageRuns.noteSetId, sourceId), isNull(stageRuns.fileId)))
+  // The other editions of the source's song belong with the target now.
+  await db
+    .update(noteSets)
+    .set({ editionOfNoteSetId: targetId })
+    .where(and(eq(noteSets.editionOfNoteSetId, sourceId), ne(noteSets.id, targetId)))
+  if (areEditions(source, target)) {
+    await db.update(noteSets).set({ splitSuggestionDismissedAt: new Date() }).where(eq(noteSets.id, targetId))
+  }
   await db.delete(noteSets).where(and(eq(noteSets.id, sourceId), eq(noteSets.orgId, orgId)))
   // A batch set that was waiting for this decision was never a note set of
   // its own: grouping only made it to ask, so it is not counted as used.

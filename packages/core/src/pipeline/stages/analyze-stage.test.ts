@@ -1204,6 +1204,21 @@ describe("shared parts (one sheet for several instruments)", () => {
     expect(folded[2]).toEqual(pages[2])
   })
 
+  it("keeps two shared parts apart when they print different flex parts", async () => {
+    const result = await executeAnalyzeStage({
+      files: [
+        page("part-1", ["Eb Alto Sax 1", "Part 1 in Eb", "New Kids"]),
+        page("part-3", ["C Trombone", "Baritone 1", "Part 3 in C", "New Kids"]),
+        page("part-4", ["C Trombone", "Baritone 2, String Bass", "Part 4 in C", "New Kids"]),
+        // A scan of Part 4 that lost the end of its label is still folded.
+        page("part-4-cut", ["Baritone 2, String Bass", "Part 4 in C", "New Kids"]),
+      ],
+    })
+    const of = (id: string) => result.pages.find((p) => p.fileId === id)
+    expect(of("part-3")).toMatchObject({ instrument: "trombone+baritone", part: "3" })
+    expect(of("part-4")).toMatchObject({ instrument: "trombone+baritone+string bass", part: "4" })
+  })
+
   it("files every scan of a percussion page with a stacked equipment label under percussion", async () => {
     const result = await executeAnalyzeStage({
       files: [

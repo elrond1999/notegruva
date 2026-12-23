@@ -1,4 +1,5 @@
 import { isMovementTitle, type Credits, type PageType } from "@notegruva/parser"
+import { setsOfEdition, type EditionSet } from "./editions.js"
 
 /**
  * Sorting uploaded pages into songs by the title printed on them, and
@@ -34,6 +35,9 @@ export interface PageEvidence {
    *  number removed (`runningTitles`). It only points at a song the batch
    *  has found by other means: it never starts or names one. */
   runningTitles?: string[]
+  /** True for a page that prints a numbered part ("Part 1 in Bb"), false for
+   *  page 1 of an ordinary one. Undefined when the page does not say. */
+  numberedPart?: boolean
 }
 
 export interface DocumentEvidence {
@@ -1835,8 +1839,7 @@ export function pagesNamedBy(pages: PageEvidence[], title: string): string[] {
     .map((p) => p.id)
 }
 
-export interface ExistingSet {
-  id: string
+export interface ExistingSet extends EditionSet {
   /** The set's title, or the OCR title it was grouped under while analysis
    *  has not named it yet. */
   title: string | null
@@ -1863,12 +1866,13 @@ export type SetMatch =
  *   sure match.
  * - One title match where either side's arranger is unknown: similar. It
  *   may be the same arrangement or another one, so a person decides.
- * - Several title matches: ambiguous.
+ * - Several title matches: ambiguous. Two editions of one song that have a
+ *   set each are told apart first, by `piece.numbered` (`setsOfEdition`).
  * - No title match, but sets with a similar title and the same arranger:
  *   similar, never sure, since a misread title is weak evidence.
  */
 export function matchExistingSet(
-  piece: { title: string | null; arrangers: string[] },
+  piece: { title: string | null; arrangers: string[]; numbered?: boolean },
   sets: ExistingSet[],
 ): SetMatch {
   const pieceTitle = piece.title ? usableTitle(piece.title) : null
@@ -1876,10 +1880,11 @@ export function matchExistingSet(
   const pieceArrangers = normalizeNames(piece.arrangers)
   const titled = sets.flatMap((set) => {
     const title = set.title ? usableTitle(set.title) : null
-    return title ? [{ id: set.id, title, arrangers: normalizeNames(set.arrangers) }] : []
+    return title ? [{ ...set, title, arrangers: normalizeNames(set.arrangers) }] : []
   })
-  const candidates = titled.filter(
-    (set) => titlesMatch(set.title, pieceTitle) && !arrangersConflict(pieceArrangers, set.arrangers),
+  const candidates = setsOfEdition(
+    titled.filter((set) => titlesMatch(set.title, pieceTitle) && !arrangersConflict(pieceArrangers, set.arrangers)),
+    piece.numbered,
   )
   if (candidates.length === 1) {
     const [only] = candidates
@@ -1893,6 +1898,33 @@ export function matchExistingSet(
   )
   if (similar.length > 0) return { kind: "similar", ids: similar.map((c) => c.id), sameTitle: false }
   return { kind: "none" }
+}
+
+/**
+ * Cut a group in two when the song has a set for each of its editions and the
+ * group holds pages of both: `numbered` then says which edition each part is
+ * of. A page that does not say goes with the page before it. Every other group
+ * stays as it is.
+ */
+export function separateEditions(
+  groups: readonly PageGroup[],
+  pages: ReadonlyMap<string, PageEvidence>,
+  sets: ExistingSet[],
+): Array<PageGroup & { numbered?: boolean }> {
+  const editions = new Set(sets.filter((set) => set.editionOf).map((set) => set.id))
+  return groups.flatMap((group): Array<PageGroup & { numbered?: boolean }> => {
+    const match = matchExistingSet(group, sets)
+    if (match.kind !== "ambiguous" || !match.ids.some((id) => editions.has(id))) return [group]
+    const says = (id: string) => pages.get(id)?.numberedPart
+    let numbered = group.pageIds.map(says).find((n) => n !== undefined)
+    if (numbered === undefined) return [group]
+    const parts = new Map<boolean, string[]>()
+    for (const id of group.pageIds) {
+      numbered = says(id) ?? numbered
+      parts.set(numbered, [...(parts.get(numbered) ?? []), id])
+    }
+    return [...parts].map(([numbered, pageIds]) => ({ ...group, pageIds, numbered }))
+  })
 }
 
 /**

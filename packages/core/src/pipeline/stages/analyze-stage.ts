@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { recordLlmCall } from "@notegruva/telemetry"
 import { aiAllowed } from "@notegruva/vlm"
-import type { Clef, Credits, PageType, InstrumentGroupKey, InstrumentEntry, TurnedLine } from "@notegruva/parser"
+import type { Clef, Credits, FlexPart, PageType, InstrumentGroupKey, InstrumentEntry, TurnedLine } from "@notegruva/parser"
 import {
   barNumberHint,
   footerPageNumber,
@@ -553,16 +553,29 @@ function isPartOfLabel(part: string[], whole: string[]): boolean {
  * names are in one other shared part of the set in the same order, and the
  * voice number is the same. A plain "Bassoon" page never moves: the set can
  * have a bassoon part of its own.
+ *
+ * Two pages that print different flex parts are two sheets: "C Trombone /
+ * Baritone 1", Part 3, is no scan of "C Trombone / Baritone 2, String Bass",
+ * Part 4. `parts` holds what each page prints, by file id.
  */
-export function foldPartialSharedParts(pages: AnalyzePageResult[]): AnalyzePageResult[] {
+export function foldPartialSharedParts(
+  pages: AnalyzePageResult[],
+  parts: ReadonlyMap<string, FlexPart | undefined> = new Map(),
+): AnalyzePageResult[] {
   const shared = pages.filter((p) => p.pageType === "instrument" && isSharedPart(p.instrument))
   if (shared.length < 2) return pages
   return pages.map((page) => {
     if (!shared.includes(page)) return page
     const names = sharedPartNames(page.instrument)
+    const part = parts.get(page.fileId)
+    const samePart = (o: AnalyzePageResult) => {
+      const other = parts.get(o.fileId)
+      return !part || !other || part === other
+    }
     const fuller = shared.filter(
       (o) =>
         o.voice === page.voice &&
+        samePart(o) &&
         (!o.key || !page.key || o.key === page.key) &&
         isPartOfLabel(names, sharedPartNames(o.instrument)),
     )
@@ -1061,7 +1074,8 @@ async function runHeuristicClassification(
         arrangers: r.parseResult.credits.arrangers,
       }
     })
-  const pages = separateEquipmentParts(foldPartialSharedParts(readPages), percussionLabels)
+  const printedParts = new Map(parseOutput.results.map((r) => [r.fileId, r.parseResult.flexPart]))
+  const pages = separateEquipmentParts(foldPartialSharedParts(readPages, printedParts), percussionLabels)
 
   // Single-cover invariant: a note set has exactly one cover page. When
   // multiple pages get classified as cover — typically when an actual

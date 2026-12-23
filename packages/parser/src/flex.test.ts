@@ -16,6 +16,8 @@ describe("readFlexPart", () => {
     ["Super Part in F", "super"],
     ["Superpart", "super"],
     ["Soloist 2", "solo 2"],
+    ["Aspirant Solo 2 in Eb", "solo 2"],
+    ["Aspirant Solo 3 Bb (TC)", "solo 3"],
   ])("reads %s", (line, part) => {
     expect(readFlexPart(["Evening Song", line, "F Horn"])).toBe(part)
   })
@@ -30,6 +32,7 @@ describe("readFlexPart", () => {
     "12 in C",
     "1 in Concert",
     "Soloist",
+    "Aspirant Solo slagverk",
   ])("does not read %s", (line) => {
     expect(readFlexPart([line])).toBeUndefined()
   })

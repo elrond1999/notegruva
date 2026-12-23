@@ -20,6 +20,10 @@
  * most pages. A near title, or a set from another batch, still asks, and
  * nothing is merged while the Styreportalen sync holds one of the sets.
  *
+ * Two editions of one song that Notegruva split (lib/edition-split.ts) are never
+ * a match for each other, and a third set with that title matches only the
+ * edition it is of.
+ *
  * Runs once per title (`duplicate_checked_at`, cleared by `run-analyze.ts`
  * when a re-analysis names another piece), so "Behold som nytt notesett"
  * sticks through later re-analyses that keep the title. Never throws.
@@ -28,6 +32,8 @@ import { db } from "@/db/index"
 import { files, ingestBatches, noteSets } from "@/db/schema"
 import { and, count, eq, inArray, isNotNull, isNull, ne, notInArray, sql } from "drizzle-orm"
 import { matchExistingSet } from "@notegruva/core/pipeline"
+import { hasNumberedParts } from "@/lib/edition-links"
+import { areEditions, songTitle } from "@/lib/editions"
 import { mergeNoteSetInto } from "@/lib/note-set-merge"
 import { parseOutcome } from "@/lib/ingest-grouping"
 import { stagingSetsNotYetNoteSets } from "@/lib/staging-sets"
@@ -79,13 +85,14 @@ export async function checkForDuplicateSet(noteSetId: string, orgId: string): Pr
         ingestBatchId: noteSets.ingestBatchId,
         externalIngestStatus: noteSets.externalIngestStatus,
         createdAt: noteSets.createdAt,
+        editionOfNoteSetId: noteSets.editionOfNoteSetId,
       })
     if (!set?.title) return "none"
 
     // Staging sets still being ingested, or holding unsorted pages, hold
     // pages of many songs and are not note sets.
     const inFlight = stagingSetsNotYetNoteSets(orgId)
-    const others = await db
+    const candidates = await db
       .select({
         id: noteSets.id,
         title: noteSets.title,
@@ -94,6 +101,8 @@ export async function checkForDuplicateSet(noteSetId: string, orgId: string): Pr
         pipelineStatus: noteSets.pipelineStatus,
         externalIngestStatus: noteSets.externalIngestStatus,
         createdAt: noteSets.createdAt,
+        editionOfNoteSetId: noteSets.editionOfNoteSetId,
+        numbered: hasNumberedParts,
       })
       .from(noteSets)
       .where(
@@ -105,9 +114,17 @@ export async function checkForDuplicateSet(noteSetId: string, orgId: string): Pr
         ),
       )
 
+    const others = candidates.filter((o) => !areEditions(set, o))
+
     const match = matchExistingSet(
-      { title: set.title, arrangers: set.arranger ?? [] },
-      others.map((o) => ({ id: o.id, title: o.title, arrangers: o.arranger ?? [] })),
+      { title: songTitle(set), arrangers: set.arranger ?? [], numbered: await isFlexSet(noteSetId) },
+      others.map((o) => ({
+        id: o.id,
+        title: songTitle(o),
+        arrangers: o.arranger ?? [],
+        editionOf: o.editionOfNoteSetId,
+        numbered: o.numbered,
+      })),
     )
     if (match.kind === "none") return "none"
     const ids = match.kind === "match" ? [match.id] : match.ids
@@ -171,6 +188,16 @@ export async function checkForDuplicateSet(noteSetId: string, orgId: string): Pr
     log.error("duplicate check failed", error, { orgId, noteSetId })
     return "none"
   }
+}
+
+/** Whether a voice of the set has a part number ("Part 1 in Bb"). */
+async function isFlexSet(noteSetId: string): Promise<boolean> {
+  const [page] = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(and(eq(files.noteSetId, noteSetId), isNull(files.duplicateOfId), sql`${files.assignedInstrument} ? 'part'`))
+    .limit(1)
+  return page !== undefined
 }
 
 /** Pages per note set, ignored ones left out. */

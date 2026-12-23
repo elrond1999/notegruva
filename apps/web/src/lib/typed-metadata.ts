@@ -7,6 +7,7 @@
 import { and, eq } from "drizzle-orm"
 import { sameTitle, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
 import { db } from "@/db/index"
+import { titleOfEdition } from "@/lib/editions"
 import type { DbOrTx } from "@/lib/move-once"
 import { noteSets } from "@/db/schema"
 
@@ -82,13 +83,18 @@ export async function saveAnalyzedMetadata(
   await on.transaction(async (tx) => {
     // Locked, so a title typed while the analysis ends is seen here or saved after.
     const [stored] = await tx
-      .select({ title: noteSets.title, ingestTitle: noteSets.ingestTitle, typedFields: noteSets.typedFields })
+      .select({
+        title: noteSets.title,
+        ingestTitle: noteSets.ingestTitle,
+        typedFields: noteSets.typedFields,
+        editionOfNoteSetId: noteSets.editionOfNoteSetId,
+      })
       .from(noteSets)
       .where(where)
       .for("update")
     if (!stored) return
     const typed = new Set<TypedField>(stored.typedFields ?? [])
-    const title = typed.has("title") ? "" : output.title || ingestTitleFallback(stored)
+    const title = typed.has("title") ? "" : titleOfEdition(output.title || ingestTitleFallback(stored), stored)
     const { composers, lyricists, arrangers, recordingArtists } = output.credits
     const read = (field: TypedField, names: string[]) => (names.length > 0 && !typed.has(field) ? names : undefined)
     await tx

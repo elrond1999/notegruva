@@ -7,6 +7,7 @@ import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import { runDedupe, type RunOutcome } from "@/lib/run-dedupe"
 import { pipelineLog, registerPipelineRun, unregisterPipelineRun } from "@/lib/pipeline-log"
 import { logger } from "@/lib/log"
+import { splitOffFlexEdition } from "@/lib/edition-split"
 import { findBatchByStagingSet, groupBatch } from "@/lib/ingest-grouping"
 import { maybeNotifyBatch, notifyBatchNow } from "@/lib/batch-notify"
 import { startMusicPass } from "@/lib/music-pass"
@@ -364,6 +365,11 @@ export async function startPipelineIfReady(
     checkNoteSetReady(noteSetId, orgId)
     return
   }
+
+  // The set held two editions of its song, and one has moved to a set of its
+  // own (lib/edition-split.ts): both wait for a new analysis now, and what
+  // follows here is for the result of that one.
+  if (outcome === "written" && (await splitOffFlexEdition(noteSetId, orgId))) return
 
   // Re-arm the ready-check: files may have finished draining *during* this run
   // (the drain that emptied while we were deduping/analyzing). The re-runnable

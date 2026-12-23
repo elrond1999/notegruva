@@ -15,7 +15,9 @@
  *
  * `applySplitSuggestion` is "Del opp" on the split analysis suggested
  * (lib/split-suggestion.ts): every piece but the largest moves to a new set
- * through the same primitive, and the source is analyzed again once.
+ * through the same primitive, and the source is analyzed again once. Two
+ * editions of one song are split the same way, by a person or by the pipeline
+ * (lib/edition-split.ts).
  *
  * What the set's page saves behind the member's back (`movePages`,
  * `movePagesToStaging`, `applySplitSuggestion`) is safe to ask for twice
@@ -32,7 +34,8 @@ import { queueAnalysis, stampPagesAdded } from "@/lib/note-set-ready"
 import { assertCanCreateNoteSet } from "@/lib/org-plan"
 import { recordNoteSetsCreated } from "@/lib/org-usage"
 import { pagesCanMove, planPageMove, type PageMovePlan } from "@/lib/page-move-plan"
-import { parseSplitSuggestion, planSplit } from "@/lib/split-suggestion"
+import { flexTitle } from "@/lib/editions"
+import { parseSplitSuggestion, planSplit, type SuggestedPiece } from "@/lib/split-suggestion"
 import { parseOutcome } from "@/lib/ingest-grouping"
 
 /** `id`: the new set's id, picked by the browser (lib/move-once.ts). */
@@ -44,11 +47,19 @@ interface Destination {
   isNew: boolean
 }
 
-interface SourceSet {
-  id: string
-  storageMode: "local" | "remote"
-  coverFileId: string | null
-}
+const SOURCE_COLUMNS = {
+  id: true,
+  storageMode: true,
+  coverFileId: true,
+  title: true,
+  composer: true,
+  lyricist: true,
+  arranger: true,
+  recordingArtist: true,
+  typedFields: true,
+} as const
+
+type SourceSet = Pick<typeof noteSets.$inferSelect, keyof typeof SOURCE_COLUMNS>
 
 interface SourceRow {
   id: string
@@ -60,7 +71,7 @@ interface SourceRow {
 async function loadSource(orgId: string, sourceId: string): Promise<SourceSet> {
   const source = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, sourceId), eq(noteSets.orgId, orgId)),
-    columns: { id: true, pipelineStatus: true, analyzedAt: true, storageMode: true, coverFileId: true },
+    columns: { ...SOURCE_COLUMNS, pipelineStatus: true, analyzedAt: true },
   })
   if (!source) throw new Error("Fant ikke notesettet")
   if (!pagesCanMove(source)) throw new Error("Vent til notesettet er ferdig behandlet")
@@ -91,8 +102,34 @@ function checkedPlan(rows: SourceRow[], fileIds: string[], opts: { follow?: bool
 
 /** A new set for pages of `source`. Same storage mode: the page blobs are read
  *  through the set's provider, and they stay where they were written. */
-async function insertSet(tx: Tx, orgId: string, source: SourceSet, id: string): Promise<void> {
-  await tx.insert(noteSets).values({ id, orgId, storageMode: source.storageMode })
+async function insertSet(
+  tx: Tx,
+  orgId: string,
+  source: SourceSet,
+  id: string,
+  edition?: SuggestedPiece["edition"],
+): Promise<void> {
+  await tx.insert(noteSets).values({
+    id,
+    orgId,
+    storageMode: source.storageMode,
+    ...(edition ? editionColumns(source, edition) : {}),
+  })
+}
+
+/** Another edition of `source`'s song: the title and credits are the same, also
+ *  the ones a person typed, and the two sets are linked (lib/editions.ts). */
+function editionColumns(source: SourceSet, edition: SuggestedPiece["edition"]): Partial<typeof noteSets.$inferInsert> {
+  const { title, composer, lyricist, arranger, recordingArtist, typedFields } = source
+  return {
+    title: title && edition === "flex" ? flexTitle(title) : title,
+    composer,
+    lyricist,
+    arranger,
+    recordingArtist,
+    typedFields,
+    editionOfNoteSetId: source.id,
+  }
 }
 
 /** Re-point the planned rows and their stage runs, and queue both sets for a
@@ -396,11 +433,11 @@ async function deleteEmptiedSet(orgId: string, noteSetId: string): Promise<void>
  * some pages must stay. The suggestion they came from is cleared with them.
  * Returns the new sets in the groups' order.
  */
-async function splitPages(
+export async function splitPages(
   orgId: string,
   sourceId: string,
-  groups: string[][],
-  newSetIds: string[],
+  groups: ReadonlyArray<Pick<SuggestedPiece, "fileIds" | "edition">>,
+  newSetIds: string[] = [],
 ): Promise<Array<{ targetId: string; moved: number }>> {
   const source = await loadSource(orgId, sourceId)
   const rows = await loadRows(sourceId)
@@ -410,7 +447,7 @@ async function splitPages(
   const plans: PageMovePlan[] = []
   let remaining = rows
   for (const group of groups) {
-    const plan = checkedPlan(remaining, group)
+    const plan = checkedPlan(remaining, group.fileIds)
     const moved = new Set(plan.movedIds)
     plans.push(plan)
     remaining = remaining.filter((r) => !moved.has(r.id))
@@ -424,8 +461,8 @@ async function splitPages(
     moves.push({ to: await resolveTarget(orgId, source, { kind: "new", id: newSetIds[i] }), plan })
   }
   await db.transaction(async (tx) => {
-    for (const { to, plan } of moves) {
-      await insertSet(tx, orgId, source, to.id)
+    for (const [i, { to, plan }] of moves.entries()) {
+      await insertSet(tx, orgId, source, to.id, groups[i].edition)
       await applyMove(tx, source, to.id, plan)
     }
     await tx.update(noteSets).set({ splitSuggestion: null }).where(eq(noteSets.id, sourceId))
@@ -439,7 +476,8 @@ async function splitPages(
 
 /**
  * "Del opp": apply the split the set's analysis suggested. The largest
- * piece keeps this set; the others become new sets. The suggestion is
+ * piece keeps this set (of two editions, the ordinary one); the others become
+ * new sets. The suggestion is
  * cleared with the move so the page stops offering it at once; the
  * re-analysis writes a fresh one if anything is left to split. Throws when
  * there is no suggestion to apply (pages moved or deleted since).
@@ -484,7 +522,7 @@ async function splitAsSuggested(
   const plan = planSplit(suggestion, new Set(present.map((r) => r.id)))
   if (!plan) throw new Error("Det er ikke lenger noe forslag om å dele opp notesettet")
 
-  return splitPages(orgId, noteSetId, plan.groups, newSetIds)
+  return splitPages(orgId, noteSetId, plan.others, newSetIds)
 }
 
 /** "Avvis": the suggestion is kept for diagnostics, but not shown again. */
