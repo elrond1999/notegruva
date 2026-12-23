@@ -431,6 +431,10 @@ then prints the result, the failed and slow requests, and the machines per group
 blue-green since 2026-12-22. The first one took 7 minutes: about 6 to build, then the new web machines
 came up beside the old ones, and `worker` and `sync` followed. All 380 requests got an answer, the
 slowest in 0.15 s. So a failed request during a deploy is now a bug to look into.
+One deploy makes two Fly releases, so `web` shows a number one lower than `worker` and `sync` (335 and 336
+on 2026-12-23). That is not a half-done deploy: compare the image tag in `fly machine list --json`, which is
+the same on all. A slow request in the first minutes, while the image still builds, is about the old
+machines: that day one took 20 s while they were starting. Compare its time with their `created_at`.
 Fly's own pages: https://docs.fly.io/launch/deploy and
 https://docs.fly.io/blueprints/seamless-deployments (not read in full).
 
