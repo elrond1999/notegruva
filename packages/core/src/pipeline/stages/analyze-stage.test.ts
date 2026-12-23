@@ -1573,8 +1573,8 @@ describe("a label the scanner cut at the left edge", () => {
 
 describe("dropStrayScoreVoices", () => {
   const e = (name: string, voice: number, raw: string) => ({ name, key: "", voice, raw })
-  const voices = (entries: ReturnType<typeof e>[]) =>
-    dropStrayScoreVoices(entries).map((x) => `${x.name} ${x.voice}`)
+  const voices = (entries: ReturnType<typeof e>[], isScore = false) =>
+    dropStrayScoreVoices(entries, isScore).map((x) => `${x.name} ${x.voice}`)
 
   it("reads a lone bare digit with no lower voice as voice 1", () => {
     expect(voices([e("tuba", 4, "Tuba 4"), e("bass trombone", 3, "Bass Trombone 3")]))
@@ -1598,6 +1598,41 @@ describe("dropStrayScoreVoices", () => {
   it("keeps ordinals and Roman numerals", () => {
     expect(voices([e("cornet", 3, "3rd Cornet"), e("trombone", 3, "Trombone III")]))
       .toEqual(["cornet 3", "trombone 3"])
+  })
+
+  it("does not count the same staff in the page's other row as a lower voice", () => {
+    expect(voices([
+      e("flute", 1, "Fl. 6 b  0"), e("trombone", 2, "Tbn.  2"), e("percussion", 1, "Perc. H"),
+      e("flute", 2, "Fl. O 2 2 : 2"), e("trombone", 1, "Tbn.  6 D"), e("percussion", 1, "Perc. H"),
+    ], true)).toEqual(["flute 1", "trombone 1", "percussion 1", "flute 1", "trombone 1", "percussion 1"])
+  })
+
+  it("keeps real voices in both rows", () => {
+    const row = [e("flute", 1, "Fl."), e("trombone", 1, "Tbn. 1"), e("trombone", 2, "Tbn. 2")]
+    expect(voices([...row, e("tuba", 1, "Tuba"), ...row, e("tuba", 1, "Tuba")], true)).toEqual([
+      "flute 1", "trombone 1", "trombone 2", "tuba 1", "flute 1", "trombone 1", "trombone 2", "tuba 1",
+    ])
+  })
+
+  it("keeps a second voice on a list whose columns are read across", () => {
+    // *The hunchback of notre dame*: "F Horn 1 & 2 | Flute 1", "F Horn 3 & 4 | Flute 2".
+    const list = [
+      e("horn", 1, "F Horn 1 & 2"), e("flute", 1, "Flute 1"), e("trombone", 1, "Trombone 1"),
+      e("horn", 3, "F Horn 3 & 4"), e("flute", 2, "Flute 2"), e("trombone", 2, "Trombone 2"),
+    ]
+    expect(voices(list)).toEqual(["horn 1", "flute 1", "trombone 1", "horn 3", "flute 2", "trombone 2"])
+  })
+
+  it("keeps a second voice on a score where only two instruments come back", () => {
+    expect(voices([
+      e("horn", 1, "Horn 1"), e("flute", 1, "Flute 1"), e("horn", 2, "Horn 2"), e("flute", 2, "Flute 2"),
+    ], true)).toEqual(["horn 1", "flute 1", "horn 2", "flute 2"])
+  })
+
+  it("reads a bass clef after the label as no voice, but not a list's colon or a digit before the clef", () => {
+    expect(voices([e("trombone", 2, "Tbn. 2:52 b")])).toEqual(["trombone 1"])
+    expect(voices([e("percussion", 2, "Percussion 2: Snare Drum")])).toEqual(["percussion 2"])
+    expect(voices([e("trombone", 2, "Trombone 2 2:")])).toEqual(["trombone 2"])
   })
 })
 

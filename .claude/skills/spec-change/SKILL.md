@@ -22,6 +22,10 @@ the sentence that described the old one.
 
 When a bug report turns out to need a new rule, that is a change. Stop and
 propose it.
+The sure sign: the fix makes you edit a sentence in `docs/spec/`. "Fix it in
+code" from the owner is no approval of a new rule. On 2026-12-23 a parser fix was
+built and committed before the PR gate caught this. The way back: move the spec
+edit into `delta.md`, restore the document, and ask for the yes.
 
 "Just update the spec for now" (no code yet) still means a change folder, not
 an edit to `docs/spec/`: the documents describe what is built. Write the

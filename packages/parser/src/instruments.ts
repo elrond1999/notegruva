@@ -1815,6 +1815,15 @@ function foldOcrAccents(text: string): string {
 }
 
 /**
+ * "Eb Alto Saxophone 2" with its left end lost and the "l" read as "I" is "Ito
+ * Saxophone 2" (*A klezmer karnival*, 2026-12-23), which then matched the bare
+ * "saxophone". No other saxophone's name ends in "lto".
+ */
+function restoreAltoSax(text: string): string {
+  return text.replace(/^\s*[Il|1]to(?=\s+sax)/i, "Alto")
+}
+
+/**
  * Fold the label block at the top of a part page into one entry.
  *
  * The block is the first matched line and the matched lines stacked right
@@ -1973,7 +1982,7 @@ export function matchInstruments(
       }
 
       const unnumbered = numberedList ? rawLine.replace(DOT_NUMBERED, "$2") : rawLine
-      const line = normalizeLeadingICount(normalizePercussionRoman(normalizeLstOcr(foldOcrAccents(unnumbered))))
+      const line = normalizeLeadingICount(normalizePercussionRoman(normalizeLstOcr(restoreAltoSax(foldOcrAccents(unnumbered)))))
       if (isNarrativeLine(line)) continue
       if (isTracklistLine(line)) continue
       if (isTitleNaming(stripSymbolTokens(line))) continue

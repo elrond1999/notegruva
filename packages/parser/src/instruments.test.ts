@@ -936,6 +936,12 @@ describe("matchInstruments", () => {
       expect(entries[0]).toMatchObject({ name: "alto sax", voice: 1 })
     })
 
+    it("reads a cut and misread alto sax label", () => {
+      // "Eb Alto Saxophone 2" on "A klezmer karnival", its left end cut off.
+      const { entries } = matchInstruments(["Ito Saxophone 2"])
+      expect(entries[0]).toMatchObject({ name: "alto sax", voice: 2 })
+    })
+
     it("keeps the voice digit in front of a trailing bass-clef glyph", () => {
       // Score page of "Den store stjerna" (2026-11-16): the OCR read the
       // staff label "Trombone 2" plus its clef as "Trombone 2 2:". Stripping

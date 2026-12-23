@@ -96,6 +96,40 @@ const UNPREFIXED_COMPOSER_LINE = new RegExp(
 )
 
 /**
+ * Words that stand in lines of the same shape and name nobody: a subtitle
+ * ("Fanfare & Funk", read as two composers on *New kids on the block*,
+ * 2026-12-23), a part label ("Flute/Oboe"), a marking ("Slow & Steady"), the
+ * ensemble ("Concert Band / Harmonie") or an exercise heading ("Melody and
+ * Phrasing Skill"). One name made only of such words rules the line out; a
+ * surname among them ("Trevor Horn") does not.
+ */
+const HEADING_WORDS = new Set([
+  // Styles and forms.
+  "blues", "disco", "fanfare", "funk", "groove", "hymn", "jazz", "latin", "march", "overture", "pop", "rock", "samba",
+  "swing", "waltz",
+  // Ensembles.
+  "band", "brass", "choir", "concert", "harmonie", "messing", "orchestra", "strings", "winds", "woodwinds",
+  // Tempo and feel.
+  "bright", "clap", "fast", "slow", "steady", "stomp",
+  // Credit and lesson headings.
+  "arranger", "arrangør", "composer", "harmony", "komponist", "lyric", "lyrics", "melody", "music", "musikk", "phrasing",
+  "rhythm", "skill", "tekst", "theory", "words",
+])
+
+/** Instruments, whole and short, and the keys in front of them ("Eb Clarinet"). */
+const PART_WORDS = new Set([
+  "alto", "baritone", "bass", "bassoon", "bells", "chimes", "cl", "clarinet", "cnt", "congas", "cornet", "crash", "cymbal",
+  "cymbals", "drum", "drums", "euphonium", "flute", "glockenspiel", "guitar", "horn", "keyboards", "keys", "mallets",
+  "marimba", "oboe", "percussion", "piano", "piccolo", "sax", "saxophone", "snare", "sop", "soprano", "string",
+  "suspended", "sx", "tam-tam", "tambourine", "tenor", "timpani", "tri-toms", "triangle", "trb", "trombone", "trumpet",
+  "tuba", "tubular", "vibes", "vibraphone", "xylo", "xylophone",
+  "ab", "bb", "db", "eb", "es", "gb",
+])
+
+const madeOf = (name: string, ...sets: Set<string>[]) =>
+  name.toLowerCase().split(/\s+/).every((word) => sets.some((set) => set.has(word)))
+
+/**
  * "Arr. for fleksibel korpsbesetning:" says what the piece is arranged for, with
  * the name on the line below. Only what follows "by" or "av" is a name; the
  * ensemble read as one conflicts with the real arranger and splits a song in two.
@@ -145,6 +179,13 @@ export function extractCredits(lines: string[]): { credits: Credits; matchedIndi
       if (!UNPREFIXED_COMPOSER_LINE.test(line)) continue
       const names = splitNames(line)
       if (names.length < 2) continue
+      // A subtitle or a marking still counts as used, so that it does not
+      // become the page's title. A part label stays for the instrument pass.
+      if (names.some((name) => madeOf(name, HEADING_WORDS))) {
+        matchedIndices.add(i)
+        continue
+      }
+      if (names.some((name) => madeOf(name, PART_WORDS, HEADING_WORDS))) continue
       credits.composers.push(...names)
       matchedIndices.add(i)
       break // only consume the first such line
