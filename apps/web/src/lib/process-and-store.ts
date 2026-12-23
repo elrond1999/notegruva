@@ -305,7 +305,7 @@ export async function processCleanedAndStore(
 
 /** Upload a page/slice's raw image + small raw preview, recording the URL so
  * the UI can show the page while OCR runs and reextract can reprocess it. */
-async function uploadRawAndPreview(
+export async function uploadRawAndPreview(
   id: string,
   rawBuffer: Buffer,
   storage: BlobStorage,
