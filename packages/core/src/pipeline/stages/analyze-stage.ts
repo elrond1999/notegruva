@@ -870,6 +870,49 @@ function strayDigit(entry: InstrumentEntry): number | null {
   return digit === undefined ? null : Number(digit)
 }
 
+/** Instruments written at concert pitch: a lone letter after the name is no key. */
+const CONCERT_PITCH = new Set([
+  "flute", "piccolo", "oboe", "bassoon", "trombone", "bass trombone", "euphonium", "baritone",
+])
+
+/**
+ * Drop what OCR read off the staff after a score's label: "Horn in F 6",
+ * "Cornet in Bb 6", "Percussion HH", "Flute O" (*New kids on the block*,
+ * 2026-12-23). The label is the voice's name on the set's page.
+ *
+ * Only whole words at the end go: a digit that is no voice of this label, a
+ * bass clef read as "2:", and the letters a clef or a note head is read as.
+ * After an instrument at concert pitch any lone letter A to G goes too, with
+ * the key it gave: "Fl. D" on one page made the expected flute a flute in D,
+ * and the real flute page got a second row.
+ */
+export function trimStaffNoise(entries: InstrumentEntry[]): InstrumentEntry[] {
+  return entries.map((entry) => {
+    const voices = new Set(entries.flatMap((e) => (e.raw === entry.raw ? [String(e.voice)] : [])))
+    const isPercussion = getInstrumentGroup(entry.name) === "slagverk"
+    const noKey = isPercussion || CONCERT_PITCH.has(entry.name)
+    const words = entry.raw.trim().split(/\s+/)
+    let key = entry.key
+    while (words.length > 1) {
+      const last = words[words.length - 1]
+      const before = words[words.length - 2]
+      // "Horn 1 & 2", "Trombone 1 - 2", "Horn in F": the word belongs to the label.
+      if (/^(?:in|&|\+|-|og|and)$|[,/&-]$/i.test(before)) break
+      const letter = /^([A-G]):?$/.exec(last)?.[1]
+      const isNoise =
+        (/^\d{1,2}$/.test(last) && !voices.has(last)) ||
+        (/^\d:$/.test(last) && !isPercussion && (!voices.has(last[0]) || before === last[0])) ||
+        /^(?:H|HH|HE|O|[a-ho])$/.test(last) ||
+        (letter !== undefined && noKey)
+      if (!isNoise) break
+      if (letter !== undefined && key === letter) key = ""
+      words.pop()
+    }
+    const raw = words.join(" ")
+    return raw === entry.raw.trim().replace(/\s+/g, " ") ? entry : { ...entry, raw, key }
+  })
+}
+
 /** How many instruments every row of staves must share to count as a row. */
 const MIN_ROW_REPEATS = 3
 
@@ -1185,7 +1228,8 @@ async function runHeuristicClassification(
     if (!pageResult || !listsVoices) continue
     const entrySource: "overview" | "cover" = pageType === "cover" ? "cover" : "overview"
     const pageEntries = foldPercussionSubInstruments(r.parseResult.instruments)
-    for (const inst of entrySource === "overview" ? dropStrayScoreVoices(pageEntries, pageType === "score") : pageEntries) {
+    const voiceEntries = entrySource === "overview" ? dropStrayScoreVoices(pageEntries, pageType === "score") : pageEntries
+    for (const inst of pageType === "score" ? trimStaffNoise(voiceEntries) : voiceEntries) {
       // The parser's page-clef fallback stamps the page's template-detected
       // clef onto a single parsed instrument entry. That's correct for part
       // pages where the staff IS the entry, but on cover pages the parsed
