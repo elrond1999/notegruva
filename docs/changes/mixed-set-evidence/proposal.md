@@ -1,24 +1,24 @@
-# Require corroboration before suggesting a split
+# Require two pages per title for split evidence
 
 Status: proposed
-Date: 2026-12-18
+Date: 2026-12-24
 
 ## Why
 
-Page numbers attached to names and stray OCR fragments can make a single work look like two pieces.
+In the owner’s replay this alone removed all three apparent false suggestions. Correct cuts across 328 joined pairs changed from 174 to 169.
 
 ## What changes
 
-Strip page-number noise from automatic credits without editing manually entered metadata. Require two supporting pages for a title used as cluster evidence. Restrict publisher evidence to copyright and publishing lines. Retain supported cover boundaries. Hide a stale split suggestion only if every group shares a filename-derived header and there are no corroborated competing titles. Require matches on at least half the pages of each group or on at least five pages covering two thirds of the set. A separated page counter may follow a matching title. Preserve numbers embedded in work titles. Keep manual splitting available.
+Only change the 0.5 title contribution. Leave candidate cuts, shared-title veto, cover and publisher evidence, displayed guesses and saved suggestions alone.
 
 ## Out of scope
 
-Bulk reprocessing, external AI services and automatic edits to reviewed pages.
+Automatic backfills, changes to reviewed data and external model calls.
 
 ## Decisions
 
-Test a single work with noisy credits, a genuine two-work upload, a cover and a saved suggestion after a manual title edit.
+The staging experiment is separate. This PR only proposes upstream behavior.
 
 ## Open questions
 
-None at present.
+None.
