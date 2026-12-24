@@ -22,6 +22,7 @@ const page = (id: string, batchId = "b1"): StagingPage => ({
 const area = (): StagingArea => {
   const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => page(id))
   return {
+    ocrTextByPageId: {},
     suggestions: [{ setIds: ["loch"], pages: [page("s1"), page("s2", "gone")], reasons: [] }],
     sections: [
       {

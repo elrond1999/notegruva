@@ -199,11 +199,11 @@ const plannedLooks = new Map<string, ReturnType<typeof setTimeout>>()
  */
 export function analyzeWhenStill(noteSetIds: string[], orgId: string): void {
   if (noteSetIds.length === 0) return
-  if (!getFanoutUrl()) {
+  if (!ephemeralWorkerMode() && !getFanoutUrl()) {
     for (const id of noteSetIds) checkNoteSetReady(id, orgId, WAITING_SET_MS)
     return
   }
-  const ensureWorkers = getFleetScaler()
+  const ensureWorkers = ephemeralWorkerMode() ? null : getFleetScaler()
   void ensureWorkers?.(1)
   for (const id of noteSetIds) {
     clearTimeout(plannedLooks.get(id))

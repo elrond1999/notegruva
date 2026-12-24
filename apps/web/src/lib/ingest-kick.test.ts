@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
+const ephemeral = vi.fn(() => false)
+const poke = vi.fn(async () => undefined)
+vi.mock("@/lib/ephemeral-workers", () => ({ ephemeralWorkerMode: ephemeral, getEphemeralFleet: () => ({ poke }) }))
 const fanoutUrl = vi.fn<() => string | null>()
 const ensureWorkers = vi.fn(async () => ({ status: "started", running: 1, started: 0, failed: 0 }))
 const scaler = vi.fn<() => typeof ensureWorkers | null>()
@@ -43,6 +46,22 @@ describe("analyzeWhenStill", () => {
       ["a", "org", 5_000],
       ["b", "org", 5_000],
     ])
+  })
+
+  it("wakes a staging worker after the moves settle even without a fanout URL", async () => {
+    ephemeral.mockReturnValue(true)
+    try {
+      fanoutUrl.mockReturnValue(null)
+      findWaitingSets.mockResolvedValue([{ noteSetId: "a" }])
+      analyzeWhenStill(["a"], "org")
+      analyzeWhenStill(["a"], "org")
+      expect(checkNoteSetReady).not.toHaveBeenCalled()
+      expect(poke).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(poke).toHaveBeenCalledExactlyOnceWith({ readyOnly: true, noteSetId: "a" })
+    } finally {
+      ephemeral.mockReturnValue(false)
+    }
   })
 
   it("makes sure one worker runs, and pokes no set that a worker took", async () => {

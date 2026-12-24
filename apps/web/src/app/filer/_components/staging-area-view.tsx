@@ -627,7 +627,6 @@ export function StagingAreaView({
             onClose: () => setOpenId(null),
             onNavigate: (i) => setOpenId(ids[i] ?? null),
             onMovePage: (id) => chooseSet([id]),
-            moveOverLightbox: true,
             selection: {
               isSelected: multi.isSelected,
               toggle: (id) => multi.toggle(id),
