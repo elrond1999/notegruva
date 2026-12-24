@@ -54,6 +54,7 @@
 import { readFileSync } from "node:fs"
 import {
   footerFingerprints,
+  marginFingerprints,
   getCanonicalInstrumentNames,
   matchInstruments,
   parse,
@@ -65,7 +66,7 @@ import type { PageEvidence } from "../../../packages/core/src/pipeline/group-pag
 import { clusterStagedPages, suggestSetsForStagedPages } from "../../../packages/core/src/pipeline/staging-match.js"
 import type { StagedPageEvidence, SuggestableSet } from "../../../packages/core/src/pipeline/staging-match.js"
 
-const PAGES_SQL = `select jsonb_build_object('id', f.id, 'set', f.note_set_id, 'org', n.org_id, 'title', n.title, 'ingestTitle', n.ingest_title, 'arr', n.arranger, 'cat', f.page_category, 'inst', f.assigned_instrument, 'src', f.assigned_instrument_source, 'dupOf', f.duplicate_of_id, 'ign', f.ignored_at is not null, 'cut', f.scan_cut is not null, 'imageType', f.clean_analysis->>'imageType', 'pageHeight', (sr.result->>'pageHeight')::numeric, 'pageWidth', (sr.result->>'pageWidth')::numeric, 'detectedClef', sr.result->>'detectedClef', 'ocrText', sr.result->>'ocrText', 'lines', sr.result->'lines', 'rawLines', sr.result->'rawLines') from files f join note_sets n on n.id = f.note_set_id join stage_runs sr on sr.file_id = f.id and sr.stage = 'extract' and sr.status = 'done' where f.status = 'done' order by f.note_set_id, f.created_at, f.sort_order`
+const PAGES_SQL = `select jsonb_build_object('id', f.id, 'set', f.note_set_id, 'org', n.org_id, 'title', n.title, 'ingestTitle', n.ingest_title, 'arr', n.arranger, 'cat', f.page_category, 'inst', f.assigned_instrument, 'src', f.assigned_instrument_source, 'dupOf', f.duplicate_of_id, 'ign', f.ignored_at is not null, 'cut', f.scan_cut is not null, 'imageType', f.clean_analysis->>'imageType', 'pageHeight', (sr.result->>'pageHeight')::numeric, 'pageWidth', (sr.result->>'pageWidth')::numeric, 'detectedClef', sr.result->>'detectedClef', 'ocrText', sr.result->>'ocrText', 'lines', sr.result->'lines', 'rawLines', sr.result->'rawLines', 'marginLines', sr.result->'marginLines', 'imageHash', sr.result->>'imageHash') from files f join note_sets n on n.id = f.note_set_id join stage_runs sr on sr.file_id = f.id and sr.stage = 'extract' and sr.status = 'done' where f.status = 'done' order by f.note_set_id, f.created_at, f.sort_order`
 
 /** The staging sets that are no note sets: holders of unsorted pages, and the
  *  staging sets of batches still arriving or being sorted. */
@@ -87,6 +88,8 @@ interface StoredInstrument {
   pageIndex?: number
 }
 interface Page {
+  /** Missing in exports made before 2026-12-24. */
+  marginLines?: Parameters<typeof marginFingerprints>[0] | null
   id: string
   set: string
   /** Missing in exports made before 2026-11-17. */
@@ -323,7 +326,7 @@ function censusBatches(pagesPath: string, batchesPath: string): void {
       pageType: r.pageType,
       arrangers: r.credits.arrangers,
       credited: hasAnyCredit(r.credits),
-      fingerprints: footerFingerprints(p.rawLines ?? [], p.pageHeight ?? 0),
+      fingerprints: [...footerFingerprints(p.rawLines ?? [], p.pageHeight ?? 0), ...marginFingerprints(p.marginLines ?? [])],
     }
   }
   const rows = readFileSync(batchesPath, "utf8").trim().split("\n").slice(1).map((l) => {
@@ -418,7 +421,7 @@ function censusSuggestions(pagesPath: string, holdersPath: string): void {
       id: p.id,
       title: r.title,
       arrangers: r.credits.arrangers,
-      fingerprints: footerFingerprints(p.rawLines ?? [], p.pageHeight ?? 0),
+      fingerprints: [...footerFingerprints(p.rawLines ?? [], p.pageHeight ?? 0), ...marginFingerprints(p.marginLines ?? [])],
     }
   }
   const read = new Map(pages.map((p) => [p.id, evidence(p)]))
@@ -431,12 +434,12 @@ function censusSuggestions(pagesPath: string, holdersPath: string): void {
       title: p.title ?? p.ingestTitle ?? null,
       name: label(p),
       arrangers: p.arr ?? [],
-      catalogNumbers: [],
+      printIds: [],
       pages: 0,
     }
     set.pages++
     for (const fp of read.get(p.id)?.fingerprints ?? []) {
-      if (fp.startsWith("cat:") && !set.catalogNumbers.includes(fp)) set.catalogNumbers.push(fp)
+      if ((fp.startsWith("cat:") || fp.startsWith("order:")) && !set.printIds.includes(fp)) set.printIds.push(fp)
     }
     sets.set(p.set, set)
   }
@@ -455,7 +458,7 @@ function censusSuggestions(pagesPath: string, holdersPath: string): void {
     )
     for (const s of found) {
       suggested.add(s.pageId)
-      const why = s.reason.kind === "catalog" ? `catalog ${s.reason.catalog}` : `title "${s.reason.title}"`
+      const why = JSON.stringify(s.reason)
       console.log(`   ${s.pageId} -> ${s.setIds.map(name).join(" | ")} (${why})`)
     }
   }
@@ -477,7 +480,7 @@ function censusSuggestions(pagesPath: string, holdersPath: string): void {
       s.id === p.set
         ? {
             ...s,
-            catalogNumbers: s.catalogNumbers.filter((fp) =>
+            printIds: s.printIds.filter((fp) =>
               inSets.some((o) => o.set === s.id && o.id !== p.id && (read.get(o.id)?.fingerprints ?? []).includes(fp)),
             ),
           }

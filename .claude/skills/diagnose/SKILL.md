@@ -289,6 +289,10 @@ Fixed the same day: `findScanCut` now marks ink within 3.1 mm of the edge, and `
 - Counted over every batch, asking for ink at the band keeps the warning on both Letter scans and drops it from every A3 one. Not judged: one browser upload with gap 0 (ink at the very edge).
 - The email can also leave early, since the 30% is of the pages checked so far: two batches of 2026-11-30 were mailed, and neither passes the rule with all pages in.
 
+**Changing the scan check: measure both sides (2026-12-24).** Misses: cut real fixture pages yourself (drop the outer part, add 3 mm of white, keep the ones today's check flags) and see that the new check still flags them. Gains: run both checks on the source scans of the marked pages, read as `recheckScanCuts` does (`lib/scan-cut-recheck.ts`), about 1 to 2 minutes for 306 pages in 6 processes. Group the result per upload and frame size: the marks on the Letter scans are real cuts and must stay.
+
+A rule that forgives readable text at the edge missed 0 of 411 made cuts but cleared only 2 of 244 marks. It read each edge one way up, and on many A3 scans the text there is upside down, so OCR gave nonsense. Read the strip both ways up before judging such a rule. How many of the 127 marks left on A3 scans are false is not known.
+
 ### Judge a day's uploads on the new code (2026-12-10)
 
 1. Which code ran: compare `files.created_at` with `fly releases -a notegruva --json` (`CreatedAt`). Uploads after the last release already ran the new path, so the stored rows are its result, and the useful comparison is old code against new.
@@ -703,6 +707,12 @@ and pages with no voice. Join pages by `id`, never by `sort_order` (not unique).
 Then replay: `probe-parser.mts label|title|group` (the verb is required) on the
 lines that look wrong, and `replay-batch-grouping.mts` for the groups.
 `prod-sql.sh` refuses backslashes, so no regex escapes in the SQL.
+
+### Does the split suggestion miss real mixes? (added 2026-12-24)
+
+`npx tsx .claude/skills/diagnose/split-recall.mts <dir>/pages.csv` compares HEAD's piece-cluster stage with yours: which single sets are offered a split, and, since almost no stored set holds two songs, how often the right cut is found when two real sets are joined back to back. A stricter rule always looks good on single sets alone, so read both numbers. On 2026-12-24, over 328 pairs, today's rule found 53 %. Asking for two pages behind a title removed all three false suggestions and found 52 %; taking footers only from copyright lines removed none and found 47 %.
+
+**A contributor's proposal:** look for working code in their fork before you write the rule yourself (`gh api repos/<login>/notegruva/branches`), read it, and replay that. Count what the written rule does apart from what the fork does: on 2026-12-24 a near-title rule changed nothing in 3,406 pages, and all of the fork's gain came from a step the proposal did not name.
 
 ### Census of every page (how often does a parser weakness happen?)
 
