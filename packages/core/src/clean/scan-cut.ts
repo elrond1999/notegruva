@@ -87,14 +87,6 @@ async function removeWholeEdgeText(
     .raw().toBuffer({ resolveWithObject: true })
   const { data, info } = await sharp(strip.data, { raw: strip.info }).rotate(EDGE_ROTATION[edge])
     .resize({ width: 2200, withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true })
-  const lines = (await detectWithTesseract(data, { pageSegMode: 6, timeoutMs: 1500 }))
-    .flatMap(({ text, box, mean }) => box?.length === 4
-      ? [{ text, mean, left: box[0][0], top: box[0][1], right: box[2][0], bottom: box[2][1] }]
-      : [])
-    .sort((a, b) => a.top - b.top)
-  const start = lines.findIndex((line) => /\bcopyright\b|©/i.test(line.text))
-  const end = lines.findIndex((line, i) => i > start && /\b(?:published by|all rights reserved)\b/i.test(line.text))
-
   const uprightWidth = vertical ? height : width
   const uprightHeight = vertical ? width : height
   const analyzedStripDepth = stripDepth / sourceDepth * uprightHeight
@@ -102,39 +94,58 @@ async function removeWholeEdgeText(
   const scaleX = uprightWidth / info.width
   const scaleY = analyzedStripDepth / info.height
 
-  const hasCopyright = start >= 0 && end > start && lines[end].bottom < info.height - OCR_BOX_PADDING
-  const footer = hasCopyright ? lines.slice(start, end + 1) : []
-  const edgePosition = uprightHeight * (1 - evidence.gap) - 1
-  const wholeLines = lines.filter((line) => {
-    // A readable fragment can still be clipped. Look for a thin fringe of
-    // descenders at the edge and substantially more ink inside the same line.
-    if (line.mean < 0.9 || !/\p{L}{3,}\s+\p{L}{3,}/u.test(line.text)) return false
-    const bottom = offset + line.bottom * scaleY
-    const top = offset + line.top * scaleY
-    if (Math.abs(bottom - 1 - edgePosition) > 2 || bottom >= uprightHeight - OCR_BOX_PADDING) return false
-    const left = Math.max(0, Math.floor(line.left * scaleX))
-    const right = Math.min(uprightWidth, Math.ceil(line.right * scaleX))
-    const countInk = (y: number) => {
-      const box = originalBox({ left, top: y, width: right - left, height: 1 }, edge, width, height)
-      let count = 0
-      for (let row = box.top; row < box.top + box.height; row++) {
-        for (let x = box.left; x < box.left + box.width; x++) {
-          if (gray[row * width + x] < INK_THRESHOLD) count++
+  // Rotate only the strip. Put the OCR boxes back in the same edge-down
+  // coordinate system before measuring ink, including for side-fed sheets.
+  async function read(inverted: boolean) {
+    const image = inverted ? await sharp(data).rotate(180).png().toBuffer() : data
+    const lines = (await detectWithTesseract(image, { pageSegMode: 6, timeoutMs: 1500 }))
+      .flatMap(({ text, box, mean }) => {
+        if (box?.length !== 4) return []
+        const [[x, y], , [x2, y2]] = box
+        if (x < 0 || y < 0 || x2 > info.width || y2 > info.height || x >= x2 || y >= y2) return []
+        return [{ text, mean, order: y, ...(inverted
+          ? { left: info.width - x2, top: info.height - y2, right: info.width - x, bottom: info.height - y }
+          : { left: x, top: y, right: x2, bottom: y2 }) }]
+      })
+      .sort((a, b) => a.order - b.order)
+    const start = lines.findIndex((line) => /\bcopyright\b|©/i.test(line.text))
+    const end = lines.findIndex((line, i) => i > start && /\b(?:published by|all rights reserved)\b/i.test(line.text))
+    const footer = start >= 0 && end > start ? lines.slice(start, end + 1) : []
+    const wholeFooter = footer.every(line => line.bottom < info.height - OCR_BOX_PADDING) ? footer : []
+    const edgePosition = uprightHeight * (1 - evidence.gap) - 1
+    const wholeLines = lines.filter((line) => {
+      // A readable fragment can still be clipped. Look for a thin fringe of
+      // descenders at the edge and substantially more ink inside the same line.
+      if (line.mean < 0.9 || !/\p{L}{3,}\s+\p{L}{3,}/u.test(line.text)) return false
+      const bottom = offset + line.bottom * scaleY
+      const top = offset + line.top * scaleY
+      if (Math.abs(bottom - 1 - edgePosition) > 2 || bottom >= uprightHeight - OCR_BOX_PADDING) return false
+      const left = Math.max(0, Math.floor(line.left * scaleX))
+      const right = Math.min(uprightWidth, Math.ceil(line.right * scaleX))
+      const countInk = (y: number) => {
+        const box = originalBox({ left, top: y, width: right - left, height: 1 }, edge, width, height)
+        let count = 0
+        for (let row = box.top; row < box.top + box.height; row++) {
+          for (let x = box.left; x < box.left + box.width; x++) {
+            if (gray[row * width + x] < INK_THRESHOLD) count++
+          }
         }
+        return count
       }
-      return count
-    }
-    let peak = 0
-    for (let y = Math.max(0, Math.ceil(top)); y < Math.round(edgePosition); y++) {
-      peak = Math.max(peak, countInk(y))
-    }
-    const fringe = countInk(Math.round(edgePosition))
-    // The line should contain gaps between glyphs. A staff rule crossing
-    // the OCR box must keep its warning even if OCR found readable words.
-    return fringe > 0 && fringe * 4 <= peak && peak < (right - left) * 0.8
-  })
+      let peak = 0
+      for (let y = Math.max(0, Math.ceil(top)); y < Math.round(edgePosition); y++) {
+        peak = Math.max(peak, countInk(y))
+      }
+      const fringe = countInk(Math.round(edgePosition))
+      // The line should contain gaps between glyphs. A staff rule crossing
+      // the OCR box must keep its warning even if OCR found readable words.
+      return fringe > 0 && fringe * 4 <= peak && peak < (right - left) * 0.8
+    })
 
-  const removableLines = [...new Set([...footer, ...wholeLines])]
+    return [...new Set([...wholeFooter, ...wholeLines])]
+  }
+  const first = await read(false)
+  const removableLines = first.length ? first : await read(true)
   for (const line of removableLines) {
     const left = Math.max(0, Math.floor(line.left * scaleX) - OCR_BOX_PADDING)
     const right = Math.min(uprightWidth, Math.ceil(line.right * scaleX) + OCR_BOX_PADDING)
@@ -170,45 +181,9 @@ function findScanCutEvidence(
       }
     }
   }
-  // Phone scanners can leave the dark tabletop visible along a curved
-  // paper edge. It touches the frame and stops before a white gutter.
-  // A staff or text cut by the frame continues into the interior.
-  const borderDepth = (ink: Int32Array, reverse: boolean, span: number) => {
-    const index = (d: number) => reverse ? ink.length - 1 - d : d
-    if (ink[index(0)] < span * MIN_INK) return 0
-    // Ignore the crossing paper edges at the corners when looking for
-    // the gutter, but only dismiss a substantial strip, not a stray glyph.
-    const inset = Math.ceil(span * 0.035)
-    let clear = 0
-    const across = ink === rows ? columns : rows
-    const cornerBorder = across[0] > ink.length * 0.1 || across.at(-1)! > ink.length * 0.1
-    let dense = false
-    for (let i = 0; i < ink.length * 0.04; i++) {
-      const line = index(i)
-      let count = 0
-      for (let j = inset; j < span - inset; j++) {
-        const at = ink === rows ? line * width + j : j * width + line
-        if (gray[at] < INK_THRESHOLD) count++
-      }
-      if (ink[line] >= span * 0.05) dense = true
-      clear = count < span * MIN_INK ? clear + 1 : 0
-      if (clear >= 5) return dense || (i === 4 && cornerBorder) ? i + 1 : 0
-    }
-    return 0
-  }
   const gapFrom = (edge: ScanEdge, ink: Int32Array, lineLength: number, reverse: boolean): ScanCutEvidence | null => {
-    const start = borderDepth(ink, reverse, lineLength)
-    for (let d = start; d <= limit && d < ink.length; d++) {
-      const line = reverse ? ink.length - 1 - d : d
-      const inset = Math.ceil(lineLength * 0.035)
-      let count = ink[line]
-      if (start > 0) {
-        count = 0
-        for (let j = inset; j < lineLength - inset; j++) {
-          const at = ink === rows ? line * width + j : j * width + line
-          if (gray[at] < INK_THRESHOLD) count++
-        }
-      }
+    for (let d = 0; d <= limit && d < ink.length; d++) {
+      const count = ink[reverse ? ink.length - 1 - d : d]
       if (d <= BORDER_ROWS && count >= lineLength * BORDER_INK) return null
       if (count >= lineLength * MIN_INK) return { edge, gap: d / ink.length, inkShare: count / lineLength }
     }

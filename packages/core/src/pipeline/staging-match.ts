@@ -1,5 +1,5 @@
 import { printedOrderNumber } from "@notegruva/parser"
-import { arrangersAgree, arrangersConflict, levenshteinSimilarity, normalizeNames, sameNumbers, titlesMatch, usableTitle } from "./group-pages.js"
+import { arrangersAgree, arrangersConflict, normalizeNames, sameNumbers, titlesMatch, usableTitle } from "./group-pages.js"
 
 /**
  * What the staging area (*Usorterte sider*) can say about its pages without
@@ -59,8 +59,6 @@ export interface PageSuggestion {
   reason: SuggestionReason
 }
 
-const CREDITED_TITLE_SIMILARITY = 0.7
-
 /** An explicit edition label in the library need not be printed on the part. */
 const VERSION_SUFFIX = / (?:v(\d{1,3})|versjon (\d{1,3}))$/
 const unversioned = (title: string) => title.replace(VERSION_SUFFIX, "")
@@ -115,11 +113,9 @@ function printReason(fp: string): SuggestionReason {
  *   one set: the line is small print, so two sets named say nothing. The
  *   numbers in a running title and the set's title must agree (`sameNumbers`).
  *
- * A near title needs both a matching credit and a matching voice. An exact
- * secondary header or an exact title without its library edition suffix
- * needs a matching voice. A secondary header may name only one title, but
- * several compatible editions of that title can be offered together. A
- * copyright line never identifies a set. `excluded`
+ * Only when those checks have no match, try a single exact secondary
+ * header with a compatible instrument and no conflicting credits. A library
+ * edition suffix may be absent from that header. `excluded`
  * says which sets not to suggest for a page: the ones a person said no to,
  * and the set a person moved the page out of. A page with no candidate is
  * left out of the result.
@@ -148,36 +144,38 @@ export function suggestSetsForStagedPages(
       if (setIds.length > 0) return [{ pageId: page.id, setIds, reason: printReason(fp) }]
     }
     const arrangers = normalizeNames(page.arrangers)
+    const fits = (title: string) =>
+      titled.filter((t) => titlesMatch(t.title, title) && !arrangersConflict(arrangers, t.arrangers))
+    const title = usableTitle(page.title)
+    // In the fork, a literal library edition can disambiguate fuzzy matches.
+    // Ordinary title matches never have to pass an additional number check.
+    const edition = title && version(title)
+      ? titled.filter(t => t.title === title && open(t.set.id) && !conflictingCredit(arrangers, t.arrangers))
+      : []
+    const primary = title ? fits(title) : []
+    const setIds = (edition.length ? edition : primary).map(t => t.set.id).filter(open)
+    if (setIds.length > 0) return [{ pageId: page.id, setIds, reason: { kind: "title", title: page.title.trim() } }]
+    // The running titles, when together they match one set. A set a person
+    // said no to still counts as matched: the line then says nothing new.
+    const read = (page.runningTitles ?? []).flatMap((printed) => {
+      const running = usableTitle(printed)
+      const sets = running ? fits(running).filter((t) => sameNumbers(t.title, running)) : []
+      return running ? [{ printed: printed.trim(), sets }] : []
+    })
+    const named = [...new Set(read.flatMap((r) => r.sets.map((t) => t.set.id)))]
+    if (named.length) {
+      if (named.length !== 1 || !open(named[0])) return []
+      const by = read.find(r => r.sets.length)!
+      return [{ pageId: page.id, setIds: named, reason: { kind: "title", title: by.printed } }]
+    }
+    if (page.voiceIds?.length !== 1 || primary.length) return []
     const composers = normalizeNames(page.composers ?? [])
     const acceptsCredits = (t: (typeof titled)[number]) =>
       !conflictingCredit(arrangers, t.arrangers) && !conflictingCredit(composers, t.composers)
-    const compatible = titled.filter(acceptsCredits)
-    const fits = (title: string) => compatible.filter((t) =>
-      version(t.title) === version(title) && sameNumbers(t.title, title) && titlesMatch(t.title, title),
-    )
     const hasVoice = (t: (typeof titled)[number]) =>
-      page.voiceIds?.some((voice) => t.set.voiceIds?.some((candidate) => sameVoice(voice, candidate)))
+      t.set.voiceIds?.some(candidate => sameVoice(page.voiceIds![0], candidate))
     const creditAndVoice = (t: (typeof titled)[number]) =>
-      (sameCredit(arrangers, t.arrangers) || sameCredit(composers, t.composers)) && hasVoice(t)
-    const title = usableTitle(page.title)
-    const edition = (t: (typeof titled)[number], title: string) =>
-      unversioned(t.title) === title && t.title !== title && hasVoice(t)
-    const exact = (title ? fits(title) : []).filter((t) => open(t.set.id))
-    const versions = title ? (headerSets.get(title) ?? []).filter((t) =>
-      open(t.set.id) && acceptsCredits(t) && edition(t, title),
-    ) : []
-    const primary = [...exact, ...versions]
-    const printed = page.title.trim()
-    if (primary.length > 0) {
-      return [{
-        pageId: page.id,
-        setIds: [...new Set(primary.map((t) => t.set.id))],
-        reason: {
-          kind: primary.every(creditAndVoice) ? "credits-and-voice" : primary.every(hasVoice) ? "title-and-voice" : "title",
-          title: printed,
-        },
-      }]
-    }
+      sameCredit(arrangers, t.arrangers) || sameCredit(composers, t.composers)
     const headers = new Map<string, { printed: string; matches: typeof titled }>()
     for (const line of page.headerLines ?? []) {
       const header = usableTitle(line)
@@ -194,30 +192,7 @@ export function suggestSetsForStagedPages(
         reason: { kind: matches.every(creditAndVoice) ? "credits-and-voice" : "title-and-voice", title: header.printed },
       }]
     }
-    if (title) {
-      const near = compatible.filter(
-        (t) =>
-          open(t.set.id) &&
-          creditAndVoice(t) &&
-          version(t.title) === version(title) &&
-          sameNumbers(t.title, title) &&
-          levenshteinSimilarity(t.title, title) >= CREDITED_TITLE_SIMILARITY,
-      )
-      if (near.length > 0) {
-        return [{ pageId: page.id, setIds: near.map((t) => t.set.id), reason: { kind: "credits-and-voice", title: printed } }]
-      }
-    }
-    // The running titles, when together they match one set. A set a person
-    // said no to still counts as matched: the line then says nothing new.
-    const read = (page.runningTitles ?? []).flatMap((printed) => {
-      const running = usableTitle(printed)
-      const sets = running ? fits(running) : []
-      return running ? [{ printed: printed.trim(), sets }] : []
-    })
-    const named = [...new Set(read.flatMap((r) => r.sets.map((t) => t.set.id)))]
-    if (named.length !== 1 || !open(named[0])) return []
-    const by = read.find((r) => r.sets.length > 0)
-    return by ? [{ pageId: page.id, setIds: named, reason: { kind: "title", title: by.printed } }] : []
+    return []
   })
 }
 

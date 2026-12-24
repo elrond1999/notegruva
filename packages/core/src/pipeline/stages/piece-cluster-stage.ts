@@ -2,7 +2,6 @@ import type { InstrumentGroupKey, PageType } from "@notegruva/parser"
 import { getInstrumentGroupDefinition } from "@notegruva/parser"
 import { hammingDistance } from "@notegruva/image"
 import { textSimilarity, normalizeOcrText } from "../../text/similarity.js"
-import { cleanOcrCreditNames } from "../../credit-names.js"
 import { detectBoilerplateLines } from "../../text/boilerplate.js"
 import {
   arrangersAgree,
@@ -189,14 +188,15 @@ function titleWeights(pages: Page[]): Map<string, number> {
   return weights
 }
 
-/** The highest-weight title that at least two pages support. */
-function corroboratedTitle(pages: Page[]): string | null {
+/** The normalized title with the most weight among the pages, or null. */
+function heaviestTitle(pages: Page[], requireSupport = false): string | null {
   const weights = titleWeights(pages)
-  const reads = pages.flatMap((page) => pageTitle(page) ?? [])
+  const reads = requireSupport ? pages.flatMap(page => pageTitle(page) ?? []) : []
   let best: string | null = null
   let bestWeight = 0
   for (const [title, weight] of weights) {
-    if (reads.filter((read) => titlesMatch(title, read)).length < 2) continue
+    // A single cover can carry more weight than several pages but is still one observation.
+    if (requireSupport && reads.filter(read => titlesMatch(title, read)).length < 2) continue
     if (weight > bestWeight) {
       best = title
       bestWeight = weight
@@ -212,7 +212,7 @@ function toSentenceCase(text: string): string {
 
 /** The heaviest title in the spelling most pages print it in. */
 function titleGuess(pages: Page[]): string {
-  const heaviest = corroboratedTitle(pages)
+  const heaviest = heaviestTitle(pages)
   if (!heaviest) return ""
   const spellings = new Map<string, number>()
   for (const page of pages) {
@@ -318,10 +318,7 @@ function withConfirmedScoreTitles(pages: Page[]): Page[] {
  *  without the lines naming either side's title: the title is scored on its
  *  own. */
 function footerLines(side: Page[], titles: Array<string | null>): Set<string> {
-  const footerText = side.map((page) => page.ocrText.split(/\r?\n/)
-    .filter((line) => /©|\bcopyright\b|\brights reserved\b|\bpublished by\b/i.test(line))
-    .join("\n"))
-  const lines = detectBoilerplateLines(footerText)
+  const lines = detectBoilerplateLines(side.map((p) => p.ocrText))
   return new Set([...lines].filter((line) => !titles.some((t) => t && line.includes(t))))
 }
 
@@ -361,13 +358,12 @@ function scoreBoundary(left: Page[], right: Page[], dhashThreshold: number): Pie
   const leftTitles = [...titleWeights(left).keys()]
   const rightTitles = [...titleWeights(right).keys()]
   if (leftTitles.some((l) => rightTitles.some((r) => titlesMatch(l, r)))) return evidence
-  const leftTitle = corroboratedTitle(left)
-  const rightTitle = corroboratedTitle(right)
+  const leftTitle = heaviestTitle(left, true)
+  const rightTitle = heaviestTitle(right, true)
   if (leftTitle && rightTitle) evidence.title = WEIGHT_TITLE
 
   const first = right[0]
-  const coverTitle = first.pageType === "cover" ? pageTitle(first) : null
-  if (coverTitle && (first.arrangers.length > 0 || (rightTitle && titlesMatch(coverTitle, rightTitle)))) {
+  if (first.pageType === "cover" && hasHeader(first)) {
     evidence.cover = WEIGHT_COVER
   }
 
@@ -501,9 +497,7 @@ export function executePieceClusterStage(
   const none: PieceClusterStageOutput = { pieces: [], boundaries: [] }
 
   const pages = withConfirmedScoreTitles(
-    input.pages
-      .map((page) => ({ ...page, arrangers: cleanOcrCreditNames(page.arrangers) }))
-      .sort((a, b) => a.sortOrder - b.sortOrder || (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0)),
+    [...input.pages].sort((a, b) => a.sortOrder - b.sortOrder || (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0)),
   )
   if (pages.length < 2 * minPages) return none
 

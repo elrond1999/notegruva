@@ -70,7 +70,7 @@ export function planSplit(suggestion: SplitSuggestion, presentIds: ReadonlySet<s
   }
 }
 
-/** Old analyses could promote stray OCR to a second piece. Only suppress
+/** Old analyses could promote stray OCR to a second piece. Recover a display title only
  * when the same substantial header matches the source name on both sides
  * and none of the competing guesses is repeated on its own pages. */
 export function sharedSourceTitle(
