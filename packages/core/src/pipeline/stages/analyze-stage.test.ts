@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { SOLO_VOICE } from "@notegruva/parser"
 import { runWithAi } from "@notegruva/vlm"
-import { executeAnalyzeStage, detectVisualOutliers, buildUserMessage, parseLlmMetadataResponse, pickPageInstrument, foldPercussionSubInstruments, foldPartialSharedParts, separateEquipmentParts, dropStrayScoreVoices, llmTitle } from "./analyze-stage.js"
+import { executeAnalyzeStage, detectVisualOutliers, buildUserMessage, parseLlmMetadataResponse, pickPageInstrument, foldPercussionSubInstruments, foldPartialSharedParts, separateEquipmentParts, dropStrayScoreVoices, trimStaffNoise, llmTitle } from "./analyze-stage.js"
 import type { AnalyzeFileInput, AnalyzeStageOutput } from "./analyze-stage.js"
 import type { ImageType } from "../../clean/types.js"
 
@@ -1568,6 +1568,31 @@ describe("a label the scanner cut at the left edge", () => {
     const low = { ...cut, rawLines: [...(cut.rawLines ?? []), { text: "LARINET 3", centerY: 2300, height: 60 }] }
     const result = await executeAnalyzeStage({ files: [part("cl3", "B CLARINET 3"), low] })
     expect(voiceOf(result, "cut")).toBeNull()
+  })
+})
+
+describe("trimStaffNoise", () => {
+  const e = (name: string, voice: number, raw: string, key = "") => ({ name, key, voice, raw })
+  const labels = (...entries: ReturnType<typeof e>[]) => trimStaffNoise(entries).map((x) => x.raw)
+
+  it("drops what OCR read off the staff after the label", () => {
+    expect(labels(
+      e("flute", 1, "Flute O"), e("horn", 1, "Horn in F 6", "F"), e("cornet", 1, "Cornet in Bb 6", "Bb"),
+      e("percussion", 1, "Percussion HH"), e("tuba", 2, "Tuba 2 25"), e("trombone", 2, "Trombone 2 2:"),
+    )).toEqual(["Flute", "Horn in F", "Cornet in Bb", "Percussion", "Tuba 2", "Trombone 2"])
+  })
+
+  it("keeps voice numbers, printed keys and Roman numerals", () => {
+    const kept = [
+      e("horn", 1, "Horn in F", "F"), e("tuba", 1, "Tuba in C", "C"), e("trombone", 2, "Trombone 2"),
+      e("horn", 3, "F Horn 3 & 4", "F"), e("horn", 4, "F Horn 3 & 4", "F"), e("alto sax", 1, "Alto Sax. I"),
+      e("percussion", 2, "Percussion 2:"), e("trombone", 1, "C Trombone 1", "C"),
+    ]
+    expect(trimStaffNoise(kept)).toEqual(kept)
+  })
+
+  it("drops a key read off the staff of an instrument at concert pitch", () => {
+    expect(trimStaffNoise([e("flute", 1, "Fl. D e", "D")])).toEqual([e("flute", 1, "Fl.")])
   })
 })
 
