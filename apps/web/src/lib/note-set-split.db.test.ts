@@ -1,15 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest"
-import { eq, inArray } from "drizzle-orm"
+import { eq, inArray, isNull } from "drizzle-orm"
 import { files, noteSets, stageRuns } from "../db/schema.js"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb, seedNoteSet, seedFile } from "../test/db.js"
 
-// The move itself is DB work; what it kicks off afterwards (Phase 2 on both
-// sets) and the demo-plan check (WorkOS) are replaced so the test stays on
-// the rows it changed.
-const kickReadyCheck = vi.fn()
-const rerunNoteSetPipeline = vi.fn<(id: string, orgId: string) => Promise<void>>(async () => {})
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck }))
-vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline }))
+// The move itself is DB work; the worker it asks for afterwards (Phase 2 on
+// both sets) and the demo-plan check (WorkOS) are replaced so the test stays
+// on the rows it changed.
+const analyzeWhenStill = vi.fn<(ids: string[], orgId: string) => void>()
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: async () => {} }))
 
 const { movePages, applySplitSuggestion, dismissSplitSuggestion } = await import("./note-set-split.js")
@@ -22,8 +20,7 @@ describe.skipIf(!hasTestDb)("movePages", () => {
     await disconnectTestDb()
   })
   beforeEach(async () => {
-    kickReadyCheck.mockReset()
-    rerunNoteSetPipeline.mockReset()
+    analyzeWhenStill.mockReset()
     await resetDb()
   })
 
@@ -56,8 +53,7 @@ describe.skipIf(!hasTestDb)("movePages", () => {
     expect(runs).toHaveLength(3)
     expect(runs.every((r) => r.noteSetId === result.targetId)).toBe(true)
 
-    expect(rerunNoteSetPipeline).toHaveBeenCalledWith(source, "test-org")
-    expect(kickReadyCheck).toHaveBeenCalledWith(result.targetId, "test-org")
+    expect(analyzeWhenStill).toHaveBeenCalledExactlyOnceWith([source, result.targetId], "test-org")
   })
 
   it("moves into an existing set and stamps it with new pages", async () => {
@@ -119,8 +115,8 @@ describe.skipIf(!hasTestDb)("movePages", () => {
     await expect(movePages("test-org", source, [only], { kind: "new" })).rejects.toThrow(/Velg færre sider/)
   })
 
-  it("refuses while either set is still being analyzed", async () => {
-    const busy = await seedDoneSet({ pipelineStatus: "analyzing" })
+  it("refuses while either set is processed for the first time", async () => {
+    const busy = await seedDoneSet({ pipelineStatus: "analyzing", analyzedAt: null })
     await seedFile({ noteSetId: busy, status: "done" })
     const page = await seedFile({ noteSetId: busy, status: "done" })
     await expect(movePages("test-org", busy, [page], { kind: "new" })).rejects.toThrow(/ferdig behandlet/)
@@ -133,6 +129,31 @@ describe.skipIf(!hasTestDb)("movePages", () => {
     ).rejects.toThrow(/ferdig behandlet/)
   })
 
+  it("moves pages while both sets are analyzed again, stops those runs and keeps the results", async () => {
+    const db = connectTestDb()
+    const again = { pipelineStatus: "analyzing" as const, analyzedAt: new Date(Date.now() - 60_000) }
+    const source = await seedDoneSet(again)
+    const target = await seedDoneSet(again)
+    const voice = { assignedInstrument: { name: "Flute", key: "C", voice: 1 }, assignedInstrumentSource: "auto" as const }
+    const stays = await seedFile({ noteSetId: source, status: "done" })
+    const move = await seedFile({ noteSetId: source, status: "done" })
+    await db.update(files).set(voice).where(eq(files.noteSetId, source))
+    for (const id of [source, target]) {
+      await db.insert(stageRuns).values({ id: `analyze-${id}`, stage: "analyze", noteSetId: id, status: "processing" })
+    }
+
+    await movePages("test-org", source, [move], { kind: "existing", noteSetId: target })
+
+    expect(await db.select().from(stageRuns).where(isNull(stageRuns.fileId))).toEqual([])
+    for (const id of [source, target]) {
+      const set = await db.query.noteSets.findFirst({ where: eq(noteSets.id, id) })
+      expect(set).toMatchObject({ pipelineStatus: "file_processing", analyzedAt: again.analyzedAt })
+      expect(set?.abortRequested).not.toBeNull()
+    }
+    const rows = await db.select().from(files).where(inArray(files.id, [stays, move]))
+    expect(rows.map((r) => r.assignedInstrument)).toEqual([voice.assignedInstrument, voice.assignedInstrument])
+  })
+
   it("refuses pages of another set, and sets of another org", async () => {
     const source = await seedDoneSet()
     await seedFile({ noteSetId: source, status: "done" })
@@ -140,7 +161,7 @@ describe.skipIf(!hasTestDb)("movePages", () => {
     const foreign = await seedFile({ noteSetId: other, status: "done" })
     await expect(movePages("test-org", source, [foreign], { kind: "new" })).rejects.toThrow(/Fant ikke/)
     await expect(movePages("other-org", source, [foreign], { kind: "new" })).rejects.toThrow(/Fant ikke/)
-    expect(rerunNoteSetPipeline).not.toHaveBeenCalled()
+    expect(analyzeWhenStill).not.toHaveBeenCalled()
   })
 })
 
@@ -152,8 +173,7 @@ describe.skipIf(!hasTestDb)("applySplitSuggestion", () => {
     await disconnectTestDb()
   })
   beforeEach(async () => {
-    kickReadyCheck.mockReset()
-    rerunNoteSetPipeline.mockReset()
+    analyzeWhenStill.mockReset()
     await resetDb()
   })
 
@@ -192,9 +212,10 @@ describe.skipIf(!hasTestDb)("applySplitSuggestion", () => {
 
     const set = await db.query.noteSets.findFirst({ where: eq(noteSets.id, source) })
     expect(set?.splitSuggestion).toBeNull()
-    expect(rerunNoteSetPipeline).toHaveBeenCalledTimes(1)
-    expect(rerunNoteSetPipeline).toHaveBeenCalledWith(source, "test-org")
-    expect(kickReadyCheck).toHaveBeenCalledTimes(2)
+    expect(analyzeWhenStill).toHaveBeenCalledExactlyOnceWith(
+      [source, results[0].targetId, results[1].targetId],
+      "test-org",
+    )
   })
 
   it("applies a stale suggestion to the pages still in the set", async () => {
@@ -216,7 +237,7 @@ describe.skipIf(!hasTestDb)("applySplitSuggestion", () => {
 
     const plain = await seedNoteSet({ pipelineStatus: "done" })
     await expect(applySplitSuggestion("test-org", plain)).rejects.toThrow(/ikke lenger noe forslag/)
-    expect(rerunNoteSetPipeline).not.toHaveBeenCalled()
+    expect(analyzeWhenStill).not.toHaveBeenCalled()
   })
 
   it("dismissing stamps the set and keeps the suggestion", async () => {

@@ -1,5 +1,5 @@
 import {
-  bigint, doublePrecision, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
+  type AnyPgColumn, bigint, doublePrecision, pgTable, text, integer, timestamp, jsonb, pgEnum, primaryKey, boolean, index } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
 import type { TypedField } from "@/lib/typed-metadata"
 
@@ -57,6 +57,8 @@ export const emailDeliveryStatusEnum = pgEnum("email_delivery_status", [
 
 export const ingestBatchStatusEnum = pgEnum("ingest_batch_status", ["open", "closed", "grouped"])
 
+export type MusicReferenceStep = "pick" | "compare"
+
 export const noteSets = pgTable("note_sets", {
   id: text("id").primaryKey(),
   // WorkOS organization the set belongs to, stamped at creation from the
@@ -76,7 +78,15 @@ export const noteSets = pgTable("note_sets", {
   expectedInstruments: jsonb("expected_instruments"),
   coverFileId: text("cover_file_id"),
   pipelineStatus: noteSetPipelineStatusEnum("pipeline_status").notNull().default("file_processing"),
+  // When the set last got a finished analysis (lib/set-draft.ts). From then on
+  // it has a result that can be reviewed, also while it is analyzed again:
+  // `pipeline_status` says only what is happening to it now. Null until its
+  // first analysis is done.
+  analyzedAt: timestamp("analyzed_at", { withTimezone: true }),
   storageMode: storageModeEnum("storage_mode").notNull().default("remote"),
+  // Stop the run that is active. Stands until the next run starts, so on a set
+  // that waits for its analysis it says when that was asked for
+  // (lib/waiting-sets.ts).
   abortRequested: timestamp("abort_requested", { withTimezone: true }),
   // Client-driven "uploads in flight" gate: while this holds a future
   // timestamp the note-set pipeline (Phase 2) defers, so it can't fire on a
@@ -168,6 +178,20 @@ export const noteSets = pgTable("note_sets", {
   // "Avvis" on that offer. Sticks through later analyses: the suggestion is
   // still stored, but not shown, and voice-dedupe runs on the whole set again.
   splitSuggestionDismissedAt: timestamp("split_suggestion_dismissed_at", { withTimezone: true }),
+  // The set this one was split from as another edition of its song
+  // (lib/edition-split.ts): the flex edition, or a third one. The two are
+  // never merged or matched with each other by the pipeline. Null for every
+  // other set, and again when that set is deleted.
+  editionOfNoteSetId: text("edition_of_note_set_id").references((): AnyPgColumn => noteSets.id, {
+    onDelete: "set null",
+  }),
+  // The set's music reference (lib/music-reference.ts): the file ids of two
+  // voices whose music matches, which stray pages are compared with. Empty
+  // when no two voices matched; null until picked. Ids only.
+  musicReference: jsonb("music_reference").$type<string[]>(),
+  // What the sweep has left to do for it: pick the pages, or compare the
+  // waiting pages with a set that just became sure. Null: nothing.
+  musicReferenceStep: text("music_reference_step").$type<MusicReferenceStep>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 })
@@ -663,6 +687,10 @@ export const files = pgTable(
   // twice, over what a person set on the new scan since. Cleared when a
   // person puts the page back in use.
   handedOverToId: text("handed_over_to_id"),
+  // When a member picked this version of the page with "Bruk denne". A
+  // re-analysis keeps it in use among the versions it links, after one that is
+  // approved (lib/dedupe-inputs.ts). Cleared when another version is picked.
+  versionPickedAt: timestamp("version_picked_at", { withTimezone: true }),
   ignoredAt: timestamp("ignored_at", { withTimezone: true }),
   // Who last decided whether the page is ignored: "auto" for a blank page the
   // pipeline found, "manual" for a member. A member's decision survives a

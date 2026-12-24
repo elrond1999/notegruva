@@ -5,7 +5,7 @@ import { files, ingestBatches, stageRuns } from "../db/schema.js"
 import { createId } from "./ids.js"
 
 const kickProcessing = vi.fn(async () => ({ mode: "idle", pending: 0 }))
-vi.mock("@/lib/ingest-kick", () => ({ kickProcessing, kickReadyCheck: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickProcessing, kickReadyCheck: vi.fn() }))
 
 const { rerunStagingOcr, readEditedStagingPages, setStagingIgnored, setStagingRescan } = await import(
   "./staging-page-actions.js"

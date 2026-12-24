@@ -10,6 +10,7 @@ import { isShuttingDown } from "@/lib/shutdown"
 import { busyState, holdBusy } from "@/lib/process-busy"
 import { workerTick } from "@/lib/worker-tick"
 import type { StopReason, WorkerTickDeps } from "@/lib/worker-tick"
+import { createWaitingSetTaker } from "@/lib/waiting-sets"
 import { noteStopReason } from "@/lib/metrics/machine"
 import { logger } from "@/lib/log"
 import { eq } from "drizzle-orm"
@@ -28,6 +29,8 @@ import { eq } from "drizzle-orm"
  * So each worker, from boot:
  * - looks for queued pages every `TICK_MS` while it is not working, and drains
  *   them, whichever note set they belong to;
+ * - with no pages queued, starts the analysis of sets that wait for one and
+ *   that nobody took (lib/waiting-sets.ts);
  * - stops itself (the normal shutdown path in `server.ts`, exit 0, which the
  *   restart policy leaves stopped) once it has had nothing to do for
  *   `WORKER_IDLE_EXIT_MS`;
@@ -40,7 +43,7 @@ const log = logger("ingest")
 
 const OCR_CONCURRENCY = Number(process.env.OCR_CONCURRENCY) || 4
 
-/** How often a worker that is not working looks for queued pages. */
+/** How often a worker that is not working looks for work. */
 const TICK_MS = 10_000
 
 /** A worker with nothing to do for this long stops itself. */
@@ -162,6 +165,7 @@ export function startWorkerLoop(): void {
       ? async () => (await import("@/lib/studio/queue")).tryHomr()
       : undefined,
     findQueued: () => findQueuedNoteSets(),
+    startWaiting: createWaitingSetTaker({ start: checkNoteSetReady }),
     runExport: () => runExport(),
     busy: busyState,
     shuttingDown: isShuttingDown,

@@ -1,5 +1,6 @@
 /**
- * Liveness/readiness probe.
+ * Liveness probe, polled by the splash. Fly's check on a web machine is
+ * `/api/health/ready` (server.ts), which also waits for the pages to load.
  *
  * Deliberately does no DB or storage work: it answers as soon as Next.js is up
  * and serving, which is exactly the moment the offline cold-start splash

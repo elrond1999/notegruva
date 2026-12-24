@@ -65,7 +65,7 @@ describe("pagesToAsk", () => {
 })
 
 describe("refreshReason", () => {
-  const base = { knownPageCount: 10, serverPageCount: 10, uploading: false, lastPhase: "file_processing", phase: "file_processing" }
+  const base = { knownPageCount: 10, serverPageCount: 10, uploading: false, lastPhase: "file_processing", phase: "file_processing", hasResult: false }
 
   it("does not render the page again on a plain tick", () => {
     expect(refreshReason(base)).toBeNull()
@@ -81,6 +81,11 @@ describe("refreshReason", () => {
 
   it("renders it again when the set moves to the next phase", () => {
     expect(refreshReason({ ...base, phase: "deduping" })).toBe("phase")
+  })
+
+  it("leaves a set that has a result alone while its analysis runs again", () => {
+    expect(refreshReason({ ...base, hasResult: true, phase: "deduping" })).toBeNull()
+    expect(refreshReason({ ...base, hasResult: true, serverPageCount: 9 })).toBe("pages")
   })
 
   it("leaves the end of the run to the completion handler", () => {

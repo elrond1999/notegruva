@@ -653,11 +653,9 @@ function buildExpectedSections(
     ...overviewRows.filter((r) => r.pages.length === 0 && !isOverviewCovered(r) && !r.isOptional),
     ...missingParts,
   ];
-  const totalCount =
-    overviewRows.filter((r) => !isUnfilledOptional(r)).length +
-    augmentedRows.filter((r) => !isUnfilledOptional(r)).length +
-    adhocByKey.size +
-    missingParts.length;
+  // The rows the page lists. A covered overview row is hidden, and its voice
+  // is already counted by the row that has the pages.
+  const totalCount = orderedRows.length;
   const foundCount = totalCount - missingRows.length;
   const missingNames = missingRows.map((r) => r.label);
   const shortNames = allRows

@@ -55,9 +55,9 @@ export async function placePages(fileIds: string[], target: PlaceTarget): Promis
     fileIds,
     after: { from: "staging", target: target.kind, moved },
   })
-  revalidatePath("/filer")
-  revalidatePath("/notesett")
-  revalidatePath(`/notesett/${noteSetId}`)
+  // No revalidatePath, here and in the other small changes below: the staging
+  // area shows them at once, and refreshes itself one time when its last save
+  // is in (app/_components/save-queue.ts).
   return { noteSetId }
 }
 
@@ -88,8 +88,7 @@ export async function acceptSuggestion(
     return { error: err instanceof Error ? err.message : "Kunne ikke legge sidene i notesettet" }
   }
   // No revalidatePath: any revalidatePath re-renders the page the action
-  // was called from. Both callers refresh themselves: the staging area at
-  // once, the set page once its queue of saves is empty.
+  // was called from. Both callers refresh themselves once their saves are in.
   return { ok: true }
 }
 
@@ -157,7 +156,6 @@ export async function ignorePages(fileIds: string[], ignored: boolean): Promise<
     count += ids.length
     await recordManualAction({ action: ignored ? "page.ignore" : "page.unignore", orgId, noteSetId: holderId, fileIds: ids })
   }
-  revalidatePath("/filer")
   return { changed: count }
 }
 
@@ -171,8 +169,6 @@ export async function markPagesRescan(fileIds: string[], requested: boolean): Pr
     count += n
     await recordManualAction({ action: "page.rescan.set", orgId, noteSetId: holderId, fileIds, after: { requested, changed: n } })
   }
-  revalidatePath("/filer")
-  revalidatePath("/ny-skann")
   return { changed: count }
 }
 

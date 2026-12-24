@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 import type { PageEntry } from "@/app/_components/types"
-import { applySaves, emptySaves, startSave } from "./background-saves"
+import { applyPatches } from "@/app/_components/save-queue"
 import {
   assignVoice,
   markRescanPages,
   removeExpectedVoice,
   setCover,
+  setVerdicts,
+  swapVersion,
   unassignVoice,
   withoutPages,
 } from "./set-view-patches"
@@ -56,12 +58,55 @@ describe("set view patches", () => {
     expect(kept.expectedInstruments).toHaveLength(2)
   })
 
+  describe("another version taken into use", () => {
+    const onVoice = (): SetView => ({
+      ...view(),
+      coverFileId: "a",
+      pages: [
+        page("a", { assignedInstrument: trumpet, pageCategory: "instrument", sortOrder: 4, pageApprovedAt: "2026-12-01" }),
+        page("b", { duplicateOfId: "a" }),
+        page("b2", { duplicateOfId: "a" }),
+        page("c"),
+      ],
+    })
+    const byId = (v: SetView) => new Map(v.pages.map((p) => [p.id, p]))
+
+    it("takes over the page's voice, place and cover", () => {
+      const next = swapVersion("b", "a")(onVoice())
+      const pages = byId(next)
+      expect(pages.get("b")).toMatchObject({ duplicateOfId: null, assignedInstrument: trumpet, sortOrder: 4 })
+      expect(pages.get("a")).toMatchObject({ duplicateOfId: "b", pageApprovedAt: null })
+      expect(pages.get("b2")).toMatchObject({ duplicateOfId: "b" })
+      expect(next.coverFileId).toBe("b")
+    })
+
+    it("changes nothing on a page that has it already", () => {
+      const swapped = swapVersion("b", "a")(onVoice())
+      expect(swapVersion("b", "a")(swapped)).toBe(swapped)
+      expect(swapVersion("c", "a")(swapped)).toBe(swapped)
+    })
+
+    it("steps in for a version that is ignored", () => {
+      const chosen = byId(setVerdicts([["a", "ignored"]], "b2")(onVoice()))
+      expect(chosen.get("a")).toMatchObject({ duplicateOfId: "b2" })
+      expect(chosen.get("a")?.ignoredAt).toBeTruthy()
+      expect(chosen.get("b2")).toMatchObject({ duplicateOfId: null, assignedInstrument: trumpet })
+      expect(byId(setVerdicts([["a", "ignored"]])(onVoice())).get("b")?.duplicateOfId).toBeNull()
+    })
+  })
+
+  it("shows verdicts, and takes one away", () => {
+    const approved = setVerdicts([["a", "approved"], ["c", "rescan"]])(view())
+    expect(approved.pages.map((p) => [Boolean(p.pageApprovedAt), Boolean(p.rescanRequestedAt)])).toEqual([
+      [true, false],
+      [false, false],
+      [false, true],
+    ])
+    expect(setVerdicts([["a", null]])(approved).pages[0].pageApprovedAt).toBeNull()
+  })
+
   it("patches stack in the order they were made", () => {
-    let state = emptySaves<SetView>()
-    state = startSave(state, "", setCover("a")).state
-    state = startSave(state, "", withoutPages(["a"])).state
-    state = startSave(state, "", setCover("c")).state
-    const shown = applySaves(view(), state.saves)
+    const shown = applyPatches(view(), [setCover("a"), withoutPages(["a"]), setCover("c")])
     expect(shown.coverFileId).toBe("c")
     expect(shown.pages.map((p) => p.id)).toEqual(["c"])
   })

@@ -7,12 +7,11 @@ import { createId } from "./ids.js"
 // Placing pages re-arms the target's ready-check through the kick module,
 // which would start real pipeline work; grouping itself never kicks.
 const kickReadyCheck = vi.fn()
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck, kickProcessing: vi.fn() }))
+// Moving pages out of a set has the source analyzed again.
+const analyzeWhenStill = vi.fn<(ids: string[], orgId: string) => void>()
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill, kickReadyCheck, kickProcessing: vi.fn() }))
 // The demo-plan check reads the org's plan from WorkOS.
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
-// Moving pages out of a set re-analyzes the source.
-const rerunNoteSetPipeline = vi.fn()
-vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline }))
 
 const { groupBatch, placeStagingPages, placeUnsortedPages } = await import("./ingest-grouping.js")
 const { movePagesToStaging, moveNoteSetToStaging } = await import("./note-set-split.js")
@@ -412,7 +411,7 @@ describe.skipIf(!hasTestDb)("the staging area", () => {
   })
   beforeEach(async () => {
     kickReadyCheck.mockReset()
-    rerunNoteSetPipeline.mockReset()
+    analyzeWhenStill.mockReset()
     await resetDb()
   })
 
@@ -423,7 +422,7 @@ describe.skipIf(!hasTestDb)("the staging area", () => {
     const { batchId, moved } = await movePagesToStaging(ORG, setId, [fileIds[2]])
     expect(moved).toBe(1)
     expect(await pagesIn(setId)).toBe(2)
-    expect(rerunNoteSetPipeline).toHaveBeenCalledWith(setId, ORG)
+    expect(analyzeWhenStill).toHaveBeenCalledExactlyOnceWith([setId], ORG)
     const batch = await batchRow(batchId)
     expect(batch).toMatchObject({ channel: "moved", status: "grouped", unsortedPages: 1, movedFromNoteSetId: setId })
     expect(await pagesIn(batch.stagingNoteSetId)).toBe(1)
@@ -441,7 +440,7 @@ describe.skipIf(!hasTestDb)("the staging area", () => {
     const { batchId, moved, sourceDeleted } = await movePagesToStaging(ORG, setId, fileIds)
     expect({ moved, sourceDeleted }).toEqual({ moved: 3, sourceDeleted: true })
     expect(await setExists(setId)).toBe(false)
-    expect(rerunNoteSetPipeline).not.toHaveBeenCalled()
+    expect(analyzeWhenStill).not.toHaveBeenCalled()
     const batch = await batchRow(batchId)
     expect(await pagesIn(batch.stagingNoteSetId)).toBe(3)
 

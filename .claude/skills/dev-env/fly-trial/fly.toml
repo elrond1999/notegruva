@@ -1,0 +1,35 @@
+app = 'APP'
+primary_region = 'arn'
+[build]
+  dockerfile = 'Dockerfile'
+[processes]
+  web = 'node server.js'
+  worker = 'node server.js'
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['web']
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '10s'
+    grace_period = '1m0s'
+    method = 'GET'
+    path = '/ready'
+[[services]]
+  internal_port = 8080
+  processes = ['worker']
+  auto_start_machines = true
+  auto_stop_machines = 'off'
+  min_machines_running = 0
+  [[services.ports]]
+    port = 8080
+  [[services.tcp_checks]]
+    interval = '30s'
+    timeout = '10s'
+    grace_period = '1m0s'
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '256mb'

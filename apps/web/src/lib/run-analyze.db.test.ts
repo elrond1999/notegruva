@@ -2,9 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { and, asc, eq, isNull } from "drizzle-orm"
 import { files, noteSets, stageRuns, voiceNameCorrections } from "../db/schema.js"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb, seedNoteSet, seedFile } from "../test/db.js"
-import { writeVoiceDuplicates } from "./run-analyze.js"
 
-// The second suite runs the server actions a person's clicks call. Only the
+// The suite runs the server actions a person's clicks call. Only the
 // session and Next's request helpers are stubbed.
 vi.mock("@/lib/auth", () => ({
   getOrgId: vi.fn(async () => "test-org"),
@@ -15,7 +14,7 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn(), notFound: vi.fn() }))
 vi.mock("@workos-inc/authkit-nextjs", () => ({ withAuth: vi.fn(async () => ({})) }))
 
 const { runDedupe } = await import("@/lib/run-dedupe")
-const { resetNoteSetAnalysis } = await import("@/lib/note-set-ready")
+const { dropLastRun } = await import("@/lib/note-set-ready")
 const {
   updateNoteSetMetadata,
   createVoice,
@@ -28,79 +27,6 @@ const {
   updateCoverFile,
 } = await import("@/app/notesett/[id]/actions")
 const { loadVoiceValidation } = await import("@/lib/voice-summary")
-
-describe.skipIf(!hasTestDb)("writeVoiceDuplicates", () => {
-  beforeAll(() => {
-    connectTestDb()
-  })
-  afterAll(async () => {
-    await disconnectTestDb()
-  })
-  beforeEach(async () => {
-    await resetDb()
-  })
-
-  const pair = (fileId: string, duplicateOfId: string) => ({
-    fileId,
-    duplicateOfId,
-    slot: "trumpet|1",
-    textSimilarity: 1,
-    imageDistance: 0,
-    fullTextSimilarity: 0,
-  })
-
-  async function links(noteSetId: string) {
-    const rows = await connectTestDb().query.files.findMany({ where: eq(files.noteSetId, noteSetId) })
-    return new Map(rows.map((r) => [r.id, r.duplicateOfId]))
-  }
-
-  it("moves a demoted page's own duplicates along, so no chain forms", async () => {
-    const db = connectTestDb()
-    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
-    const primary = await seedFile({ noteSetId, status: "done" })
-    const demoted = await seedFile({ noteSetId, status: "done" })
-    const older = await seedFile({ noteSetId, status: "done" })
-    const other = await seedFile({ noteSetId, status: "done" })
-    // The dedupe stage ran first and made `older` a duplicate of `demoted`.
-    await db.update(files).set({ duplicateOfId: demoted }).where(eq(files.id, older))
-
-    await writeVoiceDuplicates(noteSetId, [pair(demoted, primary)])
-
-    const byId = await links(noteSetId)
-    expect(byId.get(demoted)).toBe(primary)
-    expect(byId.get(older)).toBe(primary)
-    expect(byId.get(primary)).toBeNull()
-    expect(byId.get(other)).toBeNull()
-  })
-
-  it("takes the approval off a page that becomes an older version", async () => {
-    const db = connectTestDb()
-    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
-    const primary = await seedFile({ noteSetId, status: "done" })
-    const demoted = await seedFile({ noteSetId, status: "done" })
-    const stamp = { pageApprovedAt: new Date(), pageApprovedBy: "a@x.no" }
-    await db.update(files).set(stamp).where(eq(files.noteSetId, noteSetId))
-
-    await writeVoiceDuplicates(noteSetId, [pair(demoted, primary)])
-
-    const rows = await db.query.files.findMany({ where: eq(files.noteSetId, noteSetId) })
-    const by = new Map(rows.map((r) => [r.id, r.pageApprovedBy]))
-    expect([by.get(demoted), by.get(primary)]).toEqual([null, "a@x.no"])
-  })
-
-  it("follows a page that is demoted in the same pass", async () => {
-    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
-    const a = await seedFile({ noteSetId, status: "done" })
-    const b = await seedFile({ noteSetId, status: "done" })
-    const c = await seedFile({ noteSetId, status: "done" })
-
-    await writeVoiceDuplicates(noteSetId, [pair(c, b), pair(b, a)])
-
-    const byId = await links(noteSetId)
-    expect(byId.get(b)).toBe(a)
-    expect(byId.get(c)).toBe(a)
-  })
-})
 
 // Phase 2 for real (dedupe, analyze, store) on seeded OCR. No model is called:
 // without an API key analysis works from its heuristics alone.
@@ -168,7 +94,7 @@ describe.skipIf(!hasTestDb)("a category a person set, through a real re-run", ()
 
   /** "Kjør på nytt → Analyse": reset, then dedupe, analyze and store for real. */
   async function rerun(noteSetId: string) {
-    await resetNoteSetAnalysis(noteSetId)
+    await dropLastRun(noteSetId)
     await connectTestDb()
       .insert(stageRuns)
       .values([

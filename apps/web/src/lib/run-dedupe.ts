@@ -1,20 +1,30 @@
 import { db } from "@/db/index"
-import { files, stageRuns, noteSets } from "@/db/schema"
-import { and, eq, isNull, or, sql } from "drizzle-orm"
+import { stageRuns } from "@/db/schema"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import { executeDedupeStage } from "@notegruva/core/pipeline/stages/dedupe-stage"
 import { runAnalyze } from "@/lib/run-analyze"
+import type { CommitOutcome } from "@/lib/commit-draft"
 import { detectAndMarkIgnoredPages } from "@/lib/detect-ignored"
-import { pipelineLog, pipelineTimed, checkAborted } from "@/lib/pipeline-log"
+import { pipelineLog, pipelineTimed, checkAborted, failRun, setRunStatus } from "@/lib/pipeline-log"
 import { buildDedupeInputs, preferCleanStageCopies, preferWholeStageCopies, type DedupeExtract, type DedupePage } from "@/lib/dedupe-inputs"
 import { handOverPlace } from "@/lib/hand-over"
 import { markedAtMs, settleMarkedPages, type PageCopy } from "@/lib/later-scan"
+import { donePages, linkVersion, loadSetDraft } from "@/lib/set-draft"
 import { placedByHand } from "@/lib/voice-unassigned"
 
+/** How Phase 2 ended. See `CommitOutcome` for the ends that are no failure. */
+export type RunOutcome = CommitOutcome | "failed"
+
+/**
+ * Phase 2: dedupe, then analyze and store. It works on a draft of the set
+ * (lib/set-draft.ts), so nothing a reader sees changes before the last step,
+ * and a run that fails or is stopped leaves the set as it was.
+ */
 export async function runDedupe(
   noteSetId: string,
   signal: AbortSignal,
   orgId: string,
-): Promise<void> {
+): Promise<RunOutcome> {
   const dedupeRun = await db.query.stageRuns.findFirst({
     where: and(
       eq(stageRuns.noteSetId, noteSetId),
@@ -23,7 +33,8 @@ export async function runDedupe(
     ),
   })
 
-  if (!dedupeRun || dedupeRun.status !== "pending") return
+  if (!dedupeRun || dedupeRun.status !== "pending") return "superseded"
+  const run = { noteSetId, orgId, stageRunId: dedupeRun.id }
 
   await db
     .update(stageRuns)
@@ -33,26 +44,7 @@ export async function runDedupe(
   try {
     await checkAborted(signal, noteSetId)
 
-    // Get all files that finished processing
-    const fileRows = await db
-      .select({
-        id: files.id,
-        sortOrder: files.sortOrder,
-        duplicateOfId: files.duplicateOfId,
-        rescanRequestedAt: files.rescanRequestedAt,
-        ignoredAt: files.ignoredAt,
-        ignoredSource: files.ignoredSource,
-        scanCut: files.scanCut,
-        pencilMarks: files.pencilMarks,
-        pageApprovedAt: files.pageApprovedAt,
-        pageCategory: files.pageCategory,
-        pageCategorySource: files.pageCategorySource,
-        assignedInstrumentSource: files.assignedInstrumentSource,
-        voiceUnassignedAt: files.voiceUnassignedAt,
-        createdAt: files.createdAt,
-      })
-      .from(files)
-      .where(and(eq(files.noteSetId, noteSetId), eq(files.status, "done")))
+    const draft = await loadSetDraft(noteSetId, orgId)
 
     // Get extract stage_run results for OCR text + pre-computed image hashes
     const extractRuns = await db
@@ -78,10 +70,12 @@ export async function runDedupe(
     await checkAborted(signal, noteSetId)
 
     // Auto-detect and mark ignored (blank/empty) pages before deduping
-    const ignoredIds = await detectAndMarkIgnoredPages(noteSetId)
+    const ignoredIds = detectAndMarkIgnoredPages(draft)
     pipelineLog("dedupe", noteSetId, "ignored pages detected", { count: ignoredIds.size })
 
     await checkAborted(signal, noteSetId)
+
+    const fileRows = donePages(draft)
 
     // Which pages enter the stage, best copy first (lib/dedupe-inputs.ts). No
     // image fetch is needed: the image hash was computed at extract, from the
@@ -98,6 +92,7 @@ export async function runDedupe(
         duplicateOfId: f.duplicateOfId,
         ignoredByHand: ignoredByHand.has(f.id),
         approvedAtMs: f.pageApprovedAt?.getTime() ?? null,
+        pickedAtMs: f.versionPickedAt?.getTime() ?? null,
         cut: cut.has(f.id),
         pencil: f.pencilMarks,
         placedByHand: placed.has(f.id),
@@ -192,22 +187,9 @@ export async function runDedupe(
 
     await checkAborted(signal, noteSetId)
 
-    // Update duplicateOfId for each duplicate pair. Versions the page kept
-    // from before this run (see above) move along, so every version points
-    // straight at the one in use.
-    for (const dup of duplicates) {
-      await db
-        .update(files)
-        // An older version is never the approved one (lib/page-verdict.ts):
-        // the scan that takes its place has not been looked at.
-        .set({
-          duplicateOfId: dup.duplicateOfId,
-          pageApprovedAt: null,
-          pageApprovedBy: null,
-          updatedAt: new Date(),
-        })
-        .where(or(eq(files.id, dup.fileId), eq(files.duplicateOfId, dup.fileId)))
-    }
+    // Versions the page kept from before this run (see above) move along, so
+    // every version points straight at the one in use.
+    for (const dup of duplicates) linkVersion(draft, dup.fileId, dup.duplicateOfId)
 
     // A marked page that lost to its new scan hands over its place: the new
     // scan takes its position and any voice a person set by hand, as
@@ -230,11 +212,13 @@ export async function runDedupe(
           (placed.has(loser) && !placed.has(winner))
     for (const dup of duplicates) {
       if (!handsOver(dup.fileId, dup.duplicateOfId)) continue
-      await handOverPlace(dup.fileId, dup.duplicateOfId)
+      handOverPlace(draft, dup.fileId, dup.duplicateOfId)
     }
 
     // The memory of a hand-over ends for a page the run leaves in use. Not
     // here: voice dedupe pairs scans too (forgetHandOvers, run-analyze.ts).
+
+    if (!(await setRunStatus(run, "analyzing"))) return "superseded"
 
     // Mark dedupe done
     await db
@@ -257,33 +241,10 @@ export async function runDedupe(
         .where(eq(stageRuns.id, analyzeRun.id))
     }
 
-    await db
-      .update(noteSets)
-      .set({ pipelineStatus: "analyzing", updatedAt: new Date() })
-      .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-
-    // Continue the chain — analyze checks the signal too
-    await runAnalyze(noteSetId, signal, orgId)
+    // Continue the chain: analyze checks the signal too
+    return await runAnalyze(draft, signal)
   } catch (error) {
-    if (signal.aborted) {
-      await db
-        .update(stageRuns)
-        .set({ status: "failed", error: "Aborted", updatedAt: new Date() })
-        .where(eq(stageRuns.id, dedupeRun.id))
-      await db
-        .update(noteSets)
-        .set({ pipelineStatus: "failed", updatedAt: new Date() })
-        .where(and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)))
-      return
-    }
-    const message = error instanceof Error ? error.message : "Unknown error"
-    await db
-      .update(stageRuns)
-      .set({ status: "failed", error: message, updatedAt: new Date() })
-      .where(eq(stageRuns.id, dedupeRun.id))
-    await db
-      .update(noteSets)
-      .set({ pipelineStatus: "failed", updatedAt: new Date() })
-      .where(eq(noteSets.id, noteSetId))
+    const message = signal.aborted ? "Aborted" : error instanceof Error ? error.message : "Unknown error"
+    return (await failRun(run, message)) ? "failed" : "superseded"
   }
 }

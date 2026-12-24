@@ -6,7 +6,7 @@
 //   npx tsx --env-file=.env.local scripts/reanalyze-sets.mts <noteSetId> [...] --write   # does it
 //
 // Resets each set the way `rerunNoteSetPipeline` (lib/reprocess.ts) does: the
-// abort flag, `resetNoteSetAnalysis` (manual labels stay), status
+// abort flag, `dropLastRun` (manual labels stay), status
 // `file_processing`. It does not call `kickReadyCheck`: a local process cannot
 // reach the workers, and without `CLAIM_FANOUT_URL` in .env.local the kick
 // would run the whole analysis here, against production. Production's sweep
@@ -41,7 +41,7 @@ const { db } = await import("../src/db/index.js")
 const { files, ingestBatches, noteSets } = await import("../src/db/schema.js")
 const { and, eq, gt, inArray, sql } = await import("drizzle-orm")
 const { parseOutcome } = await import("../src/lib/ingest-grouping.js")
-const { resetNoteSetAnalysis } = await import("../src/lib/note-set-ready.js")
+const { dropLastRun } = await import("../src/lib/note-set-ready.js")
 const { abortPipelineRun } = await import("../src/lib/pipeline-log.js")
 const { isSyncLocked } = await import("../src/lib/sync-lock.js")
 
@@ -129,7 +129,7 @@ if (!write) {
 
 for (const set of ready) {
   await abortPipelineRun(set.id, set.orgId)
-  await resetNoteSetAnalysis(set.id)
+  await dropLastRun(set.id)
   await db
     .update(noteSets)
     .set({ pipelineStatus: "file_processing", updatedAt: new Date() })

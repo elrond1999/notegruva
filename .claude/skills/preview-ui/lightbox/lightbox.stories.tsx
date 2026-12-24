@@ -193,6 +193,26 @@ function answer(scans: PageEntry[], d: { fileId: string; verdict: string | null;
   });
 }
 
+/** The server's answer to "Bruk denne" (`promoteVersion` in lib/page-review.ts, copied by hand). */
+function answerSwap(scans: PageEntry[], d: { keep: string; demote: string }): PageEntry[] {
+  const at = scans.find((p) => p.id === d.demote);
+  const root = scans.find((p) => p.id === (at?.duplicateOfId ?? at?.id));
+  if (!root || root.id === d.keep) return scans;
+  return scans.map((p) => {
+    if (p.id === d.keep) {
+      return {
+        ...p,
+        duplicateOfId: null,
+        pageCategory: root.pageCategory,
+        assignedInstrument: root.assignedInstrument,
+      };
+    }
+    return p.id === root.id || p.duplicateOfId === root.id
+      ? { ...p, duplicateOfId: d.keep, pageApprovedAt: null, rescanRequestedAt: null }
+      : p;
+  });
+}
+
 /** The set's voices as "Velg stemme" lists them (the real page builds this
  *  with `pickerGroups` from the voice table's rows). */
 function voiceGroups(scans: PageEntry[]): PickerGroup[] {
@@ -252,10 +272,10 @@ function SetHost({
   start: string;
   approved?: string[];
   /** Wire "Flytt til annet notesett…" and "Flytt til usorterte" as the set's
-   *  page does (note-set-detail.tsx): the lightbox closes, then the real set
-   *  picker opens for that page, or the page goes straight to the staging
-   *  area. Either takes the page (and its versions) out of the set, and the
-   *  line top left says where it went. */
+   *  page does (note-set-detail.tsx): the real set picker opens over the
+   *  lightbox, or the page goes straight to the staging area. Either takes
+   *  the page (and its versions) out of the set and leaves the lightbox open
+   *  on the next one. The line top left says where it went when it is closed. */
   move?: boolean;
   /** Give the voices real headings and the ✎ (a rename is kept by the story). */
   named?: boolean;
@@ -285,8 +305,24 @@ function SetHost({
       const detail = (e as CustomEvent).detail;
       setTimeout(() => setScans_((s) => answer(s, detail)), 600);
     };
+    const onSwap = (e: Event) => {
+      if ((window as { __failSwaps?: boolean }).__failSwaps) return;
+      const detail = (e as CustomEvent).detail as Parameters<typeof answerSwap>[1];
+      setTimeout(
+        () => setScans_((s) => answerSwap(s, detail)),
+        (window as { __swapAnswerMs?: number }).__swapAnswerMs ?? 600,
+      );
+    };
+    // A new analysis that puts the pages in another order.
+    const onAnalysis = () => setScans_((s) => s.map((p, i) => ({ ...p, sortOrder: s.length - i })));
     window.addEventListener("stub-verdict", on);
-    return () => window.removeEventListener("stub-verdict", on);
+    window.addEventListener("stub-swap", onSwap);
+    window.addEventListener("stub-analysis", onAnalysis);
+    return () => {
+      window.removeEventListener("stub-verdict", on);
+      window.removeEventListener("stub-swap", onSwap);
+      window.removeEventListener("stub-analysis", onAnalysis);
+    };
   }, []);
   const stripPages = orderSetPages(withGroups(scans), []);
   const focus = useLightboxFocus(stripPages);
@@ -307,6 +343,7 @@ function SetHost({
         setMoveFor(null);
       }}
       onPickNew={async () => {
+        setScans_((all) => all.filter((p) => p.id !== moveFor && p.duplicateOfId !== moveFor));
         setMoved(`${moveFor} to a new set`);
         setMoveFor(null);
       }}
@@ -402,6 +439,7 @@ function SetHost({
             : undefined
         }
       />
+      {moveDialog}
       {newVoiceName !== null && (
         <NewVoiceDialog
           pageName="loose"
@@ -500,6 +538,7 @@ function StagingHost() {
   const [log, setLog] = useState("none");
   const area: StagingAreaData = {
     suggestions: [],
+    ignored: [],
     sections: [
       {
         batchId: "b1",
@@ -513,11 +552,11 @@ function StagingHost() {
       },
     ],
   };
-  const place = async (fileIds: string[], target: PlaceTarget) => {
+  const place = (fileIds: string[], target: PlaceTarget) => {
     setLeft((pages) => pages.filter((p) => !fileIds.includes(p.id)));
     const to = target.kind === "new" ? "new" : target.noteSetId;
     setLog(`${fileIds.join(",")} -> ${to}`);
-    return { noteSetId: to };
+    return to;
   };
   return (
     <>
@@ -529,8 +568,8 @@ function StagingHost() {
           { id: "gf", title: "Goddess of Fire", arranger: null },
         ]}
         onPlace={place}
-        onAccept={async () => ({ ok: true as const })}
-        onDismiss={async () => undefined}
+        onAccept={() => undefined}
+        onDismiss={() => undefined}
         lightbox={(props) => <Lightbox {...props} />}
       />
       {createPortal(

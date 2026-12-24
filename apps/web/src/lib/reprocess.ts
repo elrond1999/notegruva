@@ -1,7 +1,7 @@
 import { db } from "@/db/index"
 import { files, noteSets, stageRuns } from "@/db/schema"
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
-import { resetNoteSetAnalysis } from "@/lib/note-set-ready"
+import { dropLastRun } from "@/lib/note-set-ready"
 import { kickReadyCheck } from "@/lib/ingest-kick"
 import { abortPipelineRun } from "@/lib/pipeline-log"
 import { isSyncLocked } from "@/lib/sync-lock"
@@ -36,9 +36,9 @@ export async function resetForRerun(noteSetId: string, orgId: string): Promise<b
   // Abort any in-progress pipeline for this note set
   await abortPipelineRun(noteSetId, orgId)
 
-  // Drop note-set stage_runs + clear auto duplicate/category/instrument data
-  // (manual overrides preserved) so dedupe/analyze write fresh values.
-  await resetNoteSetAnalysis(noteSetId)
+  // The set keeps the result it has until the new run is done
+  // (lib/set-draft.ts).
+  await dropLastRun(noteSetId)
 
   // Reset pipeline status
   await db

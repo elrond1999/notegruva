@@ -7,6 +7,7 @@
  *   rehearse-reanalyze.mts export <dir> <noteSetId>      every set of that set's org
  *   rehearse-reanalyze.mts load <dir>                    into the local DATABASE_URL
  *   rehearse-reanalyze.mts run <out.json> [--root <checkout>] [noteSetId ...]
+ *   rehearse-reanalyze.mts start <out.json>              only what a sort plan left waiting, as the sweep would
  *   rehearse-reanalyze.mts diff <out.json> [<other.json>]
  *   rehearse-reanalyze.mts pages <dir> <old.json> <new.json> [noteSetId ...]
  *   rehearse-reanalyze.mts check <out.json> <noteSetId> [...]   production now against the rehearsed result
@@ -125,9 +126,12 @@ async function run(out: string, args: string[]) {
   const root = at === -1 ? repo : resolve(args.splice(at, 2)[1] ?? die("--root needs a checkout"))
   const client = await connect()
   const ready = (await import(join(root, "apps/web/src/lib/note-set-ready.ts"))) as {
-    resetNoteSetAnalysis(id: string): Promise<unknown>
+    dropLastRun?(id: string): Promise<unknown>
+    /** A checkout from before the draft (December 2026) has this instead. */
+    resetNoteSetAnalysis?(id: string): Promise<unknown>
     startPipelineIfReady(id: string, orgId: string, o: { ignoreUploadGate: boolean }): Promise<unknown>
   }
+  const reset = ready.dropLastRun ?? ready.resetNoteSetAnalysis ?? die("this checkout has no reset")
   const before = await snapshot(client)
   const analyzed = await client.query(
     "select id, org_id from note_sets n where exists (select 1 from stage_runs s where s.note_set_id = n.id and s.file_id is null) order by created_at",
@@ -139,7 +143,7 @@ async function run(out: string, args: string[]) {
     const id = String(set.id)
     console.log = console.info = console.warn = () => undefined
     try {
-      await ready.resetNoteSetAnalysis(id)
+      await reset(id)
       await client.query("update note_sets set pipeline_status = 'file_processing' where id = $1", [id])
       await ready.startPipelineIfReady(id, String(set.org_id), { ignoreUploadGate: true })
     } catch (err) {
@@ -153,6 +157,38 @@ async function run(out: string, args: string[]) {
   writeFileSync(out, JSON.stringify(result))
   console.log(`${sets.length} sets run, ${notDone.length} not done`)
   for (const line of notDone) console.log(`  ${line}`)
+  process.exit(0) // the app's own pool keeps the process alive
+}
+
+/** After `apply-sort-plan` on the copy: analyze the sets it left waiting. A set can be gone afterwards, merged by the duplicate check. */
+async function start(out: string) {
+  // A closed port: a kick must not run a second analysis here.
+  process.env.CLAIM_FANOUT_URL = "http://127.0.0.1:9"
+  const client = await connect()
+  const ready = (await import(join(repo, "apps/web/src/lib/note-set-ready.ts"))) as {
+    startPipelineIfReady(id: string, orgId: string, o: { ignoreUploadGate: boolean }): Promise<unknown>
+  }
+  const before = await snapshot(client)
+  const waiting = await client.query(
+    `select id, org_id, title from note_sets n where pipeline_status = 'file_processing'
+       and not exists (select 1 from ingest_batches b where b.staging_note_set_id = n.id and (b.status <> 'grouped' or b.unsorted_pages > 0))
+     order by created_at`,
+  )
+  const print = console.log
+  for (const set of waiting.rows) {
+    let failed = ""
+    console.log = console.info = console.warn = () => undefined
+    try {
+      await ready.startPipelineIfReady(String(set.id), String(set.org_id), { ignoreUploadGate: true })
+    } catch (err) {
+      failed = err instanceof Error ? `  ${err.message}` : "  error"
+    }
+    console.log = print
+    const now = (await client.query("select title, pipeline_status from note_sets where id = $1", [set.id])).rows[0]
+    const result = now ? `${String(now.pipeline_status)}  ${String(set.title)} -> ${String(now.title)}` : `GONE (merged into another set)  ${String(set.title)}`
+    console.log(`${String(set.id)}  ${result}${failed}`)
+  }
+  writeFileSync(out, JSON.stringify({ before, after: await snapshot(client) } satisfies Result))
   process.exit(0) // the app's own pool keeps the process alive
 }
 
@@ -280,7 +316,8 @@ const [mode, target, ...rest] = process.argv.slice(2)
 if (mode === "export" && target && rest[0]) exportOrg(target, rest[0])
 else if (mode === "load" && target) await load(target)
 else if (mode === "run" && target) await run(target, rest)
+else if (mode === "start" && target) await start(target)
 else if (mode === "diff" && target) diff(target, rest[0])
 else if (mode === "pages" && target && rest[0] && rest[1]) pages(target, rest[0], rest[1], rest.slice(2))
 else if (mode === "check" && target && rest.length > 0) check(target, rest)
-else die("usage: rehearse-reanalyze.mts export <dir> <noteSetId> | load <dir> | run <out.json> [--root <checkout>] [id ...] | diff <out.json> [<other.json>] | pages <dir> <old.json> <new.json> [id ...] | check <out.json> <id> [...]")
+else die("usage: rehearse-reanalyze.mts export <dir> <noteSetId> | load <dir> | run <out.json> [--root <checkout>] [id ...] | start <out.json> | diff <out.json> [<other.json>] | pages <dir> <old.json> <new.json> [id ...] | check <out.json> <id> [...]")

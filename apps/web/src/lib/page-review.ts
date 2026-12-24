@@ -122,7 +122,7 @@ export async function keepPageInSet(tx: Tx, fileId: string, preferred?: string):
   if (versions.find((f) => f.id === rootId)?.ignoredAt == null) return
   const live = versions.filter((f) => f.ignoredAt == null)
   const next = live.find((f) => f.id === preferred) ?? live.find((f) => f.id === fileId) ?? live[0]
-  if (next) await promoteVersion(tx, next.id, rootId)
+  if (next) await promoteVersion(tx, next.id, rootId, { picked: next.id === preferred })
 }
 
 /**
@@ -130,9 +130,16 @@ export async function keepPageInSet(tx: Tx, fileId: string, preferred?: string):
  * current one: it takes over the voice, category, position and cover, and every
  * other version now points straight at it and loses its approval: what was
  * approved is no longer what the set has. A stale `demoteId` still finds the
- * current version, so a group never ends up with two.
+ * current version, so a group never ends up with two. A new analysis keeps the
+ * version in use (`files.version_picked_at`), unless it is only here because
+ * the one before it was ignored (`picked: false`).
  */
-export async function promoteVersion(tx: Tx, keepId: string, demoteId: string): Promise<void> {
+export async function promoteVersion(
+  tx: Tx,
+  keepId: string,
+  demoteId: string,
+  { picked = true }: { picked?: boolean } = {},
+): Promise<void> {
   const group = await loadVersions(tx, demoteId)
   if (!group || group.rootId === keepId) return
   // Only a live version of this page can stand for it. A stale client can ask
@@ -158,13 +165,14 @@ export async function promoteVersion(tx: Tx, keepId: string, demoteId: string): 
       assignedInstrument: current.assignedInstrument,
       assignedInstrumentSource: current.assignedInstrumentSource,
       sortOrder: current.sortOrder,
+      versionPickedAt: picked ? now : null,
       updatedAt: now,
     })
     .where(eq(files.id, keepId))
   const others = group.versions.map((f) => f.id).filter((id) => id !== keepId)
   await tx
     .update(files)
-    .set({ duplicateOfId: keepId, pageApprovedAt: null, pageApprovedBy: null, updatedAt: now })
+    .set({ duplicateOfId: keepId, pageApprovedAt: null, pageApprovedBy: null, versionPickedAt: null, updatedAt: now })
     .where(inArray(files.id, others))
   // A person chose a copy that was already there over a page marked "Trenger
   // ny skann": the mark is spent. Left on the demoted page, the next re-run

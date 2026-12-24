@@ -1,12 +1,13 @@
 import type { AssignedInstrument, PageCategory, PageEntry } from "@/app/_components/types"
+import type { SavePatch } from "@/app/_components/save-queue"
 import { withoutManualVoice } from "@/lib/expected-variants"
+import { withPageVerdict, type PageVerdict } from "@/lib/page-verdict"
 import type { VoiceIdentity } from "@/lib/voice-names"
-import type { SavePatch } from "./background-saves"
 import type { SetView } from "./use-background-saves"
 
 /**
  * The patches the set's page shows while a small change is saved
- * (use-background-saves.ts). Each one does to the page's data what the
+ * (app/_components/save-queue.ts). Each one does to the page's data what the
  * server action does to the rows, as far as the page can tell without the
  * server: the next render replaces the guess with what the server made.
  */
@@ -65,6 +66,66 @@ export function withoutPages(pageIds: readonly string[]): SavePatch<SetView> {
 /** A hidden version made a page of its own (`unlinkDuplicate`). */
 export function unlinkPage(pageId: string): SavePatch<SetView> {
   return patchPages([pageId], (p) => ({ ...p, duplicateOfId: null }))
+}
+
+/**
+ * Another version of a page taken into use (`promoteVersion` in
+ * lib/page-review.ts): it takes over the page's voice, category, place and
+ * cover, and the other versions hang on it and lose their approval.
+ */
+export function swapVersion(keepId: string, demoteId: string): SavePatch<SetView> {
+  return (view) => {
+    const keep = view.pages.find((p) => p.id === keepId)
+    const demoted = view.pages.find((p) => p.id === demoteId)
+    const rootId = demoted?.duplicateOfId ?? demoteId
+    const root = view.pages.find((p) => p.id === rootId)
+    if (!keep || !root || rootId === keepId || keep.duplicateOfId !== rootId || keep.ignoredAt) return view
+    return {
+      ...view,
+      pages: view.pages.map((p) => {
+        if (p.id === keepId) {
+          return {
+            ...p,
+            duplicateOfId: null,
+            pageCategory: root.pageCategory,
+            pageCategorySource: root.pageCategorySource,
+            assignedInstrument: root.assignedInstrument,
+            assignedInstrumentSource: root.assignedInstrumentSource,
+            sortOrder: root.sortOrder,
+          }
+        }
+        if (p.id !== rootId && p.duplicateOfId !== rootId) return p
+        return { ...p, duplicateOfId: keepId, pageApprovedAt: null }
+      }),
+      coverFileId: view.coverFileId === rootId ? keepId : view.coverFileId,
+    }
+  }
+}
+
+/**
+ * Verdicts given in the lightbox (`setPageVerdict`), null for one taken away.
+ * When the version in use is ignored, another live one takes its place, by
+ * choice `useInstead` (`keepPageInSet` in lib/page-review.ts).
+ */
+export function setVerdicts(
+  verdicts: ReadonlyArray<readonly [pageId: string, verdict: PageVerdict | null]>,
+  useInstead?: string,
+): SavePatch<SetView> {
+  const byId = new Map(verdicts)
+  return (view) => {
+    const pages = view.pages.map((p) => {
+      const verdict = byId.get(p.id)
+      return verdict === undefined ? p : withPageVerdict(p, verdict)
+    })
+    let next: SetView = { ...view, pages }
+    for (const page of pages) {
+      if (byId.get(page.id) !== "ignored" || page.duplicateOfId) continue
+      const live = pages.filter((p) => p.duplicateOfId === page.id && !p.ignoredAt)
+      const instead = live.find((p) => p.id === useInstead) ?? live[0]
+      if (instead) next = swapVersion(instead.id, page.id)(next)
+    }
+    return next
+  }
 }
 
 /** "Merk som oversikt", "Merk som partitur" and back (`updatePageCategory`). */

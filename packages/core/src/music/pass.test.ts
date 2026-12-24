@@ -70,6 +70,14 @@ describe("planMusicPass", () => {
     expect(planMusicPass([p("u", 0.8)], [{ id: "A", namedPages: [p("u", 0.8)] }])).toEqual([])
   })
 
+  it("scores another set by its reference pages too, each page once, and reads none of them for the plan", () => {
+    const set = { id: "O", kind: "other" as const, namedPages: [p("n1", null, 1)], referencePages: [p("n1", null, 1), p("r2", null, 2)] }
+    const plan = planMusicPass([p("u", null, 2)], [set])
+    expect(plan[0].candidates).toEqual([{ setId: "O", kind: "other", referenceIds: ["r2", "n1"], samePage: 1 }])
+    expect(pagesToRead(plan)).toEqual(["u"])
+    expect(pagesToScore(plan)).toEqual(["u", "r2", "n1"])
+  })
+
   it("lists each page to read once", () => {
     const sets = [
       { id: "A", namedPages: [p("a1", 0.8)] },

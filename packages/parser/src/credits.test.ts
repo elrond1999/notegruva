@@ -149,6 +149,26 @@ describe("extractCredits", () => {
     expect(credits.composers).toEqual(["Lennon", "McCartney"])
   })
 
+  it.each([
+    "Fanfare & Funk", "Concert Band / Harmonie", "Slow & Steady", "Melody and Phrasing Skill", "Flute/Oboe",
+    "Eb Clarinet/Eb Cornet", "Snare Drum/Bass Drum/Mark Tree", "Words and Music",
+  ])("does not read %s as composers", (line) => {
+    expect(extractCredits([line]).credits.composers).toEqual([])
+  })
+
+  it("uses up a subtitle, so it is no title, but leaves a part label for the instruments", () => {
+    expect([...extractCredits(["Slow & Steady", "Flute/Oboe"]).matchedIndices]).toEqual([0])
+  })
+
+  it("finds the composers below a line that names nobody", () => {
+    const { credits } = extractCredits(["Fanfare & Funk", "Svein Gundersen & Trygve Hoff"])
+    expect(credits.composers).toEqual(["Svein Gundersen", "Trygve Hoff"])
+  })
+
+  it("keeps a composer whose surname is an instrument", () => {
+    expect(extractCredits(["Trevor Horn & Bruce Woolley"]).credits.composers).toEqual(["Trevor Horn", "Bruce Woolley"])
+  })
+
   it("does not pick up a single name without an explicit prefix", () => {
     const { credits } = extractCredits(["John Williams", "Arr: Jerry Nowak"])
     expect(credits.composers).toEqual([])

@@ -40,7 +40,8 @@ import { DISPLAY_WIDTH } from "@/lib/image-edit-geometry";
 import type { VoiceHeadingParts } from "@/lib/voice-heading";
 import { LightboxTitle, type VoiceRename } from "@/app/_components/voice-name-editor";
 import { useRouter } from "next/navigation";
-import { useVerdictHandoff } from "@/app/_components/pending-verdicts";
+import { useLightboxSaves, type LightboxChange } from "@/app/_components/lightbox-saves";
+import { afterSaves } from "@/app/_components/use-save-queue";
 import { useBackgroundSavesContext } from "@/app/notesett/[id]/_components/use-background-saves";
 import { setCover, setPageCategory, unlinkPage } from "@/app/notesett/[id]/_components/set-view-patches";
 import { ImageEditor } from "@/app/_components/image-editor";
@@ -66,7 +67,9 @@ import {
   usedVersion,
   voicePickTarget,
   type RenderedItem,
+  versionOnScreen,
 } from "@/app/_components/lightbox-strip-model";
+import { pickVersion, prunePicks, undoPick, type VersionPicks } from "@/app/_components/version-picks";
 import {
   nextVerdict,
   pageVerdict,
@@ -216,7 +219,7 @@ function VoiceCarousel({
   onVariantChange: (idx: number) => void;
   /** Locally-pending preference overrides keyed by group id (= server primary
    *  id). When a group has no entry, the server's primary is the logical one. */
-  logicalPrimaryByGroup: Map<string, string>;
+  logicalPrimaryByGroup: ReadonlyMap<string, string>;
   /** Host-supplied heading per page; overrides the synthesised voice label so
    *  the carousel matches the headings shown on the page behind the lightbox. */
   getVoiceLabel?: (page: PageEntry) => string | null;
@@ -694,7 +697,7 @@ interface MoreActionsMenuProps {
   /** An ignored version cannot become the one the set uses. */
   isIgnored: boolean;
   unlinking: boolean;
-  onQueueSwap: () => void;
+  onUseVersion: () => void;
   onUnlink: () => void;
   onShowOcr: () => void;
   onPipelineRestart?: () => void;
@@ -724,7 +727,7 @@ function MoreActionsMenu({
   activeIsLogicalPrimary,
   isIgnored,
   unlinking,
-  onQueueSwap,
+  onUseVersion,
   onUnlink,
   onShowOcr,
   onPipelineRestart,
@@ -774,8 +777,8 @@ function MoreActionsMenu({
     setRunning(true);
     onPipelineRestart?.();
     try {
-      await rerunAnalysis(noteSetId);
-      router.refresh();
+      // Its answer carries the page drawn again (revalidatePath).
+      await afterSaves(() => rerunAnalysis(noteSetId));
     } finally {
       setRunning(false);
     }
@@ -786,11 +789,13 @@ function MoreActionsMenu({
     setRunning(true);
     onPipelineRestart?.();
     try {
-      const response = await fetch("/api/ingest/reextract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteSetId, fileIds: [variant.id] }),
-      });
+      const response = await afterSaves(() =>
+        fetch("/api/ingest/reextract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ noteSetId, fileIds: [variant.id] }),
+        }),
+      );
       // The route only queues the pages for the workers and answers at
       // once; the page follows their progress by polling.
       if (!response.ok) return;
@@ -863,7 +868,7 @@ function MoreActionsMenu({
               onSelect={() => {
                 const cover = isCover ? null : variant.id;
                 // Shown at once and saved behind on the set's page
-                // (use-background-saves.ts).
+                // (save-queue.ts).
                 if (saves) {
                   saves.save({
                     failText: "Kunne ikke endre forsiden.",
@@ -919,7 +924,7 @@ function MoreActionsMenu({
           <>
             <DropdownMenu.Separator />
             {!isIgnored && (
-              <DropdownMenu.Item onSelect={onQueueSwap}>
+              <DropdownMenu.Item onSelect={onUseVersion}>
                 Bruk denne
               </DropdownMenu.Item>
             )}
@@ -1200,7 +1205,7 @@ interface PageCardProps {
   showRaw: boolean;
   noteSetId?: string;
   coverFileId?: string | null;
-  pendingPrimaryByGroup: Map<string, string>;
+  pendingPrimaryByGroup: VersionPicks;
   /** "Velg stemme": opens the voice list beside the page, or closes it. */
   onPickVoice?: (open: boolean) => void;
   /** The voice list is open: "Velg stemme" shows as pressed. */
@@ -1213,7 +1218,7 @@ interface PageCardProps {
   verdictError: string | null;
   onVerdictKey: (key: VerdictKey, variant: PageEntry) => void;
   onClearApproval: (variant: PageEntry) => void;
-  onQueueSwap: (variantId: string) => void;
+  onUseVersion: (variant: PageEntry) => void;
   onUnlink: (variantId: string) => Promise<void>;
   onPipelineRestart?: () => void;
   onEditClick: (variant: PageEntry) => void;
@@ -1256,7 +1261,7 @@ function PageCard({
   verdictError,
   onVerdictKey,
   onClearApproval,
-  onQueueSwap,
+  onUseVersion,
   onUnlink,
   onPipelineRestart,
   onEditClick,
@@ -1396,7 +1401,7 @@ function PageCard({
           activeIsLogicalPrimary={activeIsLogicalPrimary}
           isIgnored={verdict === "ignored"}
           unlinking={unlinking}
-          onQueueSwap={() => onQueueSwap(activeVariant.id)}
+          onUseVersion={() => onUseVersion(activeVariant)}
           onUnlink={async () => {
             setUnlinking(true);
             try {
@@ -1804,7 +1809,6 @@ export function Lightbox({
   coverFileId,
   onPipelineRestart,
   onMovePage,
-  moveOverLightbox = false,
   onMovePageToStaging,
   selection,
   voicePicker,
@@ -1818,13 +1822,11 @@ export function Lightbox({
   noteSetId?: string;
   coverFileId?: string | null;
   onPipelineRestart?: () => void;
-  /** "Flytt til annet notesett…" in the page menu. The lightbox closes first,
-   *  so the host's set picker opens on top of the page, not under this
-   *  overlay. */
+  /** "Flytt til annet notesett…" in the page menu. The host's set picker
+   *  opens over the lightbox, which stays open: the page leaves the host's
+   *  list after the pick, and the next one takes its place
+   *  (use-lightbox-focus.ts). */
   onMovePage?: (pageId: string) => void;
-  /** The staging area's picker opens over the lightbox instead, so the
-   *  reviewer stays on the page and goes on to the next one after the move. */
-  moveOverLightbox?: boolean;
   /** A tick for the page on screen, the same tick as on the host's grid
    *  (lightbox-selection.ts). The staging area passes it; a set's page does
    *  not, and has no tick here. X or Space ticks too. */
@@ -1832,7 +1834,8 @@ export function Lightbox({
   /** "Flytt til usorterte" in the page menu, under the item above: the page
    *  (and its other versions) goes to the staging area, as the bar's
    *  "Flytt til usorterte" does for ticked pages. Only on a set's page; the
-   *  staging area's own lightbox leaves it out. The lightbox closes first. */
+   *  staging area's own lightbox leaves it out. The lightbox stays open on
+   *  the next page. */
   onMovePageToStaging?: (pageId: string) => void;
   /** "Velg stemme" above the verdicts of a page with no voice, and "Flytt til
    *  annen stemme…" in the page menu (docs/use-cases.md, UC-6). The list of
@@ -1933,13 +1936,13 @@ export function Lightbox({
     Map<string, number>
   >(new Map());
 
-  // Pending preference swaps, keyed by group id (= server primary id) → the
-  // variant the user picked while the lightbox was open. We hold these locally
-  // and commit them only on close so a flurry of Enter presses doesn't spam
-  // the server (or any downstream re-analysis the swap might trigger).
-  const [pendingPrimaryByGroup, setPendingPrimaryByGroup] = useState<
-    Map<string, string>
-  >(new Map());
+  // The versions picked for use here, keyed by group id (= server primary
+  // id), shown until a server render has them (version-picks.ts). Each is
+  // saved as it is picked, like a verdict (see `saveBehind`).
+  const [pendingPrimaryByGroup, setPendingPrimaryByGroup] =
+    useState<VersionPicks>(new Map());
+  /** Versions taken out of use here. The server dropped their verdict then. */
+  const putAsideRef = useRef<Set<string>>(new Set());
 
   // Page review (lib/page-verdict.ts). A verdict shows the moment its key is
   // pressed; the entry goes once the server's copy of the page agrees.
@@ -1947,14 +1950,41 @@ export function Lightbox({
     Map<string, PageVerdict | null>
   >(new Map());
   const [verdictError, setVerdictError] = useState<string | null>(null);
-  // Verdict saves since the lightbox opened. `setPageVerdict` does not
-  // re-render the set's page (a render per Enter used up the web vCPU), so
-  // closing hands the verdicts to the set's page, which shows them at once
-  // (pending-verdicts.ts), and refreshes it once, after the saves are in.
-  const verdictSavesRef = useRef<
-    Array<{ ids: string[]; save: Promise<unknown> }>
-  >([]);
-  const handOffVerdicts = useVerdictHandoff();
+  // Verdicts and version picks go through the tab's save queue
+  // (save-queue.ts). On the set's page they stay between the queue and this
+  // lightbox while it is open: a render of the page behind per Enter used up
+  // the web vCPU. Closing lets go of them, and the page behind shows them at
+  // once and is refreshed once, after the last is in. Storybook has no queue:
+  // the save runs at once and nothing is behind.
+  const lightboxSaves = useLightboxSaves();
+  useEffect(() => lightboxSaves?.hold(), [lightboxSaves]);
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
+  /** Save what was decided here. A failure while the lightbox is open is said
+   *  here, after `undo`; after that by the queue. */
+  const saveBehind = useCallback(
+    (
+      change: LightboxChange,
+      failText: string,
+      run: () => Promise<unknown>,
+      undo: () => void,
+    ) => {
+      const onFailed = (message: string) => {
+        if (!openRef.current) return false;
+        undo();
+        setVerdictError(message);
+        return true;
+      };
+      if (lightboxSaves) lightboxSaves.save({ change, failText, run, onFailed });
+      else run().catch((err: unknown) => onFailed(errorMessage(err, failText)));
+    },
+    [lightboxSaves],
+  );
   const verdictOf = useCallback(
     (page: PageEntry): PageVerdict | null =>
       verdictOverrides.has(page.id)
@@ -1979,6 +2009,7 @@ export function Lightbox({
       }
       return next ?? prev;
     });
+    setPendingPrimaryByGroup((prev) => prunePicks(prev, viewPages));
   }, [viewPages]);
 
   // Image edits (crop/rotate). The editor closes once the browser has drawn
@@ -2064,6 +2095,10 @@ export function Lightbox({
     [router, dropEditedImage],
   );
 
+  /** The page and version on screen, for when the data changes under them. */
+  const shownVersionRef = useRef<{ pageId: string; versionId: string } | null>(
+    null,
+  );
   // Sync the focused group's variant index to the focused page, so
   // navigating to a duplicate child of a group lands on that child's image.
   // Other groups keep whatever variant the user has scrolled them to.
@@ -2072,14 +2107,16 @@ export function Lightbox({
   useEffect(() => {
     if (!focusedItem || !focusedPage) return;
     const variants = itemVersions(focusedItem);
-    const targetId =
-      focusedPage.id === focusedItem.groupId
-        ? usedVersion(
-            focusedItem,
-            pendingPrimaryByGroup.get(focusedItem.groupId),
-            verdictOf,
-          ).id
-        : focusedPage.id;
+    const targetId = versionOnScreen(
+      focusedItem,
+      focusedPage,
+      shownVersionRef.current,
+      usedVersion(
+        focusedItem,
+        pendingPrimaryByGroup.get(focusedItem.groupId),
+        verdictOf,
+      ).id,
+    );
     const idx = variants.findIndex((v) => v.id === targetId);
     setVariantIdxByGroup((prev) => {
       const existing = prev.get(focusedItem.groupId);
@@ -2089,8 +2126,10 @@ export function Lightbox({
       next.set(focusedItem.groupId, want);
       return next;
     });
+    // The group's id changes under an open page when a render brings the
+    // version picked for it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewIndex]);
+  }, [viewIndex, focusedItem?.groupId]);
 
   useEffect(() => {
     setEditingVariant(null);
@@ -2132,6 +2171,13 @@ export function Lightbox({
   const focusedActiveVariant = focusedItem
     ? focusedVariants[focusedVariantIdx]
     : null;
+  // After the sync above has read what the last render showed.
+  useEffect(() => {
+    shownVersionRef.current =
+      focusedPage && focusedActiveVariant
+        ? { pageId: focusedPage.id, versionId: focusedActiveVariant.id }
+        : null;
+  }, [focusedPage, focusedActiveVariant]);
 
   // groupId is always the server primary's id (duplicates' duplicateOfId
   // points at the primary). For the focused group, look up the logical
@@ -2149,22 +2195,40 @@ export function Lightbox({
   const focusedActiveIsLogicalPrimary =
     focusedActiveVariant?.id === focusedLogicalPrimaryId;
 
-  const queueSwap = useCallback(
-    (variantId: string, groupId: string, serverPrimaryId: string) => {
-      const currentLogical =
-        pendingPrimaryByGroup.get(groupId) ?? serverPrimaryId;
-      if (variantId === currentLogical) return;
-      setPendingPrimaryByGroup((prev) => {
-        const next = new Map(prev);
-        if (variantId === serverPrimaryId) {
-          next.delete(groupId);
-        } else {
-          next.set(groupId, variantId);
-        }
-        return next;
-      });
+  /** Make `variant` the version the set uses: shown and saved at once. */
+  const chooseVersion = useCallback(
+    (variant: PageEntry, groupId: string) => {
+      const pick = pickVersion(pendingPrimaryByGroup, groupId, variant.id);
+      if (!pick) return;
+      setVerdictError(null);
+      setPendingPrimaryByGroup(pick.picks);
+      const failText = "Kunne ikke bytte versjon.";
+      const undo = () =>
+        setPendingPrimaryByGroup((prev) => undoPick(prev, groupId, pick));
+      saveBehind(
+        { kind: "version", keep: pick.keep, demote: pick.demote },
+        failText,
+        () => swapDuplicatePrimary(pick.keep, pick.demote),
+        undo,
+      );
+      // Back to a version that was put aside a moment ago: it still shows the
+      // verdict it had, which the server took away with its place.
+      const shown = verdictOf(variant);
+      if (
+        noteSetId &&
+        putAsideRef.current.has(variant.id) &&
+        (shown === "approved" || shown === "rescan")
+      ) {
+        saveBehind(
+          { kind: "verdicts", verdicts: [[variant.id, shown]] },
+          failText,
+          () => setPageVerdict(noteSetId, variant.id, shown),
+          undo,
+        );
+      }
+      putAsideRef.current.add(pick.demote);
     },
-    [pendingPrimaryByGroup],
+    [pendingPrimaryByGroup, verdictOf, noteSetId, saveBehind],
   );
 
   // A verdict never moves the lightbox: the reviewer sees it land on the page
@@ -2224,37 +2288,39 @@ export function Lightbox({
       if (!noteSetId && verdict === "ignored" && variant.id === focusedPage?.id) {
         setHeld({ page: withPageVerdict(variant, "ignored"), at: viewIndex });
       }
-      // Outside a set (the staging area) only ignoring exists.
-      const save = noteSetId
-        ? setPageVerdict(noteSetId, variant.id, verdict, useInstead)
-        : verdict === "ignored"
-          ? ignoreFile(variant.id)
-          : unignoreFile(variant.id);
-      if (noteSetId) {
-        verdictSavesRef.current.push({
-          ids: [variant.id, ...dropped.map(([id]) => id)],
-          save,
-        });
-      }
-      save.catch((err: unknown) => {
-        setVerdictOverrides((prev) => {
-          const next = new Map(prev).set(variant.id, before);
-          for (const [id, v] of dropped) next.set(id, v);
-          return next;
-        });
-        setVerdictError(
-          errorMessage(err, "Kunne ikke lagre"),
-        );
-      });
+      saveBehind(
+        {
+          kind: "verdicts",
+          verdicts: [
+            [variant.id, verdict],
+            ...dropped.map(([id]) => [id, null] as const),
+          ],
+          useInstead,
+        },
+        "Kunne ikke lagre vurderingen.",
+        // Outside a set (the staging area) only ignoring exists.
+        () =>
+          noteSetId
+            ? setPageVerdict(noteSetId, variant.id, verdict, useInstead)
+            : verdict === "ignored"
+              ? ignoreFile(variant.id)
+              : unignoreFile(variant.id),
+        () =>
+          setVerdictOverrides((prev) => {
+            const next = new Map(prev).set(variant.id, before);
+            for (const [id, v] of dropped) next.set(id, v);
+            return next;
+          }),
+      );
     },
-    [verdictOf, focusedPage?.id, viewIndex, noteSetId],
+    [verdictOf, focusedPage?.id, viewIndex, noteSetId, saveBehind],
   );
 
   /** Enter, N and I (and the buttons under the page); the rule is
    *  `nextVerdict` in lib/page-verdict.ts. */
   const handleVerdictKey = useCallback(
     (key: VerdictKey, variant: PageEntry) => {
-      if (!focusedItem || !focusedServerPrimaryId) return;
+      if (!focusedItem) return;
       // N marks the page, not one scan of it: on any version it goes to the
       // version the set uses (versionVerdict in lib/page-verdict.ts), and it
       // drops a pending "use this version", since none of them will do.
@@ -2265,7 +2331,7 @@ export function Lightbox({
         });
         if (next === undefined) return;
         if (next === "rescan") {
-          queueSwap(primary.id, focusedItem.groupId, focusedServerPrimaryId);
+          chooseVersion(primary, focusedItem.groupId);
         }
         applyVerdict(
           primary,
@@ -2296,15 +2362,11 @@ export function Lightbox({
         focusedItem.variants.some((v) => v.id === variant.id)
       ) {
         if (next === "approved") {
-          queueSwap(variant.id, focusedItem.groupId, focusedServerPrimaryId);
+          chooseVersion(variant, focusedItem.groupId);
         } else if (
           pendingPrimaryByGroup.get(focusedItem.groupId) === variant.id
         ) {
-          queueSwap(
-            focusedServerPrimaryId,
-            focusedItem.groupId,
-            focusedServerPrimaryId,
-          );
+          chooseVersion(focusedItem.page, focusedItem.groupId);
         }
       }
       if (next === undefined) return;
@@ -2314,11 +2376,7 @@ export function Lightbox({
       if (next === "ignored") {
         const pending = pendingPrimaryByGroup.get(focusedItem.groupId);
         if (pending === variant.id) {
-          queueSwap(
-            focusedServerPrimaryId,
-            focusedItem.groupId,
-            focusedServerPrimaryId,
-          );
+          chooseVersion(focusedItem.page, focusedItem.groupId);
         }
         useInstead =
           pending && pending !== variant.id
@@ -2340,11 +2398,10 @@ export function Lightbox({
     [
       focusedItem,
       focusedVariants,
-      focusedServerPrimaryId,
       focusedLogicalPrimaryId,
       verdictOf,
       noteSetId,
-      queueSwap,
+      chooseVersion,
       pendingPrimaryByGroup,
       applyVerdict,
       afterVerdictKey,
@@ -2363,34 +2420,12 @@ export function Lightbox({
   }, [saves]);
 
   const handleClose = useCallback(() => {
-    // Fire off any pending preference swaps. Each call covers one group:
-    // serverPrimary is the file to demote and intendedPrimary the one to
-    // promote. Fire-and-forget so closing feels instant. The swap does not
-    // revalidate the set page: six swaps on one close re-rendered it six
-    // times and held the web machine for over 10 s on 2026-12-17. The one
-    // refresh below, after every save and swap is in, shows the new state.
-    const swaps = [...pendingPrimaryByGroup].map(([serverPrimary, intendedPrimary]) =>
-      swapDuplicatePrimary(intendedPrimary, serverPrimary).catch((err) => {
-        console.error("Deferred duplicate swap failed:", err);
-      }),
-    );
+    // Verdicts and version picks are saved already, or on their way: the
+    // queue shows them on the page behind once this unmounts (`hold`).
+    putAsideRef.current = new Set();
     setPendingPrimaryByGroup(new Map());
-    const verdictSaves = verdictSavesRef.current;
-    verdictSavesRef.current = [];
-    if (verdictSaves.length > 0) {
-      handOffVerdicts?.({ verdicts: verdictOverrides, saves: verdictSaves });
-    }
-    if (saves) {
-      // The set page's queue counts them in "Lagrer …" and refreshes the
-      // page once when the last one is in.
-      for (const swap of swaps) saves.track("Kunne ikke bytte versjon.", swap);
-    } else if (verdictSaves.length > 0 || swaps.length > 0) {
-      void Promise.allSettled([...verdictSaves.map((s) => s.save), ...swaps]).then(() =>
-        router.refresh(),
-      );
-    }
     onClose();
-  }, [onClose, pendingPrimaryByGroup, router, handOffVerdicts, verdictOverrides, saves]);
+  }, [onClose]);
 
   // The voice list beside the page, for the handlers below. The host builds
   // the `voicePicker` object anew on every render, so they read the flag and
@@ -2886,7 +2921,10 @@ export function Lightbox({
               )}
               {focusedItem && (
                 <PageCard
-                  key={focusedItem.groupId}
+                  // Not the group's id: that changes when a render brings the
+                  // version picked for this page, and the card would start
+                  // over (menu closed, zoom lost) under the reviewer.
+                  key={focusedPage.id}
                   item={focusedItem}
                   variantIdx={focusedVariantIdx}
                   showRaw={showRaw}
@@ -2900,9 +2938,8 @@ export function Lightbox({
                   verdictError={verdictError}
                   onVerdictKey={handleVerdictKey}
                   onClearApproval={(variant) => applyVerdict(variant, null)}
-                  onQueueSwap={(variantId) =>
-                    focusedServerPrimaryId &&
-                    queueSwap(variantId, focusedItem.groupId, focusedServerPrimaryId)
+                  onUseVersion={(variant) =>
+                    chooseVersion(variant, focusedItem.groupId)
                   }
                   onUnlink={handleUnlink}
                   onPipelineRestart={onPipelineRestart}
@@ -2912,17 +2949,13 @@ export function Lightbox({
                     if (!editedImages.has(variant.id)) setEditingVariant(variant);
                   }}
                   onMove={
-                    onMovePage
-                      ? (variant) => {
-                          if (!moveOverLightbox) handleClose();
-                          onMovePage(variant.id);
-                        }
-                      : undefined
+                    onMovePage ? (variant) => onMovePage(variant.id) : undefined
                   }
                   onMoveToStaging={
                     onMovePageToStaging
                       ? (variant) => {
-                          handleClose();
+                          // The set goes with its last page: nothing to stay on.
+                          if (items.length === 1) handleClose();
                           onMovePageToStaging(variant.id);
                         }
                       : undefined

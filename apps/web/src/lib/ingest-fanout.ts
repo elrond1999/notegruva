@@ -95,6 +95,28 @@ export function fanOutClaims(fanoutUrl: string, noteSetId: string, n: number): v
   }
 }
 
+/** A worker that has not answered a ready-check poke by now did not get it. */
+const POKE_TIMEOUT_MS = 30_000
+
+/**
+ * One claim request whose answer matters: did a worker take it? Unlike the
+ * burst above, a ready-check poke starts no drain, so the worker answers at
+ * once. False when the request failed, timed out, or met a stopping machine.
+ */
+export async function pokeClaim(fanoutUrl: string, noteSetId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${fanoutUrl}/api/ingest/claim`, {
+      method: "POST",
+      headers: claimHeaders(),
+      body: JSON.stringify({ noteSetId }),
+      signal: AbortSignal.timeout(POKE_TIMEOUT_MS),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 /**
  * Pre-warm the worker fleet while an upload is still in flight, so the real
  * claim burst (fired once pages land) hits already-running machines instead of

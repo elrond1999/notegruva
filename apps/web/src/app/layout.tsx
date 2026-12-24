@@ -21,6 +21,7 @@ import { HeaderStats } from "./_components/header-stats";
 import { NO_HEADER_STATS } from "./_components/header-stats-model";
 import { readHeaderStats } from "../lib/note-set-count";
 import { ColdStartGuard } from "./_components/cold-start-guard";
+import { SaveQueueHost } from "./_components/save-queue-host";
 import { ScrollReset } from "./_components/scroll-reset";
 import { ServiceWorkerRegister } from "./_components/service-worker-register";
 import { ThemeProvider } from "./theme-provider";
@@ -71,10 +72,16 @@ export default async function RootLayout({
   // and "none" the invitation message or demo offer. The header (with sign-out)
   // renders in every signed-in state so users are never trapped.
   const orgCtx = user ? await resolveOrgContext() : null;
-  // Only directors may take a set out of the Styreportalen queue; members see it.
-  const director = orgCtx?.status === "ok" ? await isDirector() : false;
-  const unsorted = orgCtx?.status === "ok" ? await countUnsortedPages(orgCtx.orgId) : 0;
-  const headerStats = orgCtx?.status === "ok" ? await readHeaderStats(orgCtx.orgId) : NO_HEADER_STATS;
+  // Read side by side: every page load waits for the slowest, not for the sum.
+  const [director, unsorted, headerStats] =
+    orgCtx?.status === "ok"
+      ? await Promise.all([
+          // Only directors may take a set out of the Styreportalen queue; members see it.
+          isDirector(),
+          countUnsortedPages(orgCtx.orgId),
+          readHeaderStats(orgCtx.orgId),
+        ])
+      : [false, 0, NO_HEADER_STATS];
   // Before an org is chosen, invitations waiting for the person are listed
   // above the picker or the demo offer (UC-7b), so someone invited who signed
   // in without the email's link is not offered only a demo.
@@ -108,6 +115,7 @@ export default async function RootLayout({
               <Flex align="center" gap="3" style={{ marginLeft: "auto" }}>
                 {orgCtx?.status === "ok" ? (
                   <>
+                    <SaveQueueHost />
                     {/* Files arriving, sets being read and the Styreportalen
                         queue, in one place on every page. */}
                     <ActivityPill canCancel={director} />

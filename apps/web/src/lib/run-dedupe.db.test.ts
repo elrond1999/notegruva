@@ -1,21 +1,27 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { files, stageRuns } from "../db/schema.js"
+import type { SetDraft } from "./set-draft.js"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb, seedNoteSet, seedFile } from "../test/db.js"
 
 // Only the dedupe stage is under test here.
-// Analyze is stubbed, but for the one step of it these tests lean on: after
+// Analyze is stubbed, but for the two steps of it these tests lean on: after
 // voice dedupe, the last pass that pairs scans, a page left in use forgets
-// its hand-over (lib/hand-over.ts).
+// its hand-over (lib/hand-over.ts), and then the draft is stored.
 vi.mock("@/lib/run-analyze", () => ({
-  runAnalyze: vi.fn(async (noteSetId: string) => {
+  runAnalyze: vi.fn(async (draft: SetDraft) => {
     const { forgetHandOvers } = await import("@/lib/hand-over")
-    await forgetHandOvers(noteSetId)
+    const { commitDraft } = await import("@/lib/commit-draft")
+    forgetHandOvers(draft)
+    const run = await connectTestDb().query.stageRuns.findFirst({
+      where: and(eq(stageRuns.noteSetId, draft.noteSetId), eq(stageRuns.stage, "dedupe")),
+    })
+    return commitDraft(draft, run?.id ?? "", async () => {})
   }),
 }))
 
 const { runDedupe } = await import("./run-dedupe.js")
-const { resetNoteSetAnalysis } = await import("./note-set-ready.js")
+const { dropLastRun } = await import("./note-set-ready.js")
 const { promoteVersion, setPageVerdict } = await import("./page-review.js")
 
 const OCR = "Trumpet 2 in Bb, the same page scanned twice, with enough words to compare"
@@ -48,7 +54,7 @@ describe.skipIf(!hasTestDb)("a re-run and a member's ignore", () => {
 
   /** What "Kjør på nytt" does before the pipeline picks the set up again. */
   async function rerun(noteSetId: string) {
-    await resetNoteSetAnalysis(noteSetId)
+    await dropLastRun(noteSetId)
     await connectTestDb().insert(stageRuns).values({
       id: `dedupe-${noteSetId}-${Date.now()}`,
       stage: "dedupe",
@@ -150,6 +156,24 @@ describe.skipIf(!hasTestDb)("a re-run and a member's ignore", () => {
 
       expect(await read(approved)).toMatchObject({ duplicateOfId: null, pageApprovedBy: "a@x.no" })
       expect(await read(other)).toMatchObject({ duplicateOfId: approved })
+    }
+  })
+
+  it("keeps the version a member picked in use, whichever id sorts first", async () => {
+    const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
+    const [first, second] = [await seedPage(noteSetId), await seedPage(noteSetId)].sort()
+    await rerun(noteSetId)
+    for (const [picked, other] of [
+      [second, first],
+      [first, second],
+    ]) {
+      await connectTestDb().transaction((tx) => promoteVersion(tx, picked, other))
+
+      await rerun(noteSetId)
+
+      expect(await read(picked)).toMatchObject({ duplicateOfId: null })
+      expect((await read(picked)).versionPickedAt).not.toBeNull()
+      expect(await read(other)).toMatchObject({ duplicateOfId: picked, versionPickedAt: null })
     }
   })
 
@@ -266,7 +290,7 @@ describe.skipIf(!hasTestDb)("a re-run and a member's ignore", () => {
       .where(eq(files.noteSetId, noteSetId))
     await setPageVerdict({ noteSetId, fileId: page, verdict: "ignored", by: null })
 
-    await resetNoteSetAnalysis(noteSetId)
+    await rerun(noteSetId)
 
     expect((await read(page)).assignedInstrument).toEqual(TRUMPET)
     expect((await read(other)).assignedInstrument).toBeNull()

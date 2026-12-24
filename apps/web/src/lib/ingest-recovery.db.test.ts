@@ -18,7 +18,7 @@ vi.mock("@/lib/run-dedupe", () => ({ runDedupe }))
 // The sweep's kicks would fan out claims to real workers.
 const kickProcessing = vi.fn(async () => ({ mode: "idle" as const, pending: 0 }))
 const kickReadyCheck = vi.fn()
-vi.mock("@/lib/ingest-kick", () => ({ kickProcessing, kickReadyCheck }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickProcessing, kickReadyCheck }))
 
 const { drainQueue } = await import("./ingest-queue.js")
 const { startPipelineIfReady, isDeadRun, PHASE2_STALE_MS, __clearSettleTimersForTests } =

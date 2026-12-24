@@ -60,15 +60,6 @@ export async function unreadPages(orgId: string): Promise<UnreadPages> {
   return { ids: rows.map((r) => r.id), shown: of(0), copies: of(1), ignored: of(2) }
 }
 
-/** Pages waiting in the whole queue, in any batch of any org. */
-export async function waitingInQueue(): Promise<number> {
-  const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(omrJobs)
-    .where(or(eq(omrJobs.status, "pending"), eq(omrJobs.status, "claimed")))
-  return row?.n ?? 0
-}
-
 /** Queue pages for reading alone. Returns how many were added. */
 export async function queueForReading(ids: string[]): Promise<number> {
   return (await queueOmrJobs(READ_ALL_BATCH, ids)).length

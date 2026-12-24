@@ -164,13 +164,16 @@ DB tests. A static `import` of `@/lib/auth` or `@/lib/org-plan` (which imports
 auth) there drags the WorkOS/Next session layer in, and vitest dies with
 `Cannot find module '…/next/cache'` from `@workos-inc/authkit-nextjs`. Do what
 `batch-notify.ts` and `placeUnsortedPages` do: `await import("@/lib/org-plan")`
-inside the function that needs it. The same goes for `@/lib/ingest-kick` from
+inside the function that needs it. That counts for a module that reaches it too:
+`edition-split.ts` loads `note-set-split.ts` only when an edition is about to
+move, inside its `try`. Loaded on every run, it broke 8 `ingest-queue` tests with
+nothing to split (2026-12-23). The same goes for `@/lib/ingest-kick` from
 a module the ready-check imports (a cycle): import it lazily, as
 `note-set-merge.ts` and `ingest-grouping.ts` do.
 
 ## Heavy work never runs on the web machine
 
-A server action or route in `apps/web` runs on the small `web` machine. It may write rows and do one light sharp edit, never OCR, a vision call, orient/clean or Phase 2, not even as an un-awaited promise (that still runs there). Send pages to the queue (`kickProcessing`) and Phase 2 to a worker (`kickReadyCheck`); never call `checkNoteSetReady`, `startNoteSetPipeline`, `processAndStore` or `executeExtractStage` from web code. To read pages again in a special way, set `files.rerun_mode` with `queuePagesForRerun` (`lib/rerun-pages.ts`) and teach `processClaimedFile` (`lib/ingest-queue.ts`) the mode. docs/spec.md *Fast requests on the web machine* has the rule and the 2026-11-13 incident.
+A server action or route in `apps/web` runs on the small `web` machine. It may write rows and do one light sharp edit, never OCR, a vision call, orient/clean or Phase 2, not even as an un-awaited promise (that still runs there). Send pages to the queue (`kickProcessing`) and Phase 2 to a worker (`kickReadyCheck`); never call `checkNoteSetReady`, `startNoteSetPipeline`, `processAndStore` or `executeExtractStage` from web code. A poke can get lost on its way to a worker, so never let work depend on one: write the state to the database first, so that an idle worker can find it (`lib/waiting-sets.ts`, wired as `startWaiting` in `worker-tick.ts`) and the recovery sweep is only the last resort. To read pages again in a special way, set `files.rerun_mode` with `queuePagesForRerun` (`lib/rerun-pages.ts`) and teach `processClaimedFile` (`lib/ingest-queue.ts`) the mode. docs/spec.md *Fast requests on the web machine* has the rule and the 2026-11-13 incident.
 
 ## Database schema changes
 
@@ -211,6 +214,12 @@ to check). A column on one of those goes in `instrumentation.ts` only: a
 migration file would run before the table exists and fail with `42P01`, which
 the harness does not tolerate. Also add a new table to `resetDb()`'s
 `TRUNCATE` in `src/test/db.ts` when a DB test writes it.
+
+### A seeded blob URL decides which storage is read
+
+`detectModeFromUrl` takes only `local:///...` as local; any other URL means S3. A DB test that sets
+`cleanedBlobUrl: "/blob/x"` and then reads a blob gets nothing, with no error where the reader treats a
+missing blob as "not read" (`readBarFacts`, 2026-12-19). Use `"local:///x"`.
 
 ### A mocked portal call that never answers hangs every later DB test
 
@@ -288,6 +297,29 @@ it that code has to keep fresh:
 
 See `docs/spec.md`, *Note set status*.
 
+## Phase 2 works on a draft
+
+Since December 2026 dedupe, analyze and voice dedupe write no row of `files` or
+`note_sets` while they run. They change a `SetDraft` in memory (`lib/set-draft.ts`), and
+`commitDraft` (`lib/commit-draft.ts`) stores it once, at the end, so a member can review
+the set while it is analyzed again. When you change a stage:
+
+- **Read and write `draft.pages`, never the tables.** A query on `files` inside a run sees
+  the last result, not this run's. A new column that a stage sets goes into
+  `DRAFT_COLUMNS`, into `clearAutomaticValues` when a new run must start without it, and
+  into `mergePage` (`lib/set-draft-merge.ts`).
+- **Say what happens when a person changed the value during the run.** The default is that
+  the person wins. The rules are pure, with one test per rule in `set-draft-merge.test.ts`.
+- **A person's choice that must survive a re-run needs its own column.** "Bruk denne" was
+  only a duplicate link before, so each re-run lost it. It is `files.version_picked_at` now.
+- **Do not move `files.updated_at` for a value that is not the image.** It is the version in
+  the image's address: moving it makes every open lightbox load all its images again.
+- **Code that asks "is there a result to show" reads `note_sets.analyzed_at`**, not
+  `pipeline_status`. The status says only what the machines are doing now.
+- **Stop a run with `queueAnalysis` or `dropLastRun`.** Both delete the run's stage rows, and
+  `commitDraft` stores nothing when its own row is gone. No signal has to reach the
+  machine that runs it.
+
 ## A voice counts only on an instrument page, and duplicate links do not survive a re-run
 
 Two facts about Phase 2 that caused a production bug (2026-11-11, `lib/voice-unassigned.ts`):
@@ -299,9 +331,9 @@ Two facts about Phase 2 that caused a production bug (2026-11-11, `lib/voice-una
   empty after `unassignVoicePage`): `categoryRulesOutVoice` is the check, and
   `persistAnalyzeResults` uses it. A voice stored there is invisible to the director but
   can hide a newer scan as its duplicate and make the voice show as missing.
-- **`resetNoteSetAnalysis` and the re-extract route clear the duplicate links before
-  `run-dedupe.ts` runs** (`clearDuplicateLinks` in `note-set-ready.ts`). The dedupe sort
-  therefore cannot know which copies were a page's older versions. A rule that needs "was
+- **Every run clears the duplicate links on its draft before `run-dedupe.ts` compares
+  the pages** (`clearAutomaticValues` in `set-draft.ts`; the stored rows keep theirs until
+  the run is done, see *Phase 2 works on a draft*). The dedupe sort therefore cannot know which copies were a page's older versions. A rule that needs "was
   already there" has to use time, and `lib/later-scan.ts` is the one place for it: a mark
   a person put on the page has a stamp (`markedAtMs`: `files.rescan_requested_at` for
   "Trenger ny skann", `files.voice_unassigned_at` for off its voice), and each copy's

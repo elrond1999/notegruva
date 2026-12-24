@@ -2,7 +2,7 @@ import { cleanOcrCreditNames } from "../../credit-names.js"
 import Anthropic from "@anthropic-ai/sdk"
 import { recordLlmCall } from "@notegruva/telemetry"
 import { aiAllowed } from "@notegruva/vlm"
-import type { Clef, Credits, PageType, InstrumentGroupKey, InstrumentEntry, TurnedLine } from "@notegruva/parser"
+import type { Clef, Credits, FlexPart, PageType, InstrumentGroupKey, InstrumentEntry, TurnedLine } from "@notegruva/parser"
 import {
   barNumberHint,
   footerPageNumber,
@@ -554,16 +554,29 @@ function isPartOfLabel(part: string[], whole: string[]): boolean {
  * names are in one other shared part of the set in the same order, and the
  * voice number is the same. A plain "Bassoon" page never moves: the set can
  * have a bassoon part of its own.
+ *
+ * Two pages that print different flex parts are two sheets: "C Trombone /
+ * Baritone 1", Part 3, is no scan of "C Trombone / Baritone 2, String Bass",
+ * Part 4. `parts` holds what each page prints, by file id.
  */
-export function foldPartialSharedParts(pages: AnalyzePageResult[]): AnalyzePageResult[] {
+export function foldPartialSharedParts(
+  pages: AnalyzePageResult[],
+  parts: ReadonlyMap<string, FlexPart | undefined> = new Map(),
+): AnalyzePageResult[] {
   const shared = pages.filter((p) => p.pageType === "instrument" && isSharedPart(p.instrument))
   if (shared.length < 2) return pages
   return pages.map((page) => {
     if (!shared.includes(page)) return page
     const names = sharedPartNames(page.instrument)
+    const part = parts.get(page.fileId)
+    const samePart = (o: AnalyzePageResult) => {
+      const other = parts.get(o.fileId)
+      return !part || !other || part === other
+    }
     const fuller = shared.filter(
       (o) =>
         o.voice === page.voice &&
+        samePart(o) &&
         (!o.key || !page.key || o.key === page.key) &&
         isPartOfLabel(names, sharedPartNames(o.instrument)),
     )
@@ -826,23 +839,98 @@ function completeSheetBacks(
  *
  * A real voice number comes with its lower voices on the same list ("Horn
  * 1", "Horn 2", "Horn 3"). So an entry whose voice (2 or more) is only a
- * bare trailing digit, with no lower voice of the same instrument on the
- * page, is read as the unnumbered part (voice 1). Ordinals and Roman
- * numerals ("3rd Trombone", "Trombone III") are left alone.
+ * bare trailing digit, with no lower voice of the same instrument beside it,
+ * is read as the unnumbered part (voice 1). So is a digit with a colon right
+ * after the label ("Tbn. 2:52 b"): that is how OCR reads a bass clef. Ordinals
+ * and Roman numerals ("3rd Trombone", "Trombone III") are left alone.
+ *
+ * On a score page (`isScore`), "beside it" is the same row of staves. Such a
+ * page often prints two rows under each other, and the trombone of the other
+ * row is this trombone again, not a lower voice of it ("Tbn.  2" over "Tbn.
+ * 6 D", *New kids on the block*, 2026-12-23).
  */
-export function dropStrayScoreVoices(entries: InstrumentEntry[]): InstrumentEntry[] {
+export function dropStrayScoreVoices(entries: InstrumentEntry[], isScore = false): InstrumentEntry[] {
+  return (isScore ? staffRows(entries) : [entries]).flatMap((row) =>
+    row.map((entry) => {
+      if (entry.voice < 2 || strayDigit(entry) !== entry.voice) return entry
+      // A solo voice (SOLO_VOICE, 0) counts as lower: "Solo Cornet" then
+      // "Cornet 2" is a real second cornet.
+      const hasLowerVoice = row.some((other) => other.name === entry.name && other.voice < entry.voice)
+      return hasLowerVoice ? entry : { ...entry, voice: 1 }
+    }),
+  )
+}
+
+/** The digit of a label that can be a time signature or a clef. */
+function strayDigit(entry: InstrumentEntry): number | null {
+  // A digit glued to a letter ("Clarinet in B3") is the label's own voice.
+  const trailing = /(?:^|\s)(\d)\s*$/.exec(entry.raw)
+  // "Percussion 2:" heads its equipment on a list, and has no bass clef.
+  const clef = getInstrumentGroup(entry.name) === "slagverk" ? null : /^\D*\s(\d)\s*:/.exec(entry.raw)
+  const digit = trailing?.[1] ?? clef?.[1]
+  return digit === undefined ? null : Number(digit)
+}
+
+/** Instruments written at concert pitch: a lone letter after the name is no key. */
+const CONCERT_PITCH = new Set([
+  "flute", "piccolo", "oboe", "bassoon", "trombone", "bass trombone", "euphonium", "baritone",
+])
+
+/**
+ * Drop what OCR read off the staff after a score's label: "Horn in F 6",
+ * "Cornet in Bb 6", "Percussion HH", "Flute O" (*New kids on the block*,
+ * 2026-12-23). The label is the voice's name on the set's page.
+ *
+ * Only whole words at the end go: a digit that is no voice of this label, a
+ * bass clef read as "2:", and the letters a clef or a note head is read as.
+ * After an instrument at concert pitch any lone letter A to G goes too, with
+ * the key it gave: "Fl. D" on one page made the expected flute a flute in D,
+ * and the real flute page got a second row.
+ */
+export function trimStaffNoise(entries: InstrumentEntry[]): InstrumentEntry[] {
   return entries.map((entry) => {
-    if (entry.voice < 2) return entry
-    // A digit glued to a letter ("Clarinet in B3") is the label's own voice.
-    const trailing = /(?:^|\s)(\d)\s*$/.exec(entry.raw)
-    if (!trailing || Number(trailing[1]) !== entry.voice) return entry
-    // A solo voice (SOLO_VOICE, 0) counts as lower: "Solo Cornet" then
-    // "Cornet 2" is a real second cornet.
-    const hasLowerVoice = entries.some(
-      (other) => other !== entry && other.name === entry.name && other.voice < entry.voice,
-    )
-    return hasLowerVoice ? entry : { ...entry, voice: 1 }
+    const voices = new Set(entries.flatMap((e) => (e.raw === entry.raw ? [String(e.voice)] : [])))
+    const isPercussion = getInstrumentGroup(entry.name) === "slagverk"
+    const noKey = isPercussion || CONCERT_PITCH.has(entry.name)
+    const words = entry.raw.trim().split(/\s+/)
+    let key = entry.key
+    while (words.length > 1) {
+      const last = words[words.length - 1]
+      const before = words[words.length - 2]
+      // "Horn 1 & 2", "Trombone 1 - 2", "Horn in F": the word belongs to the label.
+      if (/^(?:in|&|\+|-|og|and)$|[,/&-]$/i.test(before)) break
+      const letter = /^([A-G]):?$/.exec(last)?.[1]
+      const isNoise =
+        (/^\d{1,2}$/.test(last) && !voices.has(last)) ||
+        (/^\d:$/.test(last) && !isPercussion && (!voices.has(last[0]) || before === last[0])) ||
+        /^(?:H|HH|HE|O|[a-ho])$/.test(last) ||
+        (letter !== undefined && noKey)
+      if (!isNoise) break
+      if (letter !== undefined && key === letter) key = ""
+      words.pop()
+    }
+    const raw = words.join(" ")
+    return raw === entry.raw.trim().replace(/\s+/g, " ") ? entry : { ...entry, raw, key }
   })
+}
+
+/** How many instruments every row of staves must share to count as a row. */
+const MIN_ROW_REPEATS = 3
+
+/**
+ * The rows of staves on a score page. Every row starts with the same staff, so
+ * a new one starts where the first instrument comes back after another one. An
+ * instrument can come back within one row too ("Horn 1", "Flute", "Horn 2"),
+ * so the page counts as rows only when each of them repeats three instruments.
+ */
+function staffRows(entries: InstrumentEntry[]): InstrumentEntry[][] {
+  const starts = entries.flatMap((e, i) =>
+    i === 0 || (e.name === entries[0].name && entries[i - 1].name !== e.name) ? [i] : [],
+  )
+  const rows = starts.map((start, i) => entries.slice(start, starts[i + 1]))
+  const first = new Set(rows[0]?.map((e) => e.name))
+  const repeats = rows.every((row) => new Set(row.flatMap((e) => (first.has(e.name) ? [e.name] : []))).size >= MIN_ROW_REPEATS)
+  return repeats ? rows : [entries]
 }
 
 /**
@@ -1062,7 +1150,8 @@ async function runHeuristicClassification(
         arrangers: cleanOcrCreditNames(r.parseResult.credits.arrangers),
       }
     })
-  const pages = separateEquipmentParts(foldPartialSharedParts(readPages), percussionLabels)
+  const printedParts = new Map(parseOutput.results.map((r) => [r.fileId, r.parseResult.flexPart]))
+  const pages = separateEquipmentParts(foldPartialSharedParts(readPages, printedParts), percussionLabels)
 
   // Single-cover invariant: a note set has exactly one cover page. When
   // multiple pages get classified as cover — typically when an actual
@@ -1140,7 +1229,8 @@ async function runHeuristicClassification(
     if (!pageResult || !listsVoices) continue
     const entrySource: "overview" | "cover" = pageType === "cover" ? "cover" : "overview"
     const pageEntries = foldPercussionSubInstruments(r.parseResult.instruments)
-    for (const inst of entrySource === "overview" ? dropStrayScoreVoices(pageEntries) : pageEntries) {
+    const voiceEntries = entrySource === "overview" ? dropStrayScoreVoices(pageEntries, pageType === "score") : pageEntries
+    for (const inst of pageType === "score" ? trimStaffNoise(voiceEntries) : voiceEntries) {
       // The parser's page-clef fallback stamps the page's template-detected
       // clef onto a single parsed instrument entry. That's correct for part
       // pages where the staff IS the entry, but on cover pages the parsed

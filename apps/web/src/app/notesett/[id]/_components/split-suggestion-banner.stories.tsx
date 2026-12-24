@@ -35,6 +35,23 @@ export const ThreePiecesOneUntitled: StoryFn = () => (
   />
 )
 
+/** Three editions of one song: the ordinary one stays, also when it is not the largest. */
+export const Editions: StoryFn = () => (
+  <SplitSuggestionBanner
+    pieces={[
+      { title: "Loch Lomond", pageCount: 25, edition: "ordinary" },
+      { title: "Loch Lomond", pageCount: 30, edition: "flex" },
+      { title: "Loch Lomond", pageCount: 24, edition: "third" },
+    ]}
+    busy={false}
+    disabledReason={null}
+    error={null}
+    onSplit={noop}
+    onReview={noop}
+    onDismiss={noop}
+  />
+)
+
 export const Splitting: StoryFn = () => (
   <SplitSuggestionBanner
     pieces={twoPieces}

@@ -3,6 +3,7 @@
 import { useMemo, useRef, type ReactNode } from "react"
 import { gatherCount, gatherIntoSet } from "@/app/gather/actions"
 import type { GatherLine } from "@/lib/text-gather-types"
+import { afterSaves } from "./use-save-queue"
 import { TextGatherContext, type Gathered, type TextGatherHost } from "./use-text-gather"
 
 /** Lets the lightboxes inside gather pages by a line of text, with the real
@@ -32,7 +33,7 @@ export function TextGatherProvider({
               return res.ok ? ((await res.json()) as GatherLine[]) : []
             },
             count: (fileId, texts) => gatherCount(fileId, onSet, texts),
-            gather: (request) => gatherIntoSet(onSet, request),
+            gather: (request) => afterSaves(() => gatherIntoSet(onSet, request)),
             onGathered: (result) => onGatheredRef.current(result),
           }
         : null,

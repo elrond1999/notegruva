@@ -89,7 +89,7 @@ An org's text (see *Model vendors get text, never a page*) goes to an AI model v
 
 Reading the notes on a page costs machine time and is new, so it runs only for an org with the `music` feature flag (on WorkOS's *Feature Flags* page, see *Organization feature flags*). The owner sets it. The reader is homr, on our own machine (`docs/spec/architecture.md`, *OMR service*). It is no AI vendor: no page leaves our machines, and the `ai` flag has nothing to do with it.
 
-**What the flag gates.** The music pass after a batch is grouped, the pages it places or moves and the suggestions it makes (*Batch ingestion* → *Matching by music*). Without the flag no page is read, no bar facts are stored, no page is placed by music and no music suggestion is made or shown. The staff width of a page is measured for every org: it is our own pixel code, costs 0.14 s a page and shows nothing.
+**What the flag gates.** The music pass after a batch is grouped, the reading of two voices of each analyzed set, the pages music places or moves and the suggestions it makes (*Batch ingestion* → *Matching by music*). Without the flag no page is read, no bar facts are stored, no page is placed by music and no music suggestion is made or shown. The staff width of a page is measured for every org: it is our own pixel code, costs 0.14 s a page and shows nothing.
 
 **How it is enforced.** The pass asks `orgHasFeature(orgId, "music")` before it queues anything, and `loadStaged` asks again before it shows a stored match, so a flag that is removed hides the suggestions within a minute. Pages already placed stay where they are. The flag has no `scope`: nothing below the web app asks about it.
 

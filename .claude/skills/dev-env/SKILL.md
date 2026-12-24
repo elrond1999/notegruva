@@ -74,6 +74,25 @@ before the first commit, or start with `git reset -q` and `git add` only that co
 paths (`git add -A <path>` for a removed file). Wrong split and nothing pushed: `git reset
 --soft <base>`, `git reset -q`, add per commit, and reuse each message with `git commit -C <old sha>`.
 
+**Leaving one layer out of a stack** (2026-12-22: PR 86 skipped, 87 stood on it). The layers below merge as
+they are. For the one above:
+
+- `git rebase --onto <layer below the skipped one> <skipped layer> <upper>`. See the conflicts first, with
+  nothing touched: `git merge-tree --write-tree --name-only --merge-base <skipped> <below> <upper>`.
+  `git checkout --conflict=diff3 -- <file>` shows what the upper layer itself changed.
+- Files only the skipped layer has come back as "deleted by us": remove them. Then search the code, skills, both
+  documents and the upper layer's change folder for the skipped feature. Its delta, decisions and tasks can
+  name it, and so can the PR text and the screenshots. `check-delta.py --applied` proves the rest still fits.
+- Run the tests on this version: the upper layer never ran without the skipped one before.
+- When the lower layers are on `main`, rebase once more, onto `origin/main`. It is a pushed branch, so the
+  force-push needs the owner's OK. Write down what the skipped layer needs if it comes back.
+- Point the PR at `main` (`gh pr edit <n> --base main`) before the push, not after. A push while the PR conflicts
+  with its old base starts no checks, and a new base starts none either. The PR then says `CLEAN` with no check
+  run at all, so look at `gh pr checks <n>` before merging. The next push starts them.
+
+Before merging PRs whose checks ran on an older `main`, test them together: `git switch --detach origin/main`,
+`git merge --no-edit origin/<top branch>`, build, type check, tests. Then switch back; nothing is pushed.
+
 **"Merged" on GitHub does not mean "on `main`" for a stacked PR.** PR 13 was based on PR 12's
 branch and was merged into that branch five minutes after PR 12 went to `main` (2026-12-10), so
 GitHub said merged while none of its code was on `main`. After merging the lower PR, run
@@ -353,6 +372,18 @@ answer, not a bug. Driving it like a printer → `.claude/skills/validate-sftp-i
 
 ## Running the production server file (`server.ts`) without touching production
 
+**As a `web` machine: `.claude/skills/dev-env/local-web.sh [--slow] ['<command, uses $BASE>']`** (2026-12-22).
+It starts its own throwaway Postgres, boots `server.ts` with made-up WorkOS values, prints when
+`/api/health/ready` says yes and how fast the first requests are, runs the command, and stops everything. It
+aborts unless the boot log says local Postgres. Signed out, so pages answer 307. To see the login cookies in
+that 307, send `sec-fetch-dest: document` and `accept: text/html`; without them WorkOS sets none.
+
+**After an edit of `server.ts`, run `.claude/skills/dev-env/check-server-types.sh`.** `tsc --noEmit` and CI
+leave that file out. On 2026-12-22 it reports one old error (`startMachineLifetime(process.env, …)`, TS2559),
+harmless at run time.
+
+By hand, for another role:
+
 To prove how a machine starts and stops (2026-11-24, the max-lifetime stop). Next loads
 `.env.local` in production mode too, and that file holds the production database, so a
 boot would run the schema sync and the sync queue there. After `next build`, from `apps/web`:
@@ -374,6 +405,36 @@ fly deploy --app notegruva-elrond1999 --config fly.staging.toml \
   --max-concurrent 1 --ha=false
 curl -fsS https://notegruva-elrond1999.fly.dev/api/health/db
 ```
+
+**What Fly does with web machines** (tried on a throwaway app, 2026-12-22; its docs do not say):
+
+- A rolling deploy updates a stopped machine at the same time as the running one, whatever
+  `--max-concurrent` says. Blue-green starts a new machine for the stopped one too, and autostop
+  stops one of them again later.
+- In blue-green the old and the new machines both answer for about 10 s, request by request, also on
+  one HTTP/2 connection.
+- A release that never passes its check: exit 1 after about 5 min, new machines removed, old ones kept.
+- A request that wakes a machine is held until the machine's check passes. The check runs several times a
+  second then, not every `interval`.
+- `fly-replay: elsewhere=true` wakes a sleeping machine (9 s). `instance=<id>` of a machine that is gone gives
+  up after `timeout`.
+
+To try such a thing again, use `fly-trial/` beside this file. It makes an app on Fly, so ask first. Copy the
+folder to the scratchpad and run `bash up.sh` there: a stand-in server (`server.js`: listens after 6 s, ready
+after 14 s, `/ready`, `/alive`, a file per version), two `web` and two `worker` machines, and a machine to run
+the probes on. Then:
+
+- `bash ids.sh`: the machines with group, state and image. Stop one per group for the state production is in.
+- `echo v2 > version.txt; bash deploy-bluegreen.sh`: the deploy `fly-deploy.yml` does.
+- `bash remote.sh probe.mjs <url>/ 110`: a request every 250 ms; lists slow and failed ones. Start it in the
+  background before the deploy.
+- `bash remote.sh tabs.mjs <url> 110 yes|no`: opens pages like a browser, with or without the page cookie,
+  and counts missing files.
+- `bash remote.sh cold.mjs <url>/`: a first visit while every web machine sleeps.
+
+Run the probes with `remote.sh`, not from the laptop: about 35 new connections a second got the laptop's
+address blocked for that app. The scripts are the ones used on 2026-12-22, except `up.sh`, which puts the
+set-up commands of that day in one file and has not been run as a whole. Destroy the app after.
 
 **Images from the real (private) bucket in a throwaway run** (2026-12-14, to check signed image links): seed with `DEFAULT_STORAGE_MODE=remote BLOB_PATH_PREFIX=<test prefix>` and the AWS vars from `.env.local`, and start the app with the same two; `seed-fake-upload-set.mts` then puts its blank pages in the bucket under that prefix, not `production`. Load the AWS vars in a bash script with `set -a; eval "$(grep -E '^(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|S3_BUCKET|S3_REGION)=' .env.local)"; set +a`: macOS bash 3.2 silently loads nothing from `source <(...)`, and the S3 client then fails with "Resolved credential object is not valid".
 
@@ -566,6 +627,12 @@ already serves the edits, so check against it (`find` in the Chrome tools
 reports a link's `href`, which is faster than a screenshot for "does the button
 go where it should"), leave it running, and skip the `rm -rf apps/web/.next`
 half of the backend skill's rebuild rule.
+
+**Does an action load the page twice?** Signed in on localhost, open the network list, do the
+action once, and count: the action is one `POST` to the page's own address, and each extra load is
+a `GET` of the same address with `_rsc=` in it. An action that calls `revalidatePath` should have
+the `POST` and no such `GET`. Written 2026-12-22 from the code (staging area, **Analyser på nytt**),
+not run yet: that session only had the built-in pane, which has no localhost session.
 
 ## Headless smoke check against a production build
 

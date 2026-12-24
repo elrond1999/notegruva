@@ -2,10 +2,12 @@ import { db } from "@/db/index"
 import { files, noteSets } from "@/db/schema"
 import { getStorage } from "@/lib/storage"
 import { drainQueue } from "@/lib/ingest-queue"
-import { computeFanoutWidth, fanOutClaims, getFanoutUrl, maxFleet, warmWorkers } from "@/lib/ingest-fanout"
+import { computeFanoutWidth, fanOutClaims, getFanoutUrl, maxFleet, pokeClaim, warmWorkers } from "@/lib/ingest-fanout"
 import { getFleetScaler } from "@/lib/fleet-scale"
 import { ephemeralWorkerMode, getEphemeralFleet } from "@/lib/ephemeral-workers"
 import { checkNoteSetReady } from "@/lib/note-set-ready"
+import { wakeForReadyCheck } from "@/lib/ready-check-wake"
+import { findWaitingSets, WAITING_SET_MS } from "@/lib/waiting-sets"
 import { logger } from "@/lib/log"
 import { and, eq, sql } from "drizzle-orm"
 
@@ -147,10 +149,10 @@ async function runLocalDrain(noteSetId: string, orgId: string): Promise<void> {
 
 /**
  * Re-run a note set's ready-check where Phase 2 belongs. In prod that is a
- * worker, not the small web machine: one claim poke finds nothing to drain and
- * runs the ready-check, exactly as the last drain of an upload would. Used
- * when an SFTP batch closes long after its pages were processed, so no drain
- * is left to trigger it. In dev it simply runs here.
+ * worker, not the small web machine: make sure one runs and poke it
+ * (lib/ready-check-wake.ts). The poke finds nothing to drain and runs the
+ * ready-check, exactly as the last drain of an upload would. In dev it simply
+ * runs here. Returns at once either way.
  */
 export function kickReadyCheck(noteSetId: string, orgId: string): void {
   if (ephemeralWorkerMode()) {
@@ -163,7 +165,10 @@ export function kickReadyCheck(noteSetId: string, orgId: string): void {
   }
   const fanoutUrl = getFanoutUrl()
   if (fanoutUrl) {
-    fanOutClaims(fanoutUrl, noteSetId, 1)
+    void wakeForReadyCheck(noteSetId, {
+      ensureWorkers: getFleetScaler(),
+      poke: (id) => pokeClaim(fanoutUrl, id),
+    })
     return
   }
   checkNoteSetReady(noteSetId, orgId)
@@ -171,4 +176,50 @@ export function kickReadyCheck(noteSetId: string, orgId: string): void {
 
 function logEphemeralError(error: unknown): void {
   log.warn("on-demand OCR worker request failed", { error: String(error) })
+}
+
+/**
+ * A set that no worker took by now needs a poke: they are all busy reading
+ * pages, or none started. A worker that had to boot (8 s) has looked twice.
+ */
+const NOT_TAKEN_MS = 30_000
+
+/** Sets a look is planned for (`analyzeWhenStill`). A new move plans it anew. */
+const plannedLooks = new Map<string, ReturnType<typeof setTimeout>>()
+
+/**
+ * Have sets analyzed once they have been still for a few seconds, for a change
+ * that often comes several times in a row (a page move). They must wait for
+ * their analysis already (`queueAnalysis`, lib/note-set-ready.ts).
+ *
+ * No poke, which would start the analysis at once: this only makes sure that a
+ * worker runs. It finds the sets by itself (lib/waiting-sets.ts), so a row of
+ * moves gives one analysis per set. In dev the ready-check runs here, just as
+ * late. Returns at once either way.
+ */
+export function analyzeWhenStill(noteSetIds: string[], orgId: string): void {
+  if (noteSetIds.length === 0) return
+  if (!ephemeralWorkerMode() && !getFanoutUrl()) {
+    for (const id of noteSetIds) checkNoteSetReady(id, orgId, WAITING_SET_MS)
+    return
+  }
+  const ensureWorkers = ephemeralWorkerMode() ? null : getFleetScaler()
+  void ensureWorkers?.(1)
+  for (const id of noteSetIds) {
+    clearTimeout(plannedLooks.get(id))
+    // Without the Machines API nothing starts a worker but a poke.
+    const look = setTimeout(() => {
+      plannedLooks.delete(id)
+      findWaitingSets({ idleMs: 0, only: [id] })
+        .then((waiting) => {
+          if (waiting.length > 0) kickReadyCheck(id, orgId)
+        })
+        .catch((err: unknown) => {
+          // The recovery sweep finds the set.
+          log.warn("could not look for a waiting set", { noteSetId: id, error: err instanceof Error ? err.message : String(err) })
+        })
+    }, ensureWorkers ? NOT_TAKEN_MS : WAITING_SET_MS)
+    look.unref()
+    plannedLooks.set(id, look)
+  }
 }

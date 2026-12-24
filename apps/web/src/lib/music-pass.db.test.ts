@@ -9,7 +9,7 @@ import { createId } from "@/lib/ids"
 import { readWaitingPages, seedMusicBatch, TUNE_SCORES } from "@/test/music-batch"
 
 // Placing pages re-arms the target's ready-check through the kick module.
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))
 // The org's flags come from WorkOS.

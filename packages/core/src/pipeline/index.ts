@@ -11,6 +11,7 @@ export {
   unattendedMergeTarget,
   splitSegments,
   matchExistingSet,
+  separateEditions,
   arrangersAgree,
   arrangersConflict,
   hasAnyCredit,
@@ -27,6 +28,8 @@ export { CLIPPED_MARGIN, clippedLetters, edgeLines, lettersGained, preferWholeCo
 export { PENCIL_MARGIN, preferCleanCopies } from "./pencil-copy.js"
 export type { PreferCleanOptions } from "./pencil-copy.js"
 export type { CopyText, DuplicateLink, PreferWholeOptions, PreferWholeResult } from "./clipped-copy.js"
+export { detectEditions, setsOfEdition } from "./editions.js"
+export type { EditionOptions, EditionPage, Editions, EditionSet } from "./editions.js"
 export { HEADER_BAND, runningTitles } from "./running-titles.js"
 export {
   countGatherSongs,

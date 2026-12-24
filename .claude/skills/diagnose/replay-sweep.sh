@@ -9,13 +9,11 @@
 # tree), then prints `diff -r`. Run from anywhere in the repo; needs
 # apps/web/.env.local (`pnpm env:pull --dev`).
 #
-# The HEAD pass checks out HEAD's version of every changed tracked file under
-# packages/, rebuilds the changed packages (core imports @notegruva/parser and
-# the other leaves from their dist/), and puts your versions back from a tar
-# afterwards, also on error or Ctrl-C. No git stash: the stash is shared with
-# every worktree and other sessions. Do not edit packages/ while it runs. New
-# untracked files stay in place for both passes.
+# HEAD runs from a copy of packages/ in <outdir>/head, so your files are never
+# touched and other work can go on. Both passes run at once, JOBS (4) sets at a
+# time each: 141 sets took 53 s on 2026-12-23. Give an <outdir> outside the repo.
 set -uo pipefail
+shopt -s nullglob
 
 if [[ $# -lt 1 ]]; then
   echo "usage: $0 <outdir> [replay-analyze flags]" >&2
@@ -24,61 +22,55 @@ fi
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 shift
 root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-here="$root/.claude/skills/diagnose"
-cd "$root"
+skill=.claude/skills/diagnose
+head="$out/head"
+cd "$root" || exit 1
 
-# A deleted file cannot go into the backup tar, and the HEAD checkout would
-# bring it back for good, so refuse instead of guessing.
-deleted="$(git diff --name-only --diff-filter=D HEAD -- packages)"
-if [[ -n "$deleted" ]]; then
-  echo "replay-sweep: files deleted under packages/, commit or restore them first:" >&2
-  echo "$deleted" >&2
-  exit 1
-fi
-changed=()
-while IFS= read -r f; do changed+=("$f"); done < <(git diff --name-only HEAD -- packages)
-pkgs=()
-for f in ${changed[@]+"${changed[@]}"}; do
-  p="$(echo "$f" | cut -d/ -f2)"
-  # Core runs from source in the replay; only its dependencies need dist/.
-  [[ "$p" == "core" ]] && continue
-  [[ " ${pkgs[*]-} " == *" $p "* ]] || pkgs+=("$p")
+rm -rf "$head" "$out/before" "$out/after"
+mkdir -p "$head/$skill" "$head/apps/web" "$out/before" "$out/after"
+trap 'rm -rf "$head"' EXIT
+git archive HEAD packages package.json tsconfig.base.json | tar x -C "$head" || exit 1
+cp "$skill"/*.* "$head/$skill/"
+ln -s "$root/node_modules" "$head/node_modules"
+ln -s "$root/apps/web/.env.local" "$head/apps/web/.env.local"
+
+# Outside packages come from here, our own packages from the copy.
+for modules in packages/*/node_modules; do
+  to="$head/$modules"
+  mkdir -p "$to/@notegruva"
+  for entry in "$modules"/* "$modules/.bin"; do
+    [[ "$(basename "$entry")" == "@notegruva" ]] || ln -s "$root/$entry" "$to/"
+  done
+  for dep in "$modules"/@notegruva/*; do ln -s "$head/packages/$(basename "$dep")" "$to/@notegruva/"; done
 done
 
-build() {
-  for p in ${pkgs[@]+"${pkgs[@]}"}; do
-    pnpm --filter "@notegruva/$p" build >/dev/null 2>&1 || { echo "build of $p failed" >&2; return 1; }
-  done
-}
+# Core runs from source in the replay; its dependencies need dist/. One that did
+# not change has the same dist/ as here.
+for dir in packages/*/; do
+  p="$(basename "$dir")"
+  [[ "$p" == core || "$p" == cli ]] && continue
+  if [[ -z "$(git status --porcelain -- "packages/$p")" && -d "packages/$p/dist" ]]; then
+    cp -R "packages/$p/dist" "$head/packages/$p/dist"
+  else
+    pnpm --filter "@notegruva/$p" build >/dev/null 2>&1 || { echo "build of $p failed" >&2; exit 1; }
+    (cd "$head/packages/$p" && ./node_modules/.bin/tsc) || { echo "build of HEAD's $p failed" >&2; exit 1; }
+  fi
+done
+
+ids="$("$skill/prod-sql.sh" --csv "select id from note_sets where pipeline_status = 'done' order by created_at" | tail -n +2)"
+[[ -n "$ids" ]] || { echo "no sets read from the database" >&2; exit 1; }
 
 sweep() {
-  local dir="$1"; shift
-  mkdir -p "$dir"
-  local ids
-  ids=$("$here/prod-sql.sh" --csv "select id from note_sets where pipeline_status = 'done' order by created_at" | tail -n +2)
-  for id in $ids; do
-    npx tsx "$here/replay-analyze.mts" "$id" "$@" > "$dir/$id.txt" 2>&1
-    echo "  $id exit $?"
-  done
+  local from="$1" dir="$2"; shift 2
+  cd "$from" || return 1
+  echo "$ids" | OUT="$dir" SCRIPT="$skill/replay-analyze.mts" xargs -P "${JOBS:-4}" -I{} sh -c '
+    id="$1"; shift
+    npx tsx "$SCRIPT" "$id" "$@" > "$OUT/$id.txt" 2>&1 || echo "  failed: $OUT/$id.txt"' sh {} "$@"
 }
-
-backup="$out/working-tree.tar"
-if [[ ${#changed[@]} -gt 0 ]]; then
-  # Never check out HEAD without a backup of the working tree.
-  tar cf "$backup" "${changed[@]}" || { echo "replay-sweep: backup failed, nothing changed" >&2; exit 1; }
-  restore() { tar xf "$backup"; build; echo "restored working tree"; }
-  trap restore EXIT
-  git checkout HEAD -- "${changed[@]}" || exit 1
-  build || exit 1
-fi
-echo "== before (HEAD)"
-sweep "$out/before" "$@"
-if [[ ${#changed[@]} -gt 0 ]]; then
-  restore
-  trap - EXIT
-fi
-echo "== after (working tree)"
-sweep "$out/after" "$@"
+echo "== $(echo "$ids" | wc -l | tr -d ' ') sets, before (HEAD) and after (working tree)"
+(sweep "$head" "$out/before" "$@") &
+(sweep "$root" "$out/after" "$@") &
+wait
 
 echo "== diff"
 diff -r "$out/before" "$out/after" && echo "no differences"

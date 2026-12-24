@@ -36,6 +36,8 @@ const config: StorybookConfig = {
           // The set page's own components import it as "../actions".
           resolveId: (id, importer) =>
             id === "@/app/notesett/[id]/actions" ||
+            id === "@/app/actions" ||
+            id === "@/app/gather/actions" ||
             (id === "../actions" && importer?.includes("/notesett/[id]/_components/"))
               ? here("../actions-stub.ts")
               : undefined,

@@ -29,6 +29,8 @@ import type { PageImageLinks } from "@/lib/file-image"
 
 export interface StagingPage {
   id: string
+  /** The pile it lies in: `StagingSection.batchId`. */
+  batchId?: string
   name: string
   status: "pending" | "processing" | "done" | "failed"
   updatedAt: number | null
@@ -189,8 +191,9 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
       rows.map(async (r) => [r.id, await pageImageLinks(r, r.updatedAt?.getTime())] as const),
     ),
   )
-  const toPage = (r: (typeof rows)[number], own: typeof rows): StagingPage => ({
+  const toPage = (r: (typeof rows)[number], own: typeof rows, batchId: string): StagingPage => ({
     id: r.id,
+    batchId,
     name: r.name,
     status: r.status,
     updatedAt: r.updatedAt?.getTime() ?? null,
@@ -205,7 +208,7 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
     const own = rows.filter((r) => r.noteSetId === b.stagingId)
     // A duplicate shows on its primary's tile, as in a set's gallery.
     const all = own.filter((r) => r.duplicateOfId == null || !own.some((p) => p.id === r.duplicateOfId))
-    ignored.push(...all.filter((r) => r.ignoredAt != null).map((r) => toPage(r, own)))
+    ignored.push(...all.filter((r) => r.ignoredAt != null).map((r) => toPage(r, own, b.id)))
     const primaries = all.filter((r) => r.ignoredAt == null)
     return {
       batchId: b.id,
@@ -214,7 +217,7 @@ async function loadStaged(orgId: string): Promise<Staged | null> {
       stagingId: b.stagingId,
       movedFromId: b.movedFromId,
       label: b.label,
-      pages: primaries.map((r) => toPage(r, own)),
+      pages: primaries.map((r) => toPage(r, own, b.id)),
       scanCutPages: confirmedScanCutPages(primaries),
     }
   })

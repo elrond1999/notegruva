@@ -14,6 +14,7 @@ function setup(over: {
   running?: boolean
   busy?: Partial<BusyState>
   queued?: string[] | Error
+  waiting?: number | Error
   shuttingDown?: boolean
   uptimeMs?: number
 } = {}) {
@@ -24,10 +25,15 @@ function setup(over: {
     if (over.queued instanceof Error) throw over.queued
     return over.queued ?? []
   })
+  const startWaiting = vi.fn(async () => {
+    if (over.waiting instanceof Error) throw over.waiting
+    return over.waiting ?? 0
+  })
   const busy: BusyState = { holds: 0, lastProgress: NOW, lastPageDone: NOW, lastWarm: 0, ...over.busy }
   const deps: WorkerTickDeps = {
     runner: { request, isRunning: () => over.running ?? false },
     findQueued,
+    startWaiting,
     busy: () => busy,
     shuttingDown: () => over.shuttingDown ?? false,
     stop,
@@ -39,7 +45,7 @@ function setup(over: {
     maxUptimeMs: MAX_UPTIME_MS,
     longRun,
   }
-  return { deps, request, stop, findQueued, longRun }
+  return { deps, request, stop, findQueued, startWaiting, longRun }
 }
 
 describe("workerTick", () => {
@@ -118,6 +124,23 @@ describe("workerTick", () => {
     expect(await workerTick(t.deps)).toBe("shutting-down")
     expect(t.findQueued).not.toHaveBeenCalled()
     expect(t.stop).not.toHaveBeenCalled()
+  })
+
+  it("starts sets that wait for their analysis when no page is queued, before it stops", async () => {
+    const t = setup({ waiting: 2, busy: { lastPageDone: NOW - IDLE_EXIT_MS } })
+    expect(await workerTick(t.deps)).toBe("draining")
+    expect(t.stop).not.toHaveBeenCalled()
+  })
+
+  it("takes queued pages first", async () => {
+    const t = setup({ queued: ["a"], waiting: 1 })
+    await workerTick(t.deps)
+    expect(t.startWaiting).not.toHaveBeenCalled()
+  })
+
+  it("still stops when the look for waiting sets fails", async () => {
+    const t = setup({ waiting: new Error("db down"), busy: { lastPageDone: NOW - IDLE_EXIT_MS } })
+    expect(await workerTick(t.deps)).toEqual({ stopped: "idle" })
   })
 
   describe("cost bounds", () => {

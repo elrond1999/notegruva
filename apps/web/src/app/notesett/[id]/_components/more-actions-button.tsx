@@ -11,6 +11,7 @@ import {
   moveNoteSetToStaging,
   rerunAnalysis,
 } from "../actions";
+import { afterSaves } from "@/app/_components/use-save-queue";
 import type { PipelineStatus } from "./use-note-set-state";
 import type { PageEntry } from "@/app/_components/types";
 
@@ -56,8 +57,8 @@ export function MoreActionsButton({
     setReprocessing(true);
     onPipelineReprocessStart("deduping");
     try {
-      await rerunAnalysis(noteSetId);
-      router.refresh();
+      // Its answer carries the page drawn again (revalidatePath).
+      await afterSaves(() => rerunAnalysis(noteSetId));
     } finally {
       setTimeout(() => setReprocessing(false), 2000);
     }
@@ -72,11 +73,13 @@ export function MoreActionsButton({
         .map((p) => ({ id: p.id, name: p.name })),
     );
     try {
-      const response = await fetch("/api/ingest/reextract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteSetId }),
-      });
+      const response = await afterSaves(() =>
+        fetch("/api/ingest/reextract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ noteSetId }),
+        }),
+      );
       // The route only queues the pages for the workers and answers at
       // once; the page follows their progress by polling.
       if (!response.ok) return;
@@ -106,13 +109,13 @@ export function MoreActionsButton({
   const handleDelete = useCallback(async () => {
     if (!confirm("Slett dette notesettet?")) return;
     // The action redirects to /notesett itself.
-    await deleteNoteSetAndLeave(noteSetId);
+    await afterSaves(() => deleteNoteSetAndLeave(noteSetId));
   }, [noteSetId]);
 
   const handleMoveToStaging = useCallback(async () => {
     if (!confirm("Flytte alle sidene til usorterte sider? Notesettet slettes.")) return;
     // The action redirects to the staging area itself.
-    await moveNoteSetToStaging(noteSetId);
+    await afterSaves(() => moveNoteSetToStaging(noteSetId));
   }, [noteSetId]);
 
   if (pages.length === 0) return null;
@@ -194,7 +197,7 @@ export function MoreActionsButton({
       sets={pickableSets}
       excludeId={noteSetId}
       // The action redirects to the picked set itself.
-      onPick={(set) => mergeNoteSetIntoAndLeave(noteSetId, set.id)}
+      onPick={(set) => afterSaves(() => mergeNoteSetIntoAndLeave(noteSetId, set.id))}
     />
     </>
   );
