@@ -1,3 +1,0 @@
-- [ ] Test singleton titles, a heavily weighted cover and repeated titles.
-- [ ] Verify shared-title veto and unchanged footer scoring.
-- [ ] Repeat the joined-set replay before adoption.

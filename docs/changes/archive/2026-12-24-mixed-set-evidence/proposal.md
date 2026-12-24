@@ -1,6 +1,6 @@
 # Require two pages per title for split evidence
 
-Status: approved
+Status: done
 Date: 2026-12-24
 
 ## Why
