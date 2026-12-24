@@ -54,7 +54,7 @@ describe("suggestSetsForStagedPages", () => {
     expect(suggestSetsForStagedPages([page("a", "Highlights from Tangled")], sets)).toEqual([])
   })
 
-  it("uses a matching composer and voice to suggest a set with a misread title", () => {
+  it("does not rescue a near title with a composer and voice", () => {
     const voiceIds = ["clarinet|Bb|2|"]
     const incoming = { ...page("p", "Wonca's Wondreful Wrold"), composers: ["Alex Rivera"], voiceIds }
     const versions = [
@@ -62,25 +62,15 @@ describe("suggestSetsForStagedPages", () => {
       { ...set("wrong-credit", "Wonka's Wonderful World"), composers: ["Jane Smith"], voiceIds },
       { ...set("wrong-voice", "Wonka's Wonderful World"), composers: ["Alex Rivera"], voiceIds: ["clarinet|Bb|1|"] },
     ]
-    expect(suggestSetsForStagedPages([incoming], versions)).toEqual([{
-      pageId: "p",
-      setIds: ["preferred"],
-      reason: { kind: "credits-and-voice", title: incoming.title },
-    }])
-    expect(suggestSetsForStagedPages([{ ...incoming, voiceIds: [] }], versions)).toEqual([])
-    expect(suggestSetsForStagedPages([{ ...incoming, composers: [] }], versions)).toEqual([])
+    expect(suggestSetsForStagedPages([incoming], versions)).toEqual([])
   })
 
-  it("keeps plausible versions when identical titles have incomplete instrumentation", () => {
+  it("preserves the existing title match with an archive number and competing header", () => {
     const voiceIds = ["clarinet|Bb|2|"]
-    const incoming = { ...page("p", "Wonka 2"), composers: ["Alex Rivera"], voiceIds }
-    const versions = [
-      { ...set("one", "Wonka 2"), composers: ["Alex Rivera"], voiceIds },
-      set("unknown", "Wonka 2"),
-      { ...set("number", "Wonka 1"), composers: ["Alex Rivera"], voiceIds },
-      { ...set("credit", "Wonka 2"), composers: ["Jane Smith"], voiceIds },
-    ]
-    expect(suggestSetsForStagedPages([incoming], versions)[0]?.setIds).toEqual(["one", "unknown"])
+    const incoming = {...page("p","239 Snow White Fantasy"), voiceIds, headerLines:["Another Festival"]}
+    const sets = [set("right","Snow White Fantasy"), {...set("wrong","Another Festival"),voiceIds}]
+    expect(suggestSetsForStagedPages([incoming],sets)[0]?.setIds).toEqual(["right"])
+    expect(suggestSetsForStagedPages([{...incoming,title:"",runningTitles:["Snow White Fantasy"]}],sets)[0]?.setIds).toEqual(["right"])
   })
 
   it("does not suggest a set that names another arranger", () => {

@@ -238,7 +238,7 @@ export default async function NoteSetPage({
       newPagesAfterSync={newPagesAfterSync}
       // Offered until the director splits the set or dismisses the idea
       // (docs/use-cases.md, UC-6b).
-      splitSuggestion={commonTitle ? null : split}
+      splitSuggestion={split}
       // Unsorted pages that may belong here (docs/use-cases.md, UC-7). Streamed
       // in on its own, so the set's page never waits for the staging area.
       unsortedSuggestion={
