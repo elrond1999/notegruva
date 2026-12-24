@@ -3,8 +3,9 @@
 #
 # - Runs exactly ONCE per session end: if stop_hook_active is true, this stop was
 #   caused by our own previous block (the review already ran) -> allow it.
-# - Skips trivial sessions: if the transcript shows no work/research tools were
-#   used, there's nothing to harvest -> allow the stop.
+# - Skips sessions that used none of the tools in the grep below (edits, Bash, web).
+#   Any Bash call counts, even a read-only one like `cat`, so a question answered
+#   with a shell command still gets the review.
 # - Otherwise blocks the stop and instructs the model to run the close-gaps review,
 #   after which it stops again (now with stop_hook_active=true) and is allowed.
 set -euo pipefail
@@ -15,8 +16,8 @@ active=$(jq -r '.stop_hook_active // false' <<<"$input")
 
 transcript=$(jq -r '.transcript_path // empty' <<<"$input")
 
-# Relevance gate: only review if the session actually did work or research.
-# (A pure Q&A / read-only session has no gaps or discoveries to capture.)
+# Relevance gate: skip the review when no edit, Bash or web tool was used. It looks at
+# tool names only, so it cannot tell a read-only Bash call from one that did work.
 if [ -n "$transcript" ] && [ -f "$transcript" ]; then
   if ! grep -Eq '"name"[[:space:]]*:[[:space:]]*"(Edit|Write|MultiEdit|NotebookEdit|Bash|WebFetch|WebSearch)"' "$transcript"; then
     exit 0

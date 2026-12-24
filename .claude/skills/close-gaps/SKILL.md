@@ -27,12 +27,14 @@ always loaded (it's the skill's description + TOC), so the knowledge is always *
 each document is read on demand. This is how a project's knowledge — how to use its
 libraries, its conventions, the gotchas you hit — grows without bloating context.
 
-**The anchor docs skill is `project-overview`** — every project gets one: what the
-project does, where code lives in the folder structure, how to run / build / test it,
-and its core dependencies. Write its description so a fresh session loads it first
-("Read at the start of any task in this project"); it's the orientation the agent
-always picks up. A wrong or missing overview is itself a knowledge gap, so every
-session corrects and extends it — it converges to accurate over time.
+**Do not create a `project-overview` skill here.** `CLAUDE.md` does that job: the folder
+structure, the conventions, how to run and build, and the list of skills. When it is wrong
+or misses something, fix it there, and keep it short.
+
+**A skill holds how to work, not what the product does.** Behavior and workflows belong in
+`docs/use-cases.md`, architecture in `docs/spec/<area>.md` (index: `docs/spec.md`). If the
+gap is that those documents are wrong or silent, follow the `spec-change` skill instead of
+writing the rule into a skill. A skill may link to them, but must not repeat them.
 
 ```markdown
 ---
@@ -50,9 +52,9 @@ description: Knowledge about <domain>. Load before assuming how <domain> works o
 - Each doc captures the version, the gotcha, and the working pattern — what a future run needs, not this run's transient state.
 - Record *where* external docs live (canonical URL / changelog) so the source can be re-fetched, not just your distilled summary.
 - Note the neighbours you didn't need: when a source covers topics adjacent to the task, add a TOC row for each as a *forward reference* — the topic plus where to retrieve it (URL / section), without writing its `<topic>.md` yet. The index then records what *could* be pulled in later, so the next run finds it from the TOC instead of re-discovering the source. Keep these to genuinely adjacent topics with a real pointer — don't fabricate stubs or mirror a whole external TOC.
-- A single fact can stay inline in the SKILL.md; split into docs + a TOC once it grows past a few. (`project-overview` usually starts inline and grows a TOC as the project does.)
+- A single fact can stay inline in the SKILL.md; split into docs + a TOC once it grows past a few.
 - Update an existing doc or row rather than duplicating.
-- Keep `project-overview` current: whenever the structure, dependencies, or purpose differ from what it says, fix it — the gap healing itself.
+- Keep `CLAUDE.md` current: when the structure, dependencies or skill list differ from what it says, fix it.
 
 ## 2. Validation-tool skill — proof from the user's side
 
@@ -76,6 +78,7 @@ e.g.  navigate / && click "#inc" && assert "#count" "1"
 - The interface dictates the tool: a browser driver for a UI, a curl wrapper for an endpoint, a script that imports and exercises a library's public API.
 - Grow the CLI by adding commands as new surfaces appear, and document each in the SKILL.md.
 - No way to drive the real interface yet? Building this IS the work — do it before claiming done.
+- **Never open a real page unmasked**, also when validating: no scan, fixture page, source PDF, or browser screenshot with real pages in view. Use a blank or made-up page, or a masked copy (`npx tsx .claude/skills/diagnose/mask-page.mts <image or URL>`). See `CLAUDE.md`, *Real pages never go to an AI model*.
 - Keep the tool in the skill folder so it ships with the project; reuse the project's own dependencies rather than bundling.
 
 ## 3. External-context tool skill — reach outside the project
@@ -102,6 +105,13 @@ e.g.  list "label:bug state:open"
 - Default to read-only / least privilege; make any write or destructive command explicit and obvious.
 - Note the auth scope, plus any rate limits or cost, so the next run doesn't trip them.
 
+## Clean up what is out of date
+
+When a skill you used this session is wrong, fix it. When what it describes is gone (a
+vendor we left, a tool we removed), delete the skill and every mention of it. First check
+that it really is gone: a skill that says "this can go after X" needs proof that X
+happened. If you cannot check, leave it and say so in the report.
+
 **This repo is public.** In a skill note or a tool's comment, name a note set by its title and a batch by its date, never by a production id, and name no member. On 2026-12-15 a `diagnose` note written here held three set ids; they were caught only because the `spec-change` skill was read later in the same session. Grep what you wrote for ids before you report.
 
-**Report at the end:** name each skill you created or improved, or say in one line that there was nothing durable.
+**Report at the end:** name each skill you created, improved or deleted, or say in one line that there was nothing durable.
