@@ -1,6 +1,6 @@
 # Require two pages per title for split evidence
 
-Status: proposed
+Status: approved
 Date: 2026-12-24
 
 ## Why
@@ -16,6 +16,8 @@ Only change the 0.5 title contribution. Leave candidate cuts, shared-title veto,
 Automatic backfills, changes to reviewed data and external model calls.
 
 ## Decisions
+
+Approved by the owner on 2026-12-24, after a replay on the stored pages.
 
 The staging experiment is separate. This PR only proposes upstream behavior.
 
