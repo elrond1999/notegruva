@@ -1,24 +1,24 @@
-# Reduce false scan warnings near printed text
+# Read suspect edge text in both orientations
 
 Status: proposed
-Date: 2026-12-18
+Date: 2026-12-24
 
 ## Why
 
-Scanners often catch the tip of a letter at the paper edge. Repeated false alarms make a genuine missing staff easy to overlook.
+The first text check cleared two marks. Most A3 warnings remained. The 17 changes from the extra dark-border rule have no confirmed labels.
 
 ## What changes
 
-Check every suspect edge independently. Discount readable text only where the outermost ink tapers, the line has gaps between glyphs and there is substantially more ink inside it. Keep warnings for continuous staff lines, dense clipped text and ambiguous regions. If local OCR fails, retain the original evidence. Describe the finding as a possible cut and ask the reviewer to check that edge.
+Read a narrow strip locally in either orientation. Require the measurable text evidence in the delta. Keep the existing scanner-border rule. Member-facing wording stays unchanged. Duplicate selection can change when a mark clears.
 
 ## Out of scope
 
-Bulk reprocessing, external AI services and automatic edits to reviewed pages.
+Automatic backfills, changes to reviewed data and external model calls.
 
 ## Decisions
 
-Preserve existing batch thresholds and verify the distinction with synthetic staff lines, clipped text and intact text near each edge.
+The staging experiment is separate. This PR only proposes upstream behavior.
 
 ## Open questions
 
-None at present.
+None.
