@@ -1,0 +1,1 @@
+- [x] Verify footer orientations, remaining header text, split evidence and dedupe inputs.

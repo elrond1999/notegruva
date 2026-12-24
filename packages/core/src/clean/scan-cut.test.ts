@@ -88,12 +88,15 @@ describe("detectScanCut", () => {
     })
   }
 
-  it("ignores a copyright footer at the scan's left edge on a sideways page", async () => {
-    const gray = page(copyrightLines)
-    expect(findScanCut(gray, W, H, LONG_MM)?.edge).toBe("bottom")
-    const rotated = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).rotate(90).png().toBuffer()
+  it.each([
+    [0, "bottom"], [90, "left"], [180, "top"], [270, "right"],
+  ] as const)("keeps a warning beside an intact footer rotated %i degrees", async (rotation, edge) => {
+    // Lines beyond a perfectly readable publisher credit may have been lost.
+    const png = await sharp(page(copyrightLines), { raw: { width: W, height: H, channels: 1 } })
+      .rotate(rotation).png().toBuffer()
     readCopyrightLines()
-    expect(await detectScanCut(rotated, LONG_MM)).toBeNull()
+    expect((await detectScanCut(png, LONG_MM))?.edge).toBe(edge)
+    expect(detectWithTesseract).not.toHaveBeenCalled()
   })
 
   it("keeps a cut on the same edge outside the copyright text boxes", async () => {
@@ -103,7 +106,7 @@ describe("detectScanCut", () => {
     expect(await detectScanCut(png, LONG_MM)).toEqual({ edge: "bottom", gap: 9 / H })
   })
 
-  it("ignores a legible edge line with only descenders in the scanner band", async () => {
+  it("keeps a warning when a legible line survives the loss of a header", async () => {
     const gray = page([
       ...Array.from({ length: 10 }, (_, i) => ({ x: 300 + i * 20, y: 1270, w: 12, h: 14 })),
       { x: 325, y: 1284, w: 12, h: 5 },
@@ -114,48 +117,8 @@ describe("detectScanCut", () => {
       mean: 0.98,
       box: [[300, 42], [492, 42], [492, 61], [300, 61]],
     }])
-    expect(await detectScanCut(png, LONG_MM)).toBeNull()
-  })
-
-  it.each([0, 90, 180, 270])("maps inverted text at %i degrees and preserves adjacent cuts", async rotation => {
-    for (const cut of [false, true]) {
-      const gray = page([
-        ...Array.from({length:10}, (_,i)=>({x:300+i*20,y:1270,w:12,h:14})),
-        {x:325,y:1284,w:12,h:5},
-        ...(cut?[{x:600,y:1230,w:50,h:59}]:[]),
-      ])
-      const png = await sharp(gray,{raw:{width:W,height:H,channels:1}}).rotate(rotation).png().toBuffer()
-      vi.mocked(detectWithTesseract).mockResolvedValueOnce([]).mockResolvedValueOnce([{
-        text:"Example Music",mean:0.98,box:[[508,11],[700,11],[700,30],[508,30]],
-      }])
-      expect(!!await detectScanCut(png,LONG_MM)).toBe(cut)
-    }
-  })
-
-  it("keeps a flat cutoff even when OCR reads the text fragment", async () => {
-    const gray = page([{ x: 300, y: 1270, w: 200, h: 19 }])
-    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
-    vi.mocked(detectWithTesseract).mockResolvedValueOnce([{
-      text: "Example Music",
-      mean: 0.98,
-      box: [[300, 42], [492, 42], [492, 61], [300, 61]],
-    }])
     expect(await detectScanCut(png, LONG_MM)).toEqual({ edge: "bottom", gap: 11 / H })
-  })
-
-  it("checks another edge after recognizing harmless text", async () => {
-    const gray = page([...copyrightLines, { x: 400, y: 12, w: 70, h: 100 }])
-    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
-    readCopyrightLines()
-    expect(await detectScanCut(png, LONG_MM)).toEqual({ edge: "top", gap: 12 / H })
-    expect(detectWithTesseract).toHaveBeenCalledTimes(3)
-  })
-
-  it("keeps the warning if footer OCR fails", async () => {
-    const gray = page(copyrightLines)
-    const png = await sharp(gray, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()
-    vi.mocked(detectWithTesseract).mockRejectedValueOnce(new Error("Tesseract unavailable"))
-    expect(await detectScanCut(png, LONG_MM)).toEqual(findScanCut(gray, W, H, LONG_MM))
+    expect(detectWithTesseract).not.toHaveBeenCalled()
   })
 
   it("reads a real image, transparency included", async () => {
