@@ -1,24 +1,24 @@
-# Suggest likely sets across uploads and distinguish editions
+# Suggest a set by a secondary header and its part
 
 Status: proposed
-Date: 2026-12-18
+Date: 2026-12-24
 
 ## Why
 
-A small OCR mistake can hide a good match. Multiple editions with the same title make it hard to choose the right destination.
+The near-title threshold added no matches in the replay. Other header lines helped, but a stricter primary-title check lost existing matches.
 
 ## What changes
 
-For an otherwise unmatched title, require at least 70% normalized edit similarity, matching numbers, a matching credit and a compatible expected part before suggesting a near match. Show distinguishing details when multiple sets fit. Keep ambiguous matches in the manual picker. Respect organization boundaries, existing exclusions and dismissals. Only a user action moves a page.
+Add one fallback after existing evidence. Preserve ordinary title matches including archive numbers. Require exact secondary text and a matching part. Keep music-based placement independent.
 
 ## Out of scope
 
-Bulk reprocessing, external AI services and automatic edits to reviewed pages.
+Automatic backfills, changes to reviewed data and external model calls.
 
 ## Decisions
 
-Test conflicting numbers, unrelated credits, different editions and a dismissed match. Keep existing exact identifiers as stronger evidence.
+The staging experiment is separate. This PR only proposes upstream behavior.
 
 ## Open questions
 
-None at present.
+None.
