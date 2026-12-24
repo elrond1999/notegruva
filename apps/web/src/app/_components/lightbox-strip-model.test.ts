@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  focusedIndex,
   buildRenderedItems,
   flattenDuplicateChains,
   orderSetPages,
   stripNeighborPageIndex,
   usedVersion,
+  versionOnScreen,
   voicePickTarget,
 } from "./lightbox-strip-model";
 import type { PageEntry } from "./types";
@@ -245,5 +247,46 @@ describe("voicePickTarget", () => {
   it("moves the page when the hidden version on screen was picked for use", () => {
     // "Bruk denne", not yet stored: the version is the page now.
     expect(voicePickTarget(item, trb2, true).id).toBe("trb-1");
+  });
+});
+
+describe("focusedIndex", () => {
+  const pages = ["a", "b", "c"].map((id) => ({ id }));
+  const without = (id: string) => pages.filter((p) => p.id !== id);
+
+  it("follows the page when the list is ordered anew", () => {
+    expect(focusedIndex([...pages].reverse(), "a", 0)).toBe(2);
+  });
+
+  it("goes to the next page when the page leaves the list, or to the last one left", () => {
+    expect(without("b")[focusedIndex(without("b"), "b", 1)].id).toBe("c");
+    expect(without("c")[focusedIndex(without("c"), "c", 2)].id).toBe("b");
+    expect(focusedIndex([], "a", 0)).toBe(0);
+  });
+});
+
+describe("versionOnScreen", () => {
+  const itemOf = (pages: PageEntry[]) => buildRenderedItems(pages)[0];
+  const before = galleryList([["new", null], ["old", "new"]]);
+  /** After a render that has "old" as the version in use. */
+  const after = galleryList([["old", null], ["new", "old"]]);
+  const at = (pages: PageEntry[], id: string) => pages.find((p) => p.id === id)!;
+
+  it("shows the version in use when landing on the page", () => {
+    expect(versionOnScreen(itemOf(before), at(before, "new"), null, "old")).toBe("old");
+  });
+
+  it("shows the version landed on", () => {
+    expect(versionOnScreen(itemOf(before), at(before, "old"), null, "new")).toBe("old");
+  });
+
+  it("does not turn the page when a render makes the picked version the one in use", () => {
+    const shown = { pageId: "new", versionId: "old" };
+    expect(versionOnScreen(itemOf(after), at(after, "new"), shown, "old")).toBe("old");
+  });
+
+  it("forgets what was on screen for another page, or a version that is gone", () => {
+    expect(versionOnScreen(itemOf(before), at(before, "new"), { pageId: "x", versionId: "old" }, "new")).toBe("new");
+    expect(versionOnScreen(itemOf(before), at(before, "new"), { pageId: "new", versionId: "x" }, "new")).toBe("new");
   });
 });

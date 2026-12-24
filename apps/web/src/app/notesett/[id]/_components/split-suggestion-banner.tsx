@@ -1,12 +1,7 @@
 "use client";
 
 import { Button, Flex, Text } from "@radix-ui/themes";
-
-export interface SuggestedPieceView {
-  /** The title the piece's pages print, or "" when none was read. */
-  title: string;
-  pageCount: number;
-}
+import { splitSuggestionText, type SuggestedPieceView } from "./split-suggestion-text";
 
 interface SplitSuggestionBannerProps {
   /** The pieces analysis found, in page order. */
@@ -16,7 +11,7 @@ interface SplitSuggestionBannerProps {
   /** Why the split cannot be applied right now, or null. */
   disabledReason: string | null;
   error: string | null;
-  /** "Del opp": keep the largest piece here, move the others to new sets. */
+  /** "Del opp": keep one piece here, move the others to new sets. */
   onSplit: () => void;
   /** "Se sidene": tick the pages that would move, so they can be adjusted. */
   onReview: () => void;
@@ -24,14 +19,9 @@ interface SplitSuggestionBannerProps {
   onDismiss: () => void;
 }
 
-export function pieceLabel(piece: SuggestedPieceView): string {
-  const pages = piece.pageCount === 1 ? "1 side" : `${piece.pageCount} sider`;
-  return piece.title ? `«${piece.title}» (${pages})` : `uten lesbar tittel (${pages})`;
-}
-
 /**
- * Analysis thinks the set holds more than one piece (docs/use-cases.md,
- * UC-6b). Names the pieces with their page counts and offers to split the
+ * Analysis thinks the set holds more than one piece, or more than one edition
+ * of it (docs/use-cases.md, UC-6b). Names the pieces with their page counts and offers to split the
  * set, to look at the pages first, or to drop the suggestion. Presentational;
  * note-set-detail.tsx wires the server actions, so this stays storyable.
  */
@@ -44,7 +34,7 @@ export function SplitSuggestionBanner({
   onReview,
   onDismiss,
 }: SplitSuggestionBannerProps) {
-  const count = pieces.length;
+  const { heading, body } = splitSuggestionText(pieces);
   return (
     <Flex
       gap="4"
@@ -59,11 +49,10 @@ export function SplitSuggestionBanner({
     >
       <Flex direction="column" gap="1" style={{ flex: 1, minWidth: 260 }}>
         <Text size="3" weight="medium">
-          Dette settet ser ut til å inneholde {count} stykker
+          {heading}
         </Text>
         <Text size="2" color="gray">
-          {pieces.map(pieceLabel).join(", ")}. Det største stykket beholder dette
-          notesettet, de andre blir nye notesett, og alle analyseres på nytt.
+          {body}
         </Text>
         {error && (
           <Text size="2" color="red">

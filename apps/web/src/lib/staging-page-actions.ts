@@ -70,6 +70,15 @@ export async function rerunStagingOcr(orgId: string, fileIds: string[]): Promise
  * until the read is stored. Returns the queued ids per holder.
  */
 export async function readEditedStagingPages(orgId: string, fileIds: string[]): Promise<Map<string, string[]>> {
+  const queued = await queueEditedStagingPages(orgId, fileIds)
+  for (const holderId of queued.keys()) await kickProcessing(holderId, orgId)
+  return queued
+}
+
+/** The queueing alone, with no worker started: for an operator command on a
+ *  laptop, which cannot reach the workers. The recovery sweep
+ *  (lib/ingest-recovery.ts) starts one, within half an hour. */
+export async function queueEditedStagingPages(orgId: string, fileIds: string[]): Promise<Map<string, string[]>> {
   const queued = new Map<string, string[]>()
   for (const [holderId, ids] of await unsortedPagesByHolder(orgId, fileIds)) {
     const rows = await db
@@ -92,7 +101,6 @@ export async function readEditedStagingPages(orgId: string, fileIds: string[]): 
       .set({ status: "pending", error: null, updatedAt: new Date() })
       .where(and(inArray(stageRuns.fileId, ok), eq(stageRuns.stage, "extract")))
     queued.set(holderId, ok)
-    await kickProcessing(holderId, orgId)
   }
   return queued
 }

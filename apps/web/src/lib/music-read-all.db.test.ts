@@ -7,13 +7,14 @@ import { files, musicMatches, omrJobs } from "@/db/schema"
 import { connectTestDb, disconnectTestDb, hasTestDb, resetDb, seedFile, seedNoteSet } from "@/test/db"
 import { readWaitingPages, seedMusicBatch } from "@/test/music-batch"
 
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))
 vi.mock("@/lib/auth", () => ({ getOrgFeatureFlags: vi.fn(async () => new Set(["music"])) }))
 vi.mock("@/lib/omr-machine", () => ({ startOmrMachine: vi.fn(async () => "started" as const) }))
 
-const { READ_ALL_BATCH, queueForReading, unreadPages, waitingInQueue } = await import("@/lib/music-read-all")
+const { READ_ALL_BATCH, queueForReading, unreadPages } = await import("@/lib/music-read-all")
+const { waitingInQueue } = await import("@/lib/omr-jobs")
 const { finishMusicPassIfRead, sweepMusicPass } = await import("@/lib/music-pass")
 
 const ORG = "org-a"

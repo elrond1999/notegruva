@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { SOLO_VOICE } from "@notegruva/parser"
 import { runWithAi } from "@notegruva/vlm"
-import { executeAnalyzeStage, detectVisualOutliers, buildUserMessage, parseLlmMetadataResponse, pickPageInstrument, foldPercussionSubInstruments, foldPartialSharedParts, separateEquipmentParts, dropStrayScoreVoices, llmTitle } from "./analyze-stage.js"
+import { executeAnalyzeStage, detectVisualOutliers, buildUserMessage, parseLlmMetadataResponse, pickPageInstrument, foldPercussionSubInstruments, foldPartialSharedParts, separateEquipmentParts, dropStrayScoreVoices, trimStaffNoise, llmTitle } from "./analyze-stage.js"
 import type { AnalyzeFileInput, AnalyzeStageOutput } from "./analyze-stage.js"
 import type { ImageType } from "../../clean/types.js"
 
@@ -1204,6 +1204,21 @@ describe("shared parts (one sheet for several instruments)", () => {
     expect(folded[2]).toEqual(pages[2])
   })
 
+  it("keeps two shared parts apart when they print different flex parts", async () => {
+    const result = await executeAnalyzeStage({
+      files: [
+        page("part-1", ["Eb Alto Sax 1", "Part 1 in Eb", "New Kids"]),
+        page("part-3", ["C Trombone", "Baritone 1", "Part 3 in C", "New Kids"]),
+        page("part-4", ["C Trombone", "Baritone 2, String Bass", "Part 4 in C", "New Kids"]),
+        // A scan of Part 4 that lost the end of its label is still folded.
+        page("part-4-cut", ["Baritone 2, String Bass", "Part 4 in C", "New Kids"]),
+      ],
+    })
+    const of = (id: string) => result.pages.find((p) => p.fileId === id)
+    expect(of("part-3")).toMatchObject({ instrument: "trombone+baritone", part: "3" })
+    expect(of("part-4")).toMatchObject({ instrument: "trombone+baritone+string bass", part: "4" })
+  })
+
   it("files every scan of a percussion page with a stacked equipment label under percussion", async () => {
     const result = await executeAnalyzeStage({
       files: [
@@ -1556,10 +1571,35 @@ describe("a label the scanner cut at the left edge", () => {
   })
 })
 
+describe("trimStaffNoise", () => {
+  const e = (name: string, voice: number, raw: string, key = "") => ({ name, key, voice, raw })
+  const labels = (...entries: ReturnType<typeof e>[]) => trimStaffNoise(entries).map((x) => x.raw)
+
+  it("drops what OCR read off the staff after the label", () => {
+    expect(labels(
+      e("flute", 1, "Flute O"), e("horn", 1, "Horn in F 6", "F"), e("cornet", 1, "Cornet in Bb 6", "Bb"),
+      e("percussion", 1, "Percussion HH"), e("tuba", 2, "Tuba 2 25"), e("trombone", 2, "Trombone 2 2:"),
+    )).toEqual(["Flute", "Horn in F", "Cornet in Bb", "Percussion", "Tuba 2", "Trombone 2"])
+  })
+
+  it("keeps voice numbers, printed keys and Roman numerals", () => {
+    const kept = [
+      e("horn", 1, "Horn in F", "F"), e("tuba", 1, "Tuba in C", "C"), e("trombone", 2, "Trombone 2"),
+      e("horn", 3, "F Horn 3 & 4", "F"), e("horn", 4, "F Horn 3 & 4", "F"), e("alto sax", 1, "Alto Sax. I"),
+      e("percussion", 2, "Percussion 2:"), e("trombone", 1, "C Trombone 1", "C"),
+    ]
+    expect(trimStaffNoise(kept)).toEqual(kept)
+  })
+
+  it("drops a key read off the staff of an instrument at concert pitch", () => {
+    expect(trimStaffNoise([e("flute", 1, "Fl. D e", "D")])).toEqual([e("flute", 1, "Fl.")])
+  })
+})
+
 describe("dropStrayScoreVoices", () => {
   const e = (name: string, voice: number, raw: string) => ({ name, key: "", voice, raw })
-  const voices = (entries: ReturnType<typeof e>[]) =>
-    dropStrayScoreVoices(entries).map((x) => `${x.name} ${x.voice}`)
+  const voices = (entries: ReturnType<typeof e>[], isScore = false) =>
+    dropStrayScoreVoices(entries, isScore).map((x) => `${x.name} ${x.voice}`)
 
   it("reads a lone bare digit with no lower voice as voice 1", () => {
     expect(voices([e("tuba", 4, "Tuba 4"), e("bass trombone", 3, "Bass Trombone 3")]))
@@ -1583,6 +1623,41 @@ describe("dropStrayScoreVoices", () => {
   it("keeps ordinals and Roman numerals", () => {
     expect(voices([e("cornet", 3, "3rd Cornet"), e("trombone", 3, "Trombone III")]))
       .toEqual(["cornet 3", "trombone 3"])
+  })
+
+  it("does not count the same staff in the page's other row as a lower voice", () => {
+    expect(voices([
+      e("flute", 1, "Fl. 6 b  0"), e("trombone", 2, "Tbn.  2"), e("percussion", 1, "Perc. H"),
+      e("flute", 2, "Fl. O 2 2 : 2"), e("trombone", 1, "Tbn.  6 D"), e("percussion", 1, "Perc. H"),
+    ], true)).toEqual(["flute 1", "trombone 1", "percussion 1", "flute 1", "trombone 1", "percussion 1"])
+  })
+
+  it("keeps real voices in both rows", () => {
+    const row = [e("flute", 1, "Fl."), e("trombone", 1, "Tbn. 1"), e("trombone", 2, "Tbn. 2")]
+    expect(voices([...row, e("tuba", 1, "Tuba"), ...row, e("tuba", 1, "Tuba")], true)).toEqual([
+      "flute 1", "trombone 1", "trombone 2", "tuba 1", "flute 1", "trombone 1", "trombone 2", "tuba 1",
+    ])
+  })
+
+  it("keeps a second voice on a list whose columns are read across", () => {
+    // *The hunchback of notre dame*: "F Horn 1 & 2 | Flute 1", "F Horn 3 & 4 | Flute 2".
+    const list = [
+      e("horn", 1, "F Horn 1 & 2"), e("flute", 1, "Flute 1"), e("trombone", 1, "Trombone 1"),
+      e("horn", 3, "F Horn 3 & 4"), e("flute", 2, "Flute 2"), e("trombone", 2, "Trombone 2"),
+    ]
+    expect(voices(list)).toEqual(["horn 1", "flute 1", "trombone 1", "horn 3", "flute 2", "trombone 2"])
+  })
+
+  it("keeps a second voice on a score where only two instruments come back", () => {
+    expect(voices([
+      e("horn", 1, "Horn 1"), e("flute", 1, "Flute 1"), e("horn", 2, "Horn 2"), e("flute", 2, "Flute 2"),
+    ], true)).toEqual(["horn 1", "flute 1", "horn 2", "flute 2"])
+  })
+
+  it("reads a bass clef after the label as no voice, but not a list's colon or a digit before the clef", () => {
+    expect(voices([e("trombone", 2, "Tbn. 2:52 b")])).toEqual(["trombone 1"])
+    expect(voices([e("percussion", 2, "Percussion 2: Snare Drum")])).toEqual(["percussion 2"])
+    expect(voices([e("trombone", 2, "Trombone 2 2:")])).toEqual(["trombone 2"])
   })
 })
 

@@ -25,6 +25,7 @@ import {
   marginPageNumber,
   type Clef,
   type MarginLine,
+  type ParseResult,
   type TurnedLine,
 } from "@notegruva/parser"
 import { and, eq, inArray, sql } from "drizzle-orm"
@@ -39,6 +40,9 @@ export interface ParsedPage {
   fingerprints: string[]
   runningTitles: string[]
   headerLines: string[]
+  /** Whether the part on the page is a numbered one ("Part 1 in Bb"), or null
+   *  when the page does not say: page 2 of a part, a cover, a score. */
+  numberedPart: boolean | null
   /** Median staff length as a share of the page width (extract), or null:
    *  no staves, or a page processed before staff widths were stored. */
   staffWidth: number | null
@@ -127,6 +131,12 @@ export async function readPageEvidence(fileIds: string[]): Promise<Map<string, P
   return out
 }
 
+function numberedPart(page: ParseResult): boolean | null {
+  if (page.flexPart !== undefined) return true
+  const firstPage = (page.instruments[0]?.pageIndex ?? 1) === 1
+  return page.pageType === "instrument" && firstPage ? false : null
+}
+
 /** Run id → the parse of that extract run's stored OCR. */
 async function parseRuns(runIds: string[]): Promise<Map<string, Parsed>> {
   const extractRuns = await db
@@ -166,6 +176,7 @@ async function parseRuns(runIds: string[]): Promise<Map<string, Parsed>> {
           fingerprints: [...footerFingerprints(rawLines, pageHeight), ...marginFingerprints(extract?.marginLines ?? [])],
           runningTitles: runningTitles(rawLines, pageHeight),
           headerLines: readHeaderLines(extract),
+          numberedPart: numberedPart(r.parseResult),
           printedPage:
             r.parseResult.instruments.find((i) => i.pageIndex !== undefined)?.pageIndex ??
             footerPageNumber(rawLines, pageHeight) ??

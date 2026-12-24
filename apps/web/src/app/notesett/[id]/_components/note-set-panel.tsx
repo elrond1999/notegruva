@@ -17,7 +17,9 @@ interface NoteSetPanelProps {
   initialArranger: string[] | null;
   initialRecordingArtist: string[] | null;
   initialMetadata: Record<string, string> | null;
-  pipelineStatus: PipelineStatus;
+  /** The set has no result yet and is getting its first: the header would be
+   *  empty or half-filled. */
+  filling: boolean;
   pages: PageEntry[];
   /** Every page of the set, which the lightbox walks (`orderSetPages`). */
   stripPages: PageEntry[];
@@ -40,7 +42,7 @@ export function NoteSetPanel({
   initialArranger,
   initialRecordingArtist,
   initialMetadata,
-  pipelineStatus,
+  filling,
   pages,
   stripPages,
   jobs,
@@ -57,15 +59,11 @@ export function NoteSetPanel({
     ? (pages.find((p) => p.id === coverFileId) ?? null)
     : null;
 
-  // Metadata is empty (or stale) while files are still landing and the pipeline
-  // is filling it in. How far it has come is said once, in the status line
-  // above (status-line.tsx), not here.
-  const busy =
-    jobs.length > 0 || (pipelineStatus != null && pipelineStatus !== "done" && pipelineStatus !== "failed");
-
   return (
     <Flex direction="column" gap="4">
-      {!busy && (
+      {/* How far a first run has come is said once, in the status line above
+          (status-line.tsx), not here. */}
+      {!filling && (
         // On a phone the title runs full width above a small cover
         // (globals.css, .set-hero).
         <Flex gap="4" align="start" className="set-hero">

@@ -20,12 +20,16 @@ import {
   markNoteSetOpened,
   markRescan,
   movePagesToNoteSet,
+  mergeNoteSetIntoAndLeave,
   movePagesToStaging,
   rerunAnalysis,
   type MovePagesTarget,
 } from "../actions";
+import { moveIntoNoteSet } from "@/app/actions";
 import { PageSelectionBar } from "./page-selection-bar";
 import { SplitSuggestionBanner } from "./split-suggestion-banner";
+import { EditionsLine } from "./editions-line";
+import { mergeBack } from "./editions-text";
 import { PendingEditsBanner } from "./pending-edits-banner";
 import { StatusLine } from "./status-line";
 import type { ProcessingProgress } from "./processing-progress";
@@ -38,10 +42,14 @@ import {
   summarizeVoices,
   type NoteSetStatusInput,
 } from "@/lib/note-set-status";
+import { mergeSetPages, pagesWithResult } from "./set-pages-model";
+import { isFinished } from "./progress-poll-model";
 import { FileGallery } from "./file-gallery";
 import { NoteSetPanel } from "./note-set-panel";
 import { CategoryView } from "./category-view";
 import { errorMessage } from "@/lib/error-message";
+import type { LinkedEdition } from "@/lib/editions";
+import { planSplit, type SplitSuggestion } from "@/lib/split-suggestion";
 import type { VoiceNames } from "@/lib/voice-names";
 import { ExternalIngestStatusRow } from "./external-ingest-panel";
 import type { ExternalIngestStatus } from "./external-ingest-panel";
@@ -62,18 +70,17 @@ import { confirmedScanCut, isScanCut } from "@/lib/scan-cut-rules";
 import { FeedbackButton } from "./feedback-button";
 import { xhrUpload } from "@/app/_components/sse";
 import { useNoteSetState } from "./use-note-set-state";
-import { applySaves } from "./background-saves";
+import { applyPatches } from "@/app/_components/save-queue";
+import { afterSaves, useSaveView } from "@/app/_components/use-save-queue";
+import { LightboxSavesContext } from "@/app/_components/lightbox-saves";
+import { createId } from "@/lib/ids";
 import { markRescanPages, withoutPages } from "./set-view-patches";
-import { BackgroundSavesContext, useBackgroundSaves, type SetView } from "./use-background-saves";
 import {
-  PendingVerdictsContext,
-  addPendingVerdicts,
-  applyPendingVerdicts,
-  prunePendingVerdicts,
-  settlePendingVerdicts,
-  type PendingVerdicts,
-  type VerdictHandoff,
-} from "@/app/_components/pending-verdicts";
+  BackgroundSavesContext,
+  setViewKey,
+  useLightboxSavesOnSet,
+  type SetView,
+} from "./use-background-saves";
 import type {
   PageEntry,
   FileStageName,
@@ -126,6 +133,8 @@ interface NoteSetDetailProps {
     /** Voices a member renamed (lib/voice-names.ts). */
     voiceNames: VoiceNames;
     pipelineStatus: string;
+    /** An analysis has finished before: the set has a result to show. */
+    analyzed: boolean;
     externalIngestStatus: ExternalIngestStatus;
     /** The stored check before an upload, when one is open or just ended. */
     externalSyncCheck: SyncCheck | null;
@@ -158,9 +167,9 @@ interface NoteSetDetailProps {
   newPagesAfterSync: number;
   /** Analysis thinks the set holds these pieces (lib/split-suggestion.ts);
    *  null when it looks like one piece or the director dismissed the idea. */
-  splitSuggestion: {
-    pieces: Array<{ fileIds: string[]; titleGuess: string }>;
-  } | null;
+  splitSuggestion: SplitSuggestion | null;
+  /** Other editions of the song, split from this set or the one it came from. */
+  editions?: LinkedEdition[];
   /** The banner of unsorted pages that may belong here, streamed from the
    *  server (unsorted-suggestion-slot.tsx); renders nothing when none do. */
   unsortedSuggestion?: ReactNode;
@@ -192,6 +201,8 @@ interface NoteSetDetailProps {
     assignedInstrumentSource: AssignmentSource | null;
     updatedAt: number | null;
     isNew: boolean;
+    /** Came after the set's last result, so no analysis has placed it yet. */
+    sinceResult: boolean;
   }[];
 }
 
@@ -218,6 +229,7 @@ export function NoteSetDetail({
   usualVoices,
   newPagesAfterSync,
   splitSuggestion,
+  editions = [],
   unsortedSuggestion,
   canGather = false,
   gathered,
@@ -233,6 +245,8 @@ export function NoteSetDetail({
   const [reanalyzing, setReanalyzing] = useState(false);
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const [splitError, setSplitError] = useState<string | null>(null);
+  const [mergingEdition, setMergingEdition] = useState<string | null>(null);
+  const [mergeError, setMergeError] = useState<string | null>(null);
   const [lastSplit, setLastSplit] = useState<Array<{
     targetId: string;
     moved: number;
@@ -318,31 +332,18 @@ export function NoteSetDetail({
     noteSet.pipelineStatus as PipelineStatus,
     refreshPage,
     refreshPage,
+    noteSet.analyzed,
   );
 
-  // Verdicts given in the lightbox show here the moment it closes, before
-  // the saves are in and the page is rendered again (pending-verdicts.ts).
-  const [pendingVerdicts, setPendingVerdicts] = useState<PendingVerdicts>(new Map());
-  useEffect(() => {
-    setPendingVerdicts((prev) => prunePendingVerdicts(prev, initialFiles));
-  }, [initialFiles]);
-  // The queue of small changes saved in the background (use-background-saves.ts).
-  const { api: backgroundSaves, saves: pendingSaves } = useBackgroundSaves(initialFiles);
-  const trackSave = backgroundSaves.track;
-
-  const takeVerdicts = useCallback((handoff: VerdictHandoff) => {
-    setPendingVerdicts((prev) => addPendingVerdicts(prev, handoff.verdicts));
-    for (const { ids, save } of handoff.saves) {
-      // Counted in "Lagrer …"; the lightbox itself says when a verdict failed.
-      trackSave("", save.catch(() => undefined));
-      // A failed save goes at once (the lightbox showed its error); a saved
-      // one stays until the render that follows has it.
-      save.then(
-        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, false)),
-        () => setPendingVerdicts((prev) => settlePendingVerdicts(prev, ids, true)),
-      );
-    }
-  }, [trackSave]);
+  // This page in the tab's queue of small changes saved in the background
+  // (app/_components/save-queue.ts). Verdicts given in the lightbox come from
+  // there too, the moment it closes.
+  const { saves: backgroundSaves, patches } = useSaveView<SetView>(
+    setViewKey(noteSet.id),
+    { label: noteSet.title ?? "Uten tittel", href: `/notesett/${noteSet.id}` },
+    initialFiles,
+  );
+  const lightboxSaves = useLightboxSavesOnSet(backgroundSaves);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<{ jobId: string; file: File }[]>([]);
@@ -516,57 +517,28 @@ export function NoteSetDetail({
   }, [handleFilesDropped]);
 
 
-  // Merge server-fetched files with client-tracked pages
-  const clientPageIds = new Set(pages.map((p) => p.id));
-  const serverPages: PageEntry[] = initialFiles
-    .filter((f) => !clientPageIds.has(f.id))
-    .map((f) => ({
-      id: f.id,
-      name: f.originalName,
-      jobId: "",
-      images: f.images,
-      cleanStatus:
-        f.status === "done"
-          ? ("done" as const)
-          : f.status === "failed"
-            ? ("failed" as const)
-            : f.status === "processing"
-              ? ("cleaning" as const)
-              : ("queued" as const),
-      activeStage: (f.activeStage as FileStageName | null) ?? null,
-      duplicateOfId: f.duplicateOfId,
-      ignoredAt: f.ignoredAt,
-      rescanRequestedAt: f.rescanRequestedAt,
-    pageApprovedAt: f.pageApprovedAt,
-      missingImage: f.missingImage,
-      hasOriginal: f.hasOriginal,
-      scanCut: f.scanCut,
-      extract: f.extract,
-      sortOrder: f.sortOrder,
-      pageCategory: f.pageCategory,
-      pageCategorySource: f.pageCategorySource,
-      assignedInstrument: f.assignedInstrument,
-      assignedInstrumentSource: f.assignedInstrumentSource,
-      fileSize: f.fileSize,
-      updatedAt: f.updatedAt ?? undefined,
-      analysis: f.cleanAnalysis as PageEntry["analysis"],
-      isNew: f.isNew,
-    }));
+  // The server's pages with what this tab knows since, and the last result on
+  // a page that is read again (set-pages-model.ts).
+  const { pages: knownPages, readAgain } = mergeSetPages(
+    initialPages,
+    pages,
+    new Set(noteSet.analyzed ? initialFiles.filter((f) => f.cleanedBlobUrl !== null).map((f) => f.id) : []),
+  );
 
   // Merge server + client pages. Group duplicates under their primary for
   // category/lightbox use, but also keep a flat list for the all-files gallery
   // so every scan is visible there.
   // Small changes not yet in a server render show over it
-  // (use-background-saves.ts): a page on its new voice, pages gone after a
-  // move, a new cover. The voice table, the gallery and every lightbox read
+  // (save-queue.ts): a page on its new voice, pages gone after a move, a
+  // verdict, a new cover. The voice table, the gallery and every lightbox read
   // from this.
-  const shown = applySaves<SetView>(
+  const shown = applyPatches<SetView>(
     {
-      pages: applyPendingVerdicts(flattenDuplicateChains([...serverPages, ...pages]), pendingVerdicts),
+      pages: flattenDuplicateChains(knownPages),
       coverFileId: noteSet.coverFileId,
       expectedInstruments: noteSet.expectedInstruments,
     },
-    pendingSaves,
+    patches,
   );
   const merged = shown.pages;
   const duplicateMap = new Map<string, PageEntry[]>();
@@ -607,15 +579,20 @@ export function NoteSetDetail({
   // FileGallery handles the ignored-visibility toggle itself).
   const galleryPages = merged.map(withGroup);
 
-  const allFilesDone =
-    allPages.length > 0 &&
-    allPages.every(
-      (p) => p.cleanStatus === "done" || p.cleanStatus === "failed",
-    );
+  const isRead = (p: PageEntry) => isFinished(p.cleanStatus) && !readAgain.has(p.id);
+  const allFilesDone = allPages.length > 0 && allPages.every(isRead);
 
   // Use client-side polled status when available, fall back to server-rendered status
   const effectiveStatus = (pipelineStatus ??
     noteSet.pipelineStatus) as PipelineStatus;
+  // From its first finished analysis on, the set can be reviewed at any time
+  // (docs/use-cases.md, *Guiding principle*): the voice table and the header
+  // show the last result while a new one is made. The status only decides the
+  // badge, the step line and the upload.
+  const hasResult = noteSet.analyzed || effectiveStatus === "done";
+
+  const onServer = new Set(initialFiles.map((f) => f.id));
+  const pagesSinceResult = new Set(initialFiles.filter((f) => f.sinceResult).map((f) => f.id));
 
   const hasContent = allPages.length > 0 || jobs.length > 0;
 
@@ -707,9 +684,13 @@ export function NoteSetDetail({
     ingest.ingestedAt != null &&
     (noteSet.externalIngestedAt == null || ingest.ingestedAt > noteSet.externalIngestedAt);
 
+  const resultPages = pagesWithResult(activePages, {
+    analyzing: hasResult && !pipelineDone,
+    isNew: (p) => pagesSinceResult.has(p.id) || !onServer.has(p.id),
+  });
   const validationSummary =
-    effectiveStatus === "done" && activePages.length > 0
-      ? computeVoiceValidationSummary(shown.expectedInstruments, activePages)
+    hasResult && resultPages.length > 0
+      ? computeVoiceValidationSummary(shown.expectedInstruments, resultPages)
       : null;
   // Page review over the pages that become files (the score and the voices):
   // the bar above the voice table, and the note under "Last opp alle stemmer".
@@ -718,9 +699,9 @@ export function NoteSetDetail({
     : { total: 0, approved: 0, rescan: 0 };
   // What the "Oversikt" button opens: what the voice list was checked
   // against, the instrument list, or the score when there is no list.
-  const listPages = activePages.filter((p) => p.pageCategory === "overview");
+  const listPages = resultPages.filter((p) => p.pageCategory === "overview");
   const overviewPages =
-    listPages.length > 0 ? listPages : activePages.filter((p) => p.pageCategory === "score");
+    listPages.length > 0 ? listPages : resultPages.filter((p) => p.pageCategory === "score");
   // What the lightbox's strip shows, wherever the lightbox is opened from.
   const stripPages = orderSetPages(
     galleryPages,
@@ -821,7 +802,7 @@ export function NoteSetDetail({
     ? {
         step,
         pages: {
-          done: allPages.filter((p) => p.cleanStatus === "done" || p.cleanStatus === "failed").length,
+          done: allPages.filter(isRead).length,
           total: allPages.length,
         },
       }
@@ -831,8 +812,9 @@ export function NoteSetDetail({
   // the banner offers it, and the upload waits for it.
   const editsPending = pipelineDone && noteSet.pendingImageEdits > 0;
   // Pages still coming in, being read or analysed (also again, while the set's
-  // own status says done): the upload button is left out, since the status
-  // line already says the set is not ready.
+  // own status says done): no upload. The button is left out until the first
+  // result, since the status line already says the set is not ready. After
+  // that it stays in place, disabled, so the header does not move.
   const stillProcessing = !pipelineDone || uploadInFlight || !allFilesDone;
   const ingestTooltip = stillProcessing
     ? "Vent til notesettet er ferdig behandlet"
@@ -844,12 +826,12 @@ export function NoteSetDetail({
           ? "Avgjør først hvor sidene hører hjemme"
           : null;
 
-  // Pages move only between settled sets: the move itself re-runs analysis
-  // on both, and a run in flight would be torn out from under it.
+  // Pages can move from the first result on, also while the set is analyzed
+  // again: the move stops that run, and both sets get a new one. The server
+  // asks the same (`pagesCanMove`, lib/page-move-plan.ts).
+  const firstRun = !hasResult && (pipelineActive || !allFilesDone);
   const moveDisabledReason =
-    pipelineActive || uploadInFlight || !allFilesDone
-      ? "Vent til notesettet er ferdig behandlet"
-      : null;
+    firstRun || uploadInFlight ? "Vent til notesettet er ferdig behandlet" : null;
   const canMovePages = moveDisabledReason === null;
   // "Flytt til annet notesett…" in the lightbox menu. Every lightbox of the
   // set gets it, wherever the page was opened from (cover, overview, voice
@@ -860,7 +842,9 @@ export function NoteSetDetail({
 
   // A move that takes every page out of the set waits for the server: the
   // set is gone afterwards, so there is nothing left to keep working on.
-  // Any other move shows at once and is saved behind (use-background-saves.ts).
+  // Any other move shows at once and is saved behind (save-queue.ts). Each
+  // carries the id of what it makes, so a move sent again after a lost answer
+  // finds the set or the pile the first one made (lib/note-set-split.ts).
   const topLevelIds = topLevel.map((p) => p.id);
   const leavesEveryPage = (fileIds: string[]) => {
     const leaving = new Set(fileIds);
@@ -874,21 +858,23 @@ export function NoteSetDetail({
         setMoveError(null);
         setSelectedIds(new Set());
         setPickerFor(null);
+        const sent = target.kind === "new" ? { ...target, id: createId() } : target;
         saveInBackground({
           failText: fileIds.length === 1 ? "Kunne ikke flytte siden." : "Kunne ikke flytte sidene.",
           patch: withoutPages(fileIds),
-          run: () => movePagesToNoteSet(noteSet.id, fileIds, target),
+          run: () => movePagesToNoteSet(noteSet.id, fileIds, sent),
           onSaved: (result) => {
             setLastMove({ targetId: result.targetId, count: result.moved, isNew: target.kind === "new" });
-            // This set is analyzed again without the pages; poll until it settles.
-            startPipelinePolling("deduping");
+            // This set is analyzed again without the pages, a few seconds after
+            // the last move; poll until it settles.
+            startPipelinePolling("file_processing");
           },
         });
         return;
       }
       setMoveBusy(true);
       try {
-        const result = await movePagesToNoteSet(noteSet.id, fileIds, target);
+        const result = await afterSaves(() => movePagesToNoteSet(noteSet.id, fileIds, target));
         setLastMove({
           targetId: result.targetId,
           count: result.moved,
@@ -898,7 +884,7 @@ export function NoteSetDetail({
         setSelectedIds(new Set());
         setPickerFor(null);
         // This set is analyzed again without the pages; poll until it settles.
-        startPipelinePolling("deduping");
+        startPipelinePolling("file_processing");
         router.refresh();
       } finally {
         setMoveBusy(false);
@@ -929,13 +915,14 @@ export function NoteSetDetail({
       if (!leavesEveryPage(fileIds)) {
         setMoveError(null);
         setSelectedIds(new Set());
+        const pileId = createId();
         saveInBackground({
           failText: fileIds.length === 1 ? "Kunne ikke flytte siden til usorterte." : "Kunne ikke flytte sidene til usorterte.",
           patch: withoutPages(fileIds),
-          run: () => movePagesToStaging(noteSet.id, fileIds),
+          run: () => movePagesToStaging(noteSet.id, fileIds, pileId),
           onSaved: (result) => {
             setLastMove({ targetId: null, count: result.moved, isNew: false });
-            startPipelinePolling("deduping");
+            startPipelinePolling("file_processing");
           },
         });
         return;
@@ -944,11 +931,11 @@ export function NoteSetDetail({
       try {
         // When every page went, the set is gone and the action redirects to
         // the staging area instead of returning.
-        const result = await movePagesToStaging(noteSet.id, fileIds);
+        const result = await afterSaves(() => movePagesToStaging(noteSet.id, fileIds));
         setLastMove({ targetId: null, count: result.moved, isNew: false });
         setMoveError(null);
         setSelectedIds(new Set());
-        startPipelinePolling("deduping");
+        startPipelinePolling("file_processing");
         router.refresh();
       } catch (err) {
         unstable_rethrow(err);
@@ -975,70 +962,81 @@ export function NoteSetDetail({
   // The suggested pieces as they stand now: pages deleted or moved since
   // the analysis are left out, and a piece left empty is dropped.
   const presentIds = new Set(allPages.map((p) => p.id));
-  const suggestedPieces = (splitSuggestion?.pieces ?? [])
-    .map((piece) => ({
-      title: piece.titleGuess,
-      fileIds: piece.fileIds.filter((id) => presentIds.has(id)),
-    }))
-    .filter((piece) => piece.fileIds.length > 0);
-  const showSplitSuggestion =
-    !splitHidden && suggestedPieces.length >= 2 && effectiveStatus === "done";
+  const splitPlan = splitSuggestion ? planSplit(splitSuggestion, presentIds) : null;
 
   // "Del opp": the other pieces leave at once and the split is saved behind.
   const splitSet = useCallback(async () => {
-    const largest = suggestedPieces.reduce((best, piece) =>
-      piece.fileIds.length > best.fileIds.length ? piece : best,
-    );
-    const leaving = suggestedPieces.filter((p) => p !== largest).flatMap((p) => p.fileIds);
+    if (!splitPlan) return;
+    const { others } = splitPlan;
+    const newSetIds = others.map(() => createId());
     setSplitHidden(true);
     setSplitError(null);
     setSelectedIds(new Set());
     saveInBackground({
       failText: "Kunne ikke dele opp notesettet.",
-      patch: withoutPages(leaving),
-      run: () => applySplitSuggestion(noteSet.id),
+      patch: withoutPages(others.flatMap((p) => p.fileIds)),
+      run: () => applySplitSuggestion(noteSet.id, newSetIds),
       onFailed: () => setSplitHidden(false),
       onSaved: (results) => {
         setLastSplit(results);
-        // This set is analyzed again with the largest piece; poll until it settles.
-        startPipelinePolling("deduping");
+        // This set is analyzed again with what stayed; poll until it settles.
+        startPipelinePolling("file_processing");
       },
     });
-  }, [noteSet.id, startPipelinePolling, saveInBackground, suggestedPieces]);
-
+  }, [noteSet.id, startPipelinePolling, saveInBackground, splitPlan]);
 
   // "Analyser på nytt" in the pending-edits banner: one re-run over every
   // page edited so far.
   const reanalyzeAfterEdits = useCallback(async () => {
     setReanalyzing(true);
     try {
-      await rerunAnalysis(noteSet.id);
+      // Its answer carries the page drawn again (revalidatePath).
+      await afterSaves(() => rerunAnalysis(noteSet.id));
       setReanalyzeError(null);
       startPipelinePolling("deduping");
-      router.refresh();
     } catch (err) {
       setReanalyzeError(errorMessage(err, "Noe gikk galt"));
     } finally {
       setReanalyzing(false);
     }
-  }, [noteSet.id, router, startPipelinePolling]);
+  }, [noteSet.id, startPipelinePolling]);
 
   // "Se sidene": selection mode with the pages that would leave ticked, so
   // the director can adjust before moving them with the bar.
   const reviewSplit = useCallback(() => {
-    const largest = suggestedPieces.reduce((best, piece) =>
-      piece.fileIds.length > best.fileIds.length ? piece : best,
-    );
-    setSelectedIds(
-      new Set(suggestedPieces.filter((p) => p !== largest).flatMap((p) => p.fileIds)),
-    );
+    setSelectedIds(new Set((splitPlan?.others ?? []).flatMap((p) => p.fileIds)));
     setMoveError(null);
-  }, [suggestedPieces]);
+  }, [splitPlan]);
 
   const dismissSplit = useCallback(() => {
     setSplitHidden(true);
-    trackSave("", dismissSplitSuggestion(noteSet.id).catch(() => undefined));
-  }, [noteSet.id, trackSave]);
+    saveInBackground({ failText: null, run: () => dismissSplitSuggestion(noteSet.id) });
+  }, [noteSet.id, saveInBackground]);
+
+  // "Slå sammen igjen". When this set is the one that goes away, the action
+  // redirects to the other; when it stays, the page follows its new analysis.
+  const mergeEdition = useCallback(
+    async (edition: LinkedEdition) => {
+      const { sourceId, targetId } = mergeBack(noteSet.id, edition);
+      setMergingEdition(edition.id);
+      setMergeError(null);
+      try {
+        if (targetId !== noteSet.id) {
+          await afterSaves(() => mergeNoteSetIntoAndLeave(sourceId, targetId));
+          return;
+        }
+        await afterSaves(() => moveIntoNoteSet(sourceId, targetId));
+        startPipelinePolling("file_processing");
+        router.refresh();
+      } catch (err) {
+        unstable_rethrow(err);
+        setMergeError(errorMessage(err, "Kunne ikke slå sammen notesettene."));
+      } finally {
+        setMergingEdition(null);
+      }
+    },
+    [noteSet.id, router, startPipelinePolling],
+  );
 
   // While the upload runs, the page is only the upload: nothing to edit,
   // drop or move that could change the set under it.
@@ -1056,14 +1054,14 @@ export function NoteSetDetail({
 
   return (
     <BackgroundSavesContext.Provider value={backgroundSaves}>
-    <PendingVerdictsContext.Provider value={takeVerdicts}>
+    <LightboxSavesContext.Provider value={lightboxSaves}>
     <TextGatherProvider
       enabled={canGather && canMovePages}
       onSet={noteSet.id}
       onGathered={() => {
         // As after "Flytt til…": the set is analyzed again with the new pages.
-        startPipelinePolling("deduping");
-        router.refresh();
+        // `gatherIntoSet` answers with the page drawn again (revalidatePath).
+        startPipelinePolling("file_processing");
       }}
     >
     <FileDropzone onFilesDropped={handleFilesDropped}>
@@ -1104,7 +1102,7 @@ export function NoteSetDetail({
                     screen and a button that cannot be used yet is left out
                     (globals.css, .set-primary-actions). */}
                 <div className="set-primary-actions">
-                {!stillProcessing && (
+                {(!stillProcessing || hasResult) && (
                 <UploadButton
                   label={
                     ingest.phase === "done"
@@ -1152,11 +1150,12 @@ export function NoteSetDetail({
               />
             )}
 
-            {showSplitSuggestion && (
+            {splitPlan && !splitHidden && hasResult && (
               <SplitSuggestionBanner
-                pieces={suggestedPieces.map((p) => ({
-                  title: p.title,
+                pieces={splitPlan.pieces.map((p) => ({
+                  title: p.titleGuess,
                   pageCount: p.fileIds.length,
+                  edition: p.edition,
                 }))}
                 busy={false}
                 disabledReason={moveDisabledReason}
@@ -1191,6 +1190,16 @@ export function NoteSetDetail({
               />
             )}
 
+            {editions.length > 0 && (
+              <EditionsLine
+                editions={editions}
+                thisSetBusy={pipelineActive}
+                merging={mergingEdition}
+                error={mergeError}
+                onMergeBack={(edition) => void mergeEdition(edition)}
+              />
+            )}
+
             <StatusLine
               status={status}
               detail={statusDetail}
@@ -1218,7 +1227,7 @@ export function NoteSetDetail({
                 noteSetMeta?.recordingArtist ?? noteSet.recordingArtist
               }
               initialMetadata={noteSetMeta?.metadata ?? noteSet.metadata}
-              pipelineStatus={effectiveStatus}
+              filling={!hasResult && (jobs.length > 0 || pipelineActive)}
               pages={allPages}
               stripPages={stripPages}
               jobs={jobs}
@@ -1350,9 +1359,9 @@ export function NoteSetDetail({
           />
         )}
 
-        {effectiveStatus === "done" && activePages.length > 0 && (
+        {hasResult && resultPages.length > 0 && (
           <CategoryView
-            pages={activePages}
+            pages={resultPages}
             stripPages={stripPages}
             noteSetId={noteSet.id}
             coverFileId={shown.coverFileId}
@@ -1409,9 +1418,9 @@ export function NoteSetDetail({
                 validationSummary
                   ? {
                       noteSetId: noteSet.id,
-                      canPick: effectiveStatus === "done",
+                      canPick: hasResult,
                       sections: validationSummary.sections,
-                      pages: activePages,
+                      pages: resultPages,
                       voiceNames: noteSet.voiceNames,
                       usualVoices,
                     }
@@ -1525,7 +1534,7 @@ export function NoteSetDetail({
       />
     </FileDropzone>
     </TextGatherProvider>
-    </PendingVerdictsContext.Provider>
+    </LightboxSavesContext.Provider>
     </BackgroundSavesContext.Provider>
   );
 }

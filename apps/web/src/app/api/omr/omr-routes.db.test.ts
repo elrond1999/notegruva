@@ -9,7 +9,7 @@ import { connectTestDb, disconnectTestDb, hasTestDb, resetDb } from "@/test/db"
 import { seedMusicBatch, tuneFacts, type SeededBatch } from "@/test/music-batch"
 import { resetMetricsSink, setMetricsSink } from "@notegruva/telemetry"
 
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickReadyCheck: vi.fn(), kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 vi.mock("@/lib/reprocess", () => ({ rerunNoteSetPipeline: vi.fn() }))
 vi.mock("@/lib/auth", () => ({ getOrgFeatureFlags: vi.fn(async () => new Set(["music"])) }))

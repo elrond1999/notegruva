@@ -1,14 +1,13 @@
 import { db } from "@/db/index"
-import { notIgnoredByHand } from "@/lib/detect-ignored"
-import { files, stageRuns, noteSets } from "@/db/schema"
-import { clearDuplicateLinks } from "@/lib/note-set-ready"
+import { files, noteSets } from "@/db/schema"
+import { dropLastRun } from "@/lib/note-set-ready"
 import { abortPipelineRun } from "@/lib/pipeline-log"
 import { queuePagesForRerun } from "@/lib/rerun-pages"
 import { kickProcessing } from "@/lib/ingest-kick"
 import { requireEditableNoteSetOrResponse } from "@/lib/note-set-access"
 import { logger } from "@/lib/log"
 import { observe, recordManualAction } from "@/lib/manual-actions"
-import { eq, and, isNull, isNotNull, inArray, sql } from "drizzle-orm"
+import { eq, and, isNotNull, inArray } from "drizzle-orm"
 
 const log = logger("reextract")
 
@@ -22,9 +21,10 @@ const log = logger("reextract")
  * the body, only those files are reprocessed; the rest of the note set
  * keeps its existing cleanAnalysis.
  *
- * This request only resets the set's analysis and queues the pages
+ * This request only drops the set's last run and queues the pages
  * (lib/rerun-pages.ts); the workers read them, and the page follows their
- * progress by polling. Answers `{ queued }` at once.
+ * progress by polling. The set keeps the result it has until the new one is
+ * ready (lib/set-draft.ts). Answers `{ queued }` at once.
  */
 export async function POST(request: Request) {
   const { noteSetId, fileIds } = (await request.json()) as {
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
   // The pages go back in the pull queue to be read from their raw scans, and
   // the workers read them: the web machine runs no orient, clean or OCR
   // (docs/spec.md, *Fast requests on the web machine*). Queued before the
-  // reset below, so a ready-check that runs meanwhile sees pages waiting and
+  // last run is dropped below, so a ready-check that runs meanwhile sees pages waiting and
   // starts no Phase 2 on the old readings. The drain that finishes the last
   // page starts Phase 2.
   const queued = await queuePagesForRerun(
@@ -98,53 +98,8 @@ export async function POST(request: Request) {
   // Abort any in-progress pipeline
   await abortPipelineRun(noteSetId, orgId)
 
-  // Delete note-set-level stage_runs (they'll be re-created)
-  await db
-    .delete(stageRuns)
-    .where(
-      and(
-        eq(stageRuns.noteSetId, noteSetId),
-        isNull(stageRuns.fileId),
-      ),
-    )
-
-  // Clear the duplicate links: dedupe works them out again. The older
-  // versions of a page a person took off its voice keep theirs.
-  await clearDuplicateLinks(noteSetId)
-
-  // Clear auto-assigned page categories only; manual overrides survive.
-  await db
-    .update(files)
-    .set({
-      pageCategory: null,
-      pageCategorySource: null,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(files.noteSetId, noteSetId),
-        notIgnoredByHand,
-        sql`(${files.pageCategorySource} IS NULL OR ${files.pageCategorySource} = 'auto')`,
-      ),
-    )
-
-  // Same for auto-assigned instruments.
-  await db
-    .update(files)
-    .set({
-      assignedInstrument: null,
-      assignedInstrumentSource: null,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(files.noteSetId, noteSetId),
-        notIgnoredByHand,
-        sql`(${files.assignedInstrumentSource} IS NULL OR ${files.assignedInstrumentSource} = 'auto')`,
-      ),
-    )
-
-  // After the reset, so the drain's ready-check finds the set reset.
+  // Before the kick, so the drain's ready-check starts a new run.
+  await dropLastRun(noteSetId)
   const kick = await kickProcessing(noteSetId, orgId)
   log.info("re-extract queued", { noteSetId, pages: queued.length, kick })
 

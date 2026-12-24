@@ -20,6 +20,12 @@
  * Use it to test a suspected cause: "would this page be right if the title
  * line were not read as an instrument?".
  *
+ * `--only <regex>` replays just the pages whose OCR text matches, as if they
+ * were a set of their own, and `--not <regex>` leaves the matching pages out
+ * (both can be given). Use it on a set that holds several editions of one
+ * piece: which errors go away when it is split? The last lines of the page
+ * list say whether the pages read as a flex set.
+ *
  * Needs DATABASE_URL — read from apps/web/.env.local (run `pnpm env:pull
  * --dev` first in a fresh worktree) or from the environment.
  */
@@ -110,6 +116,23 @@ async function main() {
       r.ocrText = r.ocrText.split("\n").filter((t) => !drop.test(t)).join("\n")
     }
   }
+  const pagePattern = (flag: string): RegExp | null => {
+    const at = process.argv.indexOf(flag)
+    if (at === -1) return null
+    const pattern = process.argv[at + 1]
+    if (!pattern) throw new Error(`${flag} needs a regex`)
+    return new RegExp(pattern, "i")
+  }
+  const only = pagePattern("--only")
+  const not = pagePattern("--not")
+  if (only || not) {
+    const kept = rows.filter((r) => {
+      const text = (r.rawLines ?? r.lines).map((l) => l.text).join("\n")
+      return (!only || only.test(text)) && !not?.test(text)
+    })
+    console.log(`${kept.length} of ${rows.length} pages kept`)
+    rows.splice(0, rows.length, ...kept)
+  }
   const nameById = new Map(rows.map((r) => [r.fileId, r.name]))
 
   const result = await executeAnalyzeStage({
@@ -135,10 +158,12 @@ async function main() {
   )
   for (const p of pages) {
     const label = p.pageType === "instrument"
-      ? `${p.instrument} v${p.voice}${p.key ? ` (${p.key})` : ""}${p.clef ? ` [${p.clef}]` : ""}${p.pageIndex ? ` p${p.pageIndex}` : ""}`
+      ? `${p.instrument} v${p.voice}${p.key ? ` (${p.key})` : ""}${p.clef ? ` [${p.clef}]` : ""}${p.pageIndex ? ` p${p.pageIndex}` : ""}${p.part ? ` part ${p.part}` : ""}`
       : ""
     console.log(`${(nameById.get(p.fileId) ?? p.fileId).padEnd(55)} ${String(p.pageType).padEnd(11)} ${label}`)
   }
+
+  if (only || not) console.log(`flex set: ${result.isFlex}`)
 
   if (process.argv.includes("--titles")) {
     const parsed = await executeParseStage({ files: rows.map((r) => ({ ...r, rawLines: r.rawLines ?? undefined })) })

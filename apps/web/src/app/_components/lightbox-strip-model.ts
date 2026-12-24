@@ -140,6 +140,25 @@ export function usedVersion(
 }
 
 /**
+ * The version to show when the lightbox lands on `focused`, or when the data
+ * under it changed. Landing on a page shows the version in use, landing on
+ * one of its other versions shows that one. When the page was on screen
+ * already (`shown`), the version on screen stays: a version picked for use
+ * becomes the page in the next render, and that must not turn the page.
+ */
+export function versionOnScreen(
+  item: RenderedItem,
+  focused: PageEntry,
+  shown: { pageId: string; versionId: string } | null,
+  usedId: string,
+): string {
+  if (shown?.pageId === focused.id && itemVersions(item).some((v) => v.id === shown.versionId)) {
+    return shown.versionId;
+  }
+  return focused.id === item.groupId ? usedId : focused.id;
+}
+
+/**
  * Every page of a set, in the order the lightbox walks it: cover, overview,
  * the score, the voices as the voice table lists them, then pages in no voice. An ignored page
  * stays at its place in its voice, so ignoring it does not move the strip. Each
@@ -209,4 +228,18 @@ export function orderSetPages(
     versionsOf.set(s.duplicateOfId, [...(versionsOf.get(s.duplicateOfId) ?? []), s]);
   }
   return ordered.flatMap((p) => [p, ...(versionsOf.get(p.id) ?? [])]);
+}
+
+/**
+ * The place in the list a lightbox shows. That of the page it is on; when the
+ * page has left the list (moved to another set), whatever sits at its old
+ * place now, which is the next page, or the last one when it was last.
+ */
+export function focusedIndex(
+  pages: readonly { id: string }[],
+  pageId: string | null,
+  lastIndex: number,
+): number {
+  const found = pageId === null ? -1 : pages.findIndex((p) => p.id === pageId);
+  return found >= 0 ? found : Math.max(0, Math.min(lastIndex, pages.length - 1));
 }

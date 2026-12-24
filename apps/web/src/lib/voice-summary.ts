@@ -60,7 +60,17 @@ export async function loadVoiceValidation(noteSetId: string): Promise<VoiceValid
     })
     .from(files)
     .where(and(eq(files.noteSetId, noteSetId), isNull(files.ignoredAt), isNull(files.duplicateOfId)))
+  return validateVoices(set, rows)
+}
 
+type VoiceRow = Pick<
+  typeof files.$inferSelect,
+  "id" | "originalName" | "sortOrder" | "pageCategory" | "assignedInstrument" | "cleanAnalysis"
+>
+type VoiceListRow = { expectedInstruments?: unknown; mergedVoices?: unknown }
+
+/** `loadVoiceValidation` over rows in hand: the pages in use, and the set's own. */
+function validateVoices(set: VoiceListRow, rows: readonly VoiceRow[]): VoiceValidationSummary {
   const pages: PageEntry[] = rows.map((r) => ({
     id: r.id,
     name: r.originalName,
@@ -78,6 +88,15 @@ export async function loadVoiceValidation(noteSetId: string): Promise<VoiceValid
     readMergedVoices(set.mergedVoices),
   )
   return computeVoiceValidationSummary(expected, pages)
+}
+
+/** The summary of a set whose rows the caller holds: the end of an analysis
+ *  (lib/run-analyze.ts), which stores it with the rest of its result. */
+export function voiceSummaryFor(
+  set: VoiceListRow,
+  pages: ReadonlyArray<VoiceRow & Pick<typeof files.$inferSelect, "ignoredAt" | "duplicateOfId">>,
+): VoiceSummary {
+  return summarizeVoices(validateVoices(set, pages.filter((p) => p.ignoredAt === null && p.duplicateOfId === null)))
 }
 
 /**

@@ -70,6 +70,28 @@ describe("computeVoiceValidationSummary — hasOverview", () => {
   })
 })
 
+describe("computeVoiceValidationSummary: a voice with a clef or key variant", () => {
+  it("counts the voice once when the variant row has the page", () => {
+    const expected: ExpectedInstrument[] = [
+      { name: "euphonium", key: "", voice: 1, source: "overview", raw: "Euphonium" },
+      { name: "flute", key: "D", voice: 1, source: "overview", raw: "Flute" },
+      { name: "euphonium", key: "", voice: 1, clef: "treble", source: "overview-variant", raw: "" },
+      { name: "flute", key: "", voice: 1, source: "overview-variant", raw: "" },
+      { name: "tuba", key: "", voice: 1, source: "overview", raw: "Tuba" },
+    ]
+    const pages = [
+      instrumentPage("p1", { name: "euphonium", key: "", voice: 1, clef: "treble" }),
+      instrumentPage("p2", { name: "flute", key: "", voice: 1 }),
+    ]
+
+    const summary = computeVoiceValidationSummary(expected, pages)
+
+    expect(summary.orderedRows).toHaveLength(3)
+    expect(summary.totalCount).toBe(3)
+    expect(summary.foundCount).toBe(2)
+  })
+})
+
 describe("computeVoiceValidationSummary — optional parts", () => {
   // "Et lys imot mørketida": the overview lists the solo and an optional
   // choir. Only the solo was scanned; the set is still complete.

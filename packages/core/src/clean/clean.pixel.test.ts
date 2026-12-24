@@ -7,7 +7,7 @@ import { computeCrop, computeCropWithProfiles } from "./crop.js"
 import { inkDensity, sobelEnergy, variance, linearRegression, medianAbsoluteDeviation, filterOutliersByMAD } from "@notegruva/image"
 import { detectBleed } from "./detect-bleed.js"
 import { trimShadowEdges } from "./detect-shadow.js"
-import { clean } from "./index.js"
+import { clean, findCutHeader } from "./index.js"
 import { splitPdf } from "../pdf/index.js"
 import type { CropBox, EdgeProfiles } from "./types.js"
 import { hasFixtures, privateFixtures } from "../../../../test-support/private-fixtures.js"
@@ -693,9 +693,9 @@ function bufferWithBleed(
       }
     }
   } else if (edge === "top") {
+    // A sheet above this one runs off the scan, so its strip starts at row 0.
     const bleedBottom = mainTop - gapSize
-    const bleedTop = bleedBottom - bleedSize
-    for (let y = Math.max(0, bleedTop); y < bleedBottom; y++) {
+    for (let y = 0; y < bleedBottom; y++) {
       for (let x = Math.floor(width * 0.3); x < Math.floor(width * 0.7); x++) {
         if (x % 25 < 1) buf[y * width + x] = 20
       }
@@ -906,6 +906,75 @@ describe("detectBleed", () => {
     expect(result.bleedDetected.top).toBe(false)
     // Top of crop must still include the header (around y=30).
     expect(result.crop.top).toBeLessThan(35)
+  })
+
+  /** Music from row 110 down, and a header above it drawn by `ink`. */
+  function pageWithHeader(rows: [number, number], cols: [number, number], ink: (x: number) => boolean) {
+    const w = 800
+    const h = 1131
+    const buf = new Uint8Array(w * h).fill(240)
+    for (let y = rows[0]; y < rows[1]; y++) {
+      for (let x = cols[0]; x < cols[1]; x++) if (ink(x)) buf[y * w + x] = 20
+    }
+    for (let sys = 0; sys < 6; sys++) {
+      for (let line = 0; line < 5; line++) {
+        for (let x = 80; x < w - 80; x++) buf[(110 + sys * 150 + line * 8) * w + x] = 20
+      }
+    }
+    return { buf, w, h }
+  }
+
+  it("keeps a short part name that is as light as a fragment", () => {
+    // "Flute" on an A4 sheet scanned on A3 glass: 9 rows high, 25 px wide, 16
+    // dark pixels in a row, 51 rows of white under it (2026-12-23).
+    const { buf, w, h } = pageWithHeader([50, 59], [174, 199], (x) => x % 3 !== 0)
+    const result = detectBleed(buf, w, h, computeCrop(buf, w, h))
+    expect(result.bleedDetected.top).toBe(false)
+    expect(result.crop.top).toBeLessThan(50)
+  })
+
+  it("keeps a header of several lines above a wide gap", () => {
+    // Part name, title and credits in one block, then white: as high and as
+    // dense as the strips the wide-gap rule is for.
+    const { buf, w, h } = pageWithHeader([10, 39], [153, 644], (x) => x % 5 === 0)
+    const result = detectBleed(buf, w, h, computeCrop(buf, w, h))
+    expect(result.bleedDetected.top).toBe(false)
+    expect(result.crop.top).toBeLessThan(10)
+  })
+
+  it("trims a strip that runs off the top of the scan, and a speck", () => {
+    for (const rows of [[0, 40], [60, 62]] as Array<[number, number]>) {
+      const { buf, w, h } = pageWithHeader(rows, [174, 199], (x) => x % 3 !== 0)
+      const result = detectBleed(buf, w, h, computeCrop(buf, w, h))
+      expect(result.bleedDetected.top).toBe(true)
+      expect(result.crop.top).toBeGreaterThan(rows[1])
+    }
+  })
+
+  describe("findCutHeader", () => {
+    const png = ({ buf, w, h }: { buf: Uint8Array; w: number; h: number }) =>
+      sharp(buf, { raw: { width: w, height: h, channels: 1 } }).png().toBuffer()
+    const flute = () => png(pageWithHeader([50, 59], [174, 199], (x) => x % 3 !== 0))
+    const stored = { left: 55, top: 85, width: 690, height: 850 }
+
+    it("finds the part name above the crop a page was stored with", async () => {
+      expect(await findCutHeader(await flute(), stored)).toMatchObject({
+        from: 50,
+        to: 58,
+        crop: { top: 25 },
+        storedSize: { width: 690, height: 850 },
+      })
+    })
+
+    it("finds nothing when the stored page has the header, or only lost white paper", async () => {
+      expect(await findCutHeader(await flute(), { ...stored, top: 30 })).toBeNull()
+      const noHeader = await png(pageWithHeader([0, 0], [0, 0], () => false))
+      expect(await findCutHeader(noHeader, { ...stored, top: 100 })).toBeNull()
+    })
+
+    it("does not call print a cut header when the stored crop runs through it", async () => {
+      expect(await findCutHeader(await flute(), { ...stored, top: 57 })).toBeNull()
+    })
   })
 
   it("does not treat a multi-band publisher header as top-edge bleed", () => {

@@ -60,6 +60,13 @@ describe("buildDedupeInputs", () => {
     expect(order([page("a", { ignoredByHand: true }), page("b"), page("c", { approvedAtMs: 5 })])).toEqual(["c", "b", "a"])
   })
 
+  it("puts a version a member picked right after an approved one, the latest pick first", () => {
+    const picked = [page("a"), page("b", { pickedAtMs: 5 }), page("c", { pickedAtMs: 9, cut: true })]
+    expect(order(picked)).toEqual(["c", "b", "a"])
+    expect(order([...picked, page("d", { approvedAtMs: 1 })])).toEqual(["d", "c", "b", "a"])
+    expect(order([page("a"), page("b", { pickedAtMs: 5, ignoredByHand: true })])).toEqual(["a", "b"])
+  })
+
   it("puts a copy that reads an instrument before one that reads none, then a whole copy before a cut one", () => {
     const reads = { ocrText: "", imageHash: "00ff", rawLines: [{ text: "OBOE" }] }
     const readsNone = { ocrText: "", imageHash: "00ff", rawLines: [{ text: "E" }] }
@@ -167,8 +174,9 @@ describe("preferWholeStageCopies", () => {
     expect(replaced).toEqual(new Map([["whole", "cut"]]))
   })
 
-  it("never overrules an approval, a scanner cut or a person's mark", () => {
+  it("never overrules an approval, a pick, a scanner cut or a person's mark", () => {
     expect(run([page("cut", { approvedAtMs: 5 }), page("whole")]).replaced.size).toBe(0)
+    expect(run([page("cut", { pickedAtMs: 5 }), page("whole")]).replaced.size).toBe(0)
     expect(run([page("cut"), page("whole", { cut: true })]).replaced.size).toBe(0)
     expect(run([page("cut"), page("whole")], (id) => id === "cut").replaced.size).toBe(0)
   })
@@ -191,6 +199,7 @@ describe("preferCleanStageCopies", () => {
 
   it("never overrules an approval, a scanner cut or clipped text, and skips pages not measured", () => {
     expect(run([page("marked", { pencil: 661, approvedAtMs: 5 }), page("clean", { pencil: 0 })]).replaced.size).toBe(0)
+    expect(run([page("marked", { pencil: 661, pickedAtMs: 5 }), page("clean", { pencil: 0 })]).replaced.size).toBe(0)
     expect(run([page("marked", { pencil: 661 }), page("clean", { pencil: 0, cut: true })]).replaced.size).toBe(0)
     expect(run([page("marked", { pencil: 661 }), page("clean", { pencil: 0 })], { marked: whole, clean: clipped }).replaced.size).toBe(0)
     expect(run([page("marked", { pencil: 661 }), page("clean", { pencil: null })]).replaced.size).toBe(0)

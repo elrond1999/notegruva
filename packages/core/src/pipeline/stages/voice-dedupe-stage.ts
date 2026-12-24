@@ -44,7 +44,11 @@ export interface VoiceDedupeFileInput {
   approvedAtMs?: number
   placedByHand?: boolean
   softStaffLines?: boolean
-  /** Prefer the earliest scan among equivalent copies. */
+  /** When a member picked this scan as the one to use ("Bruk denne",
+   *  `files.version_picked_at`), in milliseconds since epoch. Ranks right
+   *  after an approval, the latest pick first. */
+  pickedAtMs?: number
+  /** Sort key after `scanCut`. Earliest becomes the slot's primary. */
   sortOrder: number
   /** Tiebreak for equal sortOrder. Milliseconds since epoch. */
   createdAtMs: number
@@ -302,6 +306,7 @@ export function executeVoiceDedupeStage(
     const sorted = [...members].sort(
       (a, b) =>
         (b.approvedAtMs ?? 0) - (a.approvedAtMs ?? 0) ||
+        (b.pickedAtMs ?? 0) - (a.pickedAtMs ?? 0) ||
         Number(a.scanCut ?? false) - Number(b.scanCut ?? false) ||
         Number(!!b.placedByHand) - Number(!!a.placedByHand) ||
         Number(!!a.softStaffLines) - Number(!!b.softStaffLines) ||
@@ -471,13 +476,14 @@ export function executeVoiceDedupeStage(
   }
 
   // Of the copies of one page, the least clipped one is the primary, when it
-  // ranks the same on approval and scanner cut (clipped-copy.ts): a photocopy
+  // ranks the same on approval, pick and scanner cut (clipped-copy.ts): a photocopy
   // cut before scanning has no `scanCut`, but its text lacks letters.
   const byId = new Map(input.files.map((f) => [f.fileId, f]))
   const sameRankBeforeClipped = (inUse: string, candidate: string): boolean => {
     const a = byId.get(inUse)
     const b = byId.get(candidate)
-    return !!a && !!b && a.approvedAtMs === undefined && b.approvedAtMs === undefined && !!a.scanCut === !!b.scanCut
+    const chosen = (f: VoiceDedupeFileInput) => f.approvedAtMs !== undefined || f.pickedAtMs !== undefined
+    return !!a && !!b && !chosen(a) && !chosen(b) && !!a.scanCut === !!b.scanCut
   }
   const { duplicates: whole } = preferWholeCopies(duplicates, {
     textOf: (id) => {

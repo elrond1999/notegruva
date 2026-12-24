@@ -7,35 +7,59 @@
  *
  * Blobs are keyed by file id, so a move is a DB update: the page rows and
  * their file stage runs re-point, and only Phase 2 (dedupe, analyze, store)
- * runs again, on both sets. A source PDF stays shared by pages in two sets;
+ * runs again, on both sets. Each keeps its last result until then, so both
+ * can be worked on meanwhile, and a row of moves gives one analysis per set:
+ * a worker starts it when the set has been still for a few seconds
+ * (`analyzeWhenStill`, lib/ingest-kick.ts). A source PDF stays shared by pages in two sets;
  * deleting a set only deletes source blobs no other page refers to.
  *
  * `applySplitSuggestion` is "Del opp" on the split analysis suggested
  * (lib/split-suggestion.ts): every piece but the largest moves to a new set
- * through the same primitive, and the source is analyzed again once.
+ * through the same primitive, and the source is analyzed again once. Two
+ * editions of one song are split the same way, by a person or by the pipeline
+ * (lib/edition-split.ts).
+ *
+ * What the set's page saves behind the member's back (`movePages`,
+ * `movePagesToStaging`, `applySplitSuggestion`) is safe to ask for twice
+ * (lib/move-once.ts).
  */
 import { db } from "@/db/index"
 import { files, ingestBatches, noteSets, stageRuns } from "@/db/schema"
 import { and, eq, inArray, ne, sql } from "drizzle-orm"
 import { createId } from "@/lib/ids"
+import { browserId, moveOnce, pagesAreIn, type Tx } from "@/lib/move-once"
 import { MOVED_CHANNEL } from "@/lib/batch-labels"
-import { kickReadyCheck } from "@/lib/ingest-kick"
-import { rerunNoteSetPipeline, resetForRerun } from "@/lib/reprocess"
-import { stampPagesAdded } from "@/lib/note-set-ready"
+import { analyzeWhenStill } from "@/lib/ingest-kick"
+import { queueAnalysis, stampPagesAdded } from "@/lib/note-set-ready"
 import { assertCanCreateNoteSet } from "@/lib/org-plan"
 import { recordNoteSetsCreated } from "@/lib/org-usage"
-import { planPageMove, type PageMovePlan } from "@/lib/page-move-plan"
-import { parseSplitSuggestion, planSplit } from "@/lib/split-suggestion"
+import { pagesCanMove, planPageMove, type PageMovePlan } from "@/lib/page-move-plan"
+import { flexTitle } from "@/lib/editions"
+import { parseSplitSuggestion, planSplit, type SuggestedPiece } from "@/lib/split-suggestion"
 import { parseOutcome } from "@/lib/ingest-grouping"
 
-export type MoveTarget = { kind: "new" } | { kind: "existing"; noteSetId: string }
+/** `id`: the new set's id, picked by the browser (lib/move-once.ts). */
+export type MoveTarget = { kind: "new"; id?: string } | { kind: "existing"; noteSetId: string }
 
-interface SourceSet {
+/** Where pages go: a set that exists, or the id of one to make. */
+interface Destination {
   id: string
-  pipelineStatus: string
-  storageMode: "local" | "remote"
-  coverFileId: string | null
+  isNew: boolean
 }
+
+const SOURCE_COLUMNS = {
+  id: true,
+  storageMode: true,
+  coverFileId: true,
+  title: true,
+  composer: true,
+  lyricist: true,
+  arranger: true,
+  recordingArtist: true,
+  typedFields: true,
+} as const
+
+type SourceSet = Pick<typeof noteSets.$inferSelect, keyof typeof SOURCE_COLUMNS>
 
 interface SourceRow {
   id: string
@@ -43,19 +67,14 @@ interface SourceRow {
   status: "pending" | "processing" | "done" | "failed"
 }
 
-function isTerminal(pipelineStatus: string): boolean {
-  return pipelineStatus === "done" || pipelineStatus === "failed"
-}
-
-/** The source set, settled. Throws with a message the UI shows. */
+/** The source set, once it has a result. Throws with a message the UI shows. */
 async function loadSource(orgId: string, sourceId: string): Promise<SourceSet> {
   const source = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, sourceId), eq(noteSets.orgId, orgId)),
-    columns: { id: true, pipelineStatus: true, storageMode: true, coverFileId: true },
+    columns: { ...SOURCE_COLUMNS, pipelineStatus: true, analyzedAt: true },
   })
   if (!source) throw new Error("Fant ikke notesettet")
-  // A set still being analyzed would have its run torn out from under it.
-  if (!isTerminal(source.pipelineStatus)) throw new Error("Vent til notesettet er ferdig behandlet")
+  if (!pagesCanMove(source)) throw new Error("Vent til notesettet er ferdig behandlet")
   return source
 }
 
@@ -81,8 +100,42 @@ function checkedPlan(rows: SourceRow[], fileIds: string[], opts: { follow?: bool
   return plan
 }
 
-/** Re-point the planned rows and their stage runs, and stamp both sets. */
+/** A new set for pages of `source`. Same storage mode: the page blobs are read
+ *  through the set's provider, and they stay where they were written. */
+async function insertSet(
+  tx: Tx,
+  orgId: string,
+  source: SourceSet,
+  id: string,
+  edition?: SuggestedPiece["edition"],
+): Promise<void> {
+  await tx.insert(noteSets).values({
+    id,
+    orgId,
+    storageMode: source.storageMode,
+    ...(edition ? editionColumns(source, edition) : {}),
+  })
+}
+
+/** Another edition of `source`'s song: the title and credits are the same, also
+ *  the ones a person typed, and the two sets are linked (lib/editions.ts). */
+function editionColumns(source: SourceSet, edition: SuggestedPiece["edition"]): Partial<typeof noteSets.$inferInsert> {
+  const { title, composer, lyricist, arranger, recordingArtist, typedFields } = source
+  return {
+    title: title && edition === "flex" ? flexTitle(title) : title,
+    composer,
+    lyricist,
+    arranger,
+    recordingArtist,
+    typedFields,
+    editionOfNoteSetId: source.id,
+  }
+}
+
+/** Re-point the planned rows and their stage runs, and queue both sets for a
+ *  new analysis. */
 async function applyMove(
+  tx: Tx,
   source: SourceSet,
   targetId: string,
   plan: PageMovePlan,
@@ -90,32 +143,50 @@ async function applyMove(
 ): Promise<void> {
   const movedSet = new Set(plan.movedIds)
   const now = new Date()
-  await db
+  const moved = await tx
     .update(files)
     .set({ noteSetId: targetId, updatedAt: now })
     .where(and(eq(files.noteSetId, source.id), inArray(files.id, plan.movedIds)))
+    .returning({ id: files.id })
+  // Someone moved them since the plan was made.
+  if (moved.length !== plan.movedIds.length) throw new Error("Fant ikke alle sidene i notesettet")
   if (plan.unlinkIds.length > 0) {
-    await db
+    await tx
       .update(files)
       .set({ duplicateOfId: null, updatedAt: now })
       .where(inArray(files.id, plan.unlinkIds))
   }
-  await db.update(stageRuns).set({ noteSetId: targetId }).where(inArray(stageRuns.fileId, plan.movedIds))
+  await tx.update(stageRuns).set({ noteSetId: targetId }).where(inArray(stageRuns.fileId, plan.movedIds))
 
   // The pages the source was approved with are not all there any more, so
   // the sign-off is withdrawn; the re-analysis afterwards refreshes the rest.
-  await db
+  await tx
     .update(noteSets)
     .set({
       ...(source.coverFileId != null && movedSet.has(source.coverFileId) ? { coverFileId: null } : {}),
       updatedAt: now,
     })
     .where(eq(noteSets.id, source.id))
-  // New pages send the target back to review (docs/use-cases.md, *Status*)
-  // and back to processing: the stamp is what the derived status and the
-  // ready-check read, since moved pages keep their old created_at. A
-  // staging holder is never analyzed, so it gets no stamp.
-  if (opts.stampTarget) await stampPagesAdded(targetId, now)
+  // New pages send the target back to review (docs/use-cases.md, *Status*):
+  // the stamp is what the derived status reads, since moved pages keep their
+  // old created_at. A staging holder is never analyzed, so it gets neither.
+  if (opts.stampTarget) await stampPagesAdded(targetId, now, tx)
+  await queueAnalysis(opts.stampTarget ? [source.id, targetId] : [source.id], now, tx)
+}
+
+/** The move was made by an earlier request whose answer never arrived. That
+ *  request may have stopped before it asked for a worker: ask again. */
+async function finishEarlierMove(
+  orgId: string,
+  sourceId: string,
+  targetIds: string[] = [],
+): Promise<{ sourceDeleted: boolean }> {
+  const source = await db.query.noteSets.findFirst({
+    where: and(eq(noteSets.id, sourceId), eq(noteSets.orgId, orgId)),
+    columns: { id: true },
+  })
+  analyzeWhenStill(source ? [sourceId, ...targetIds] : targetIds, orgId)
+  return { sourceDeleted: !source }
 }
 
 /**
@@ -128,6 +199,24 @@ export async function movePages(
   fileIds: string[],
   target: MoveTarget,
 ): Promise<{ targetId: string; moved: number }> {
+  const wanted = target.kind === "existing" ? target.noteSetId : target.id
+  return moveOnce(
+    () => moveToTarget(orgId, sourceId, fileIds, target),
+    async () => {
+      if (wanted === undefined || wanted === sourceId) return null
+      if (!(await pagesAreIn(orgId, fileIds, wanted))) return null
+      await finishEarlierMove(orgId, sourceId, [wanted])
+      return { targetId: wanted, moved: fileIds.length }
+    },
+  )
+}
+
+async function moveToTarget(
+  orgId: string,
+  sourceId: string,
+  fileIds: string[],
+  target: MoveTarget,
+): Promise<{ targetId: string; moved: number }> {
   const source = await loadSource(orgId, sourceId)
   const rows = await loadRows(sourceId)
   const plan = checkedPlan(rows, fileIds)
@@ -135,20 +224,21 @@ export async function movePages(
     throw new Error("Velg færre sider. Hele notesettet flyttes med «Hører til…» eller «Slå sammen».")
   }
 
-  const targetId = await resolveTarget(orgId, source, target)
-  await applyMove(source, targetId, plan)
+  const to = await resolveTarget(orgId, source, target)
+  await db.transaction(async (tx) => {
+    if (to.isNew) await insertSet(tx, orgId, source, to.id)
+    await applyMove(tx, source, to.id, plan)
+  })
+  if (to.isNew) await recordNoteSetsCreated(orgId)
 
-  await rerunNoteSetPipeline(sourceId, orgId)
-  kickReadyCheck(targetId, orgId)
-
-  return { targetId, moved: plan.movedIds.length }
+  analyzeWhenStill([sourceId, to.id], orgId)
+  return { targetId: to.id, moved: plan.movedIds.length }
 }
 
 /**
  * Move pages of several sets into one that exists, for gathering by a line of
- * text (lib/text-gather.ts). Every check is done before the first page moves,
- * and each set is analyzed again once, which `movePages` per source could not
- * do: the target is in analysis after the first. `first` runs between the
+ * text (lib/text-gather.ts). Every check is done before the first page moves.
+ * `first` runs between the
  * checks and the move. Returns the rows that moved, duplicates included.
  */
 export async function movePagesFromSets(
@@ -167,9 +257,10 @@ export async function movePagesFromSets(
     moves.push({ source, plan })
   }
   await first()
-  for (const { source, plan } of moves) await applyMove(source, targetId, plan)
-  for (const { source } of moves) await rerunNoteSetPipeline(source.id, orgId)
-  if (moves.length > 0) kickReadyCheck(targetId, orgId)
+  for (const { source, plan } of moves) {
+    await db.transaction((tx) => applyMove(tx, source, targetId, plan))
+  }
+  if (moves.length > 0) analyzeWhenStill([...moves.map(({ source }) => source.id), targetId], orgId)
   return moves.map(({ source, plan }) => ({ sourceId: source.id, movedIds: plan.movedIds }))
 }
 
@@ -196,15 +287,15 @@ export async function returnPages(
   }
   for (const { toId, plan } of plans) {
     if (toId) {
-      await applyMove(source, toId, plan)
-      kickReadyCheck(toId, orgId)
+      await db.transaction((tx) => applyMove(tx, source, toId, plan))
+      analyzeWhenStill([toId], orgId)
     } else {
       await moveToHolder(orgId, source, plan)
     }
   }
   const sourceDeleted = remaining.length === 0
   if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
-  else await rerunNoteSetPipeline(sourceId, orgId)
+  else analyzeWhenStill([sourceId], orgId)
   return { sourceDeleted }
 }
 
@@ -217,62 +308,92 @@ export async function returnPages(
  * source, which grouping never matches them back into on its own. When
  * every page goes, the emptied source is deleted (`sourceDeleted`), as a
  * merge deletes the set it empties. Throws with a message the UI shows.
- * `start: false` resets the source without starting its analysis, for a
- * script (lib/sort-plan.ts).
+ * `start: false` asks for no worker to analyze the source, for a
+ * script (lib/sort-plan.ts). `batchId` is the browser's (lib/move-once.ts).
  */
 export async function movePagesToStaging(
   orgId: string,
   sourceId: string,
   fileIds: string[],
-  opts: { start: boolean } = { start: true },
+  opts: { start?: boolean; batchId?: string } = {},
+): Promise<{ batchId: string; moved: number; sourceDeleted: boolean }> {
+  const batchId = opts.batchId
+  return moveOnce(
+    () => moveToStaging(orgId, sourceId, fileIds, { start: opts.start ?? true, batchId: browserId(batchId) }),
+    async () => {
+      if (batchId === undefined) return null
+      const batch = await db.query.ingestBatches.findFirst({
+        where: and(
+          eq(ingestBatches.id, batchId),
+          eq(ingestBatches.orgId, orgId),
+          eq(ingestBatches.movedFromNoteSetId, sourceId),
+        ),
+        columns: { id: true },
+      })
+      if (!batch) return null
+      const { sourceDeleted } = await finishEarlierMove(orgId, sourceId)
+      return { batchId, moved: fileIds.length, sourceDeleted }
+    },
+  )
+}
+
+async function moveToStaging(
+  orgId: string,
+  sourceId: string,
+  fileIds: string[],
+  opts: { start: boolean; batchId: string },
 ): Promise<{ batchId: string; moved: number; sourceDeleted: boolean }> {
   const source = await loadSource(orgId, sourceId)
   const rows = await loadRows(sourceId)
   const plan = checkedPlan(rows, fileIds)
   const sourceDeleted = plan.movedIds.length === rows.length
-  const batchId = await moveToHolder(orgId, source, plan)
+  await moveToHolder(orgId, source, plan, opts.batchId)
   if (sourceDeleted) await deleteEmptiedSet(orgId, sourceId)
-  else if (opts.start) await rerunNoteSetPipeline(sourceId, orgId)
-  else await resetForRerun(sourceId, orgId)
-  return { batchId, moved: plan.movedIds.length, sourceDeleted }
+  else if (opts.start) analyzeWhenStill([sourceId], orgId)
+  return { batchId: opts.batchId, moved: plan.movedIds.length, sourceDeleted }
 }
 
 /** Move the planned pages of `source` to a new holder in the staging area. */
-async function moveToHolder(orgId: string, source: SourceSet, plan: PageMovePlan): Promise<string> {
+async function moveToHolder(
+  orgId: string,
+  source: SourceSet,
+  plan: PageMovePlan,
+  batchId = createId(),
+): Promise<void> {
   const named = await db.query.noteSets.findFirst({
     where: eq(noteSets.id, source.id),
     columns: { title: true, ingestTitle: true },
   })
 
-  // The batch row first: from the moment the holder exists, it is a holder
+  // One transaction: from the moment the holder can be seen, it is a holder
   // (lib/staging-sets.ts), never a set to list or analyze.
-  const batchId = createId()
   const holderId = createId()
   const now = new Date()
-  await db.insert(ingestBatches).values({
-    id: batchId,
-    orgId,
-    channel: MOVED_CHANNEL,
-    status: "grouped",
-    quietAt: now,
-    closedAt: now,
-    groupedAt: now,
-    // Nothing to tell anyone by email: a person did this.
-    notifiedAt: now,
-    stagingNoteSetId: holderId,
-    unsortedPages: plan.movedIds.length,
-    movedFromNoteSetId: source.id,
-    outcome: [],
+  await db.transaction(async (tx) => {
+    await tx.insert(ingestBatches).values({
+      id: batchId,
+      orgId,
+      channel: MOVED_CHANNEL,
+      status: "grouped",
+      quietAt: now,
+      closedAt: now,
+      groupedAt: now,
+      // Nothing to tell anyone by email: a person did this.
+      notifiedAt: now,
+      stagingNoteSetId: holderId,
+      unsortedPages: plan.movedIds.length,
+      movedFromNoteSetId: source.id,
+      outcome: [],
+    })
+    await tx.insert(noteSets).values({
+      id: holderId,
+      orgId,
+      storageMode: source.storageMode,
+      title: `Flyttet fra «${named?.title ?? named?.ingestTitle ?? "Uten tittel"}»`,
+      ingestBatchId: batchId,
+    })
+    await applyMove(tx, source, holderId, plan, { stampTarget: false })
   })
-  await db.insert(noteSets).values({
-    id: holderId,
-    orgId,
-    storageMode: source.storageMode,
-    title: `Flyttet fra «${named?.title ?? named?.ingestTitle ?? "Uten tittel"}»`,
-    ingestBatchId: batchId,
-  })
-  await applyMove(source, holderId, plan, { stampTarget: false })
-  return batchId
 }
 
 /**
@@ -309,12 +430,14 @@ async function deleteEmptiedSet(orgId: string, noteSetId: string): Promise<void>
 /**
  * Move several groups of pages out of `sourceId`, each to a new set of its
  * own, and analyze the source again once. The groups must not overlap, and
- * some pages must stay. Returns the new sets in the groups' order.
+ * some pages must stay. The suggestion they came from is cleared with them.
+ * Returns the new sets in the groups' order.
  */
 export async function splitPages(
   orgId: string,
   sourceId: string,
-  groups: string[][],
+  groups: ReadonlyArray<Pick<SuggestedPiece, "fileIds" | "edition">>,
+  newSetIds: string[] = [],
 ): Promise<Array<{ targetId: string; moved: number }>> {
   const source = await loadSource(orgId, sourceId)
   const rows = await loadRows(sourceId)
@@ -324,7 +447,7 @@ export async function splitPages(
   const plans: PageMovePlan[] = []
   let remaining = rows
   for (const group of groups) {
-    const plan = checkedPlan(remaining, group)
+    const plan = checkedPlan(remaining, group.fileIds)
     const moved = new Set(plan.movedIds)
     plans.push(plan)
     remaining = remaining.filter((r) => !moved.has(r.id))
@@ -333,28 +456,59 @@ export async function splitPages(
     throw new Error("Velg færre sider. Hele notesettet flyttes med «Hører til…» eller «Slå sammen».")
   }
 
-  const results: Array<{ targetId: string; moved: number }> = []
-  for (const plan of plans) {
-    const targetId = await resolveTarget(orgId, source, { kind: "new" })
-    await applyMove(source, targetId, plan)
-    results.push({ targetId, moved: plan.movedIds.length })
+  const moves: Array<{ to: Destination; plan: PageMovePlan }> = []
+  for (const [i, plan] of plans.entries()) {
+    moves.push({ to: await resolveTarget(orgId, source, { kind: "new", id: newSetIds[i] }), plan })
   }
+  await db.transaction(async (tx) => {
+    for (const [i, { to, plan }] of moves.entries()) {
+      await insertSet(tx, orgId, source, to.id, groups[i].edition)
+      await applyMove(tx, source, to.id, plan)
+    }
+    await tx.update(noteSets).set({ splitSuggestion: null }).where(eq(noteSets.id, sourceId))
+  })
+  await recordNoteSetsCreated(orgId, moves.length)
+  const results = moves.map(({ to, plan }) => ({ targetId: to.id, moved: plan.movedIds.length }))
 
-  await rerunNoteSetPipeline(sourceId, orgId)
-  for (const r of results) kickReadyCheck(r.targetId, orgId)
+  analyzeWhenStill([sourceId, ...results.map((r) => r.targetId)], orgId)
   return results
 }
 
 /**
  * "Del opp": apply the split the set's analysis suggested. The largest
- * piece keeps this set; the others become new sets. The suggestion is
- * cleared here so the page stops offering it at once; the re-analysis
- * writes a fresh one if anything is left to split. Throws when there is no
- * suggestion to apply (pages moved or deleted since).
+ * piece keeps this set (of two editions, the ordinary one); the others become
+ * new sets. The suggestion is
+ * cleared with the move so the page stops offering it at once; the
+ * re-analysis writes a fresh one if anything is left to split. Throws when
+ * there is no suggestion to apply (pages moved or deleted since).
+ * `newSetIds`: ids the browser picked for the new sets (lib/move-once.ts).
  */
 export async function applySplitSuggestion(
   orgId: string,
   noteSetId: string,
+  newSetIds: string[] = [],
+): Promise<Array<{ targetId: string; moved: number }>> {
+  return moveOnce(
+    () => splitAsSuggested(orgId, noteSetId, newSetIds),
+    async () => {
+      if (newSetIds.length === 0) return null
+      const made = await db
+        .select({ targetId: noteSets.id, moved: sql<number>`count(${files.id})::int` })
+        .from(noteSets)
+        .innerJoin(files, eq(files.noteSetId, noteSets.id))
+        .where(and(eq(noteSets.orgId, orgId), inArray(noteSets.id, newSetIds)))
+        .groupBy(noteSets.id)
+      if (made.length === 0) return null
+      await finishEarlierMove(orgId, noteSetId, made.map((set) => set.targetId))
+      return made.sort((a, b) => newSetIds.indexOf(a.targetId) - newSetIds.indexOf(b.targetId))
+    },
+  )
+}
+
+async function splitAsSuggested(
+  orgId: string,
+  noteSetId: string,
+  newSetIds: string[],
 ): Promise<Array<{ targetId: string; moved: number }>> {
   const row = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId)),
@@ -368,12 +522,7 @@ export async function applySplitSuggestion(
   const plan = planSplit(suggestion, new Set(present.map((r) => r.id)))
   if (!plan) throw new Error("Det er ikke lenger noe forslag om å dele opp notesettet")
 
-  const results = await splitPages(orgId, noteSetId, plan.groups)
-  await db
-    .update(noteSets)
-    .set({ splitSuggestion: null, updatedAt: new Date() })
-    .where(eq(noteSets.id, noteSetId))
-  return results
+  return splitPages(orgId, noteSetId, plan.others, newSetIds)
 }
 
 /** "Avvis": the suggestion is kept for diagnostics, but not shown again. */
@@ -388,23 +537,18 @@ async function resolveTarget(
   orgId: string,
   source: { id: string; storageMode: "local" | "remote" },
   target: MoveTarget,
-): Promise<string> {
+): Promise<Destination> {
   if (target.kind === "new") {
     await assertCanCreateNoteSet(orgId)
-    const id = createId()
-    // Same storage mode as the source: the page blobs are read through the
-    // set's provider, and they stay where they were written.
-    await db.insert(noteSets).values({ id, orgId, storageMode: source.storageMode })
-    await recordNoteSetsCreated(orgId)
-    return id
+    return { id: browserId(target.id), isNew: true }
   }
   if (target.noteSetId === source.id) throw new Error("Sidene er allerede i dette notesettet")
   const existing = await db.query.noteSets.findFirst({
     where: and(eq(noteSets.id, target.noteSetId), eq(noteSets.orgId, orgId)),
-    columns: { id: true, pipelineStatus: true, storageMode: true },
+    columns: { id: true, pipelineStatus: true, analyzedAt: true, storageMode: true },
   })
   if (!existing) throw new Error("Fant ikke notesettet")
-  if (!isTerminal(existing.pipelineStatus)) throw new Error("Vent til notesettet er ferdig behandlet")
+  if (!pagesCanMove(existing)) throw new Error("Vent til notesettet er ferdig behandlet")
   if (existing.storageMode !== source.storageMode) throw new Error("Notesettene lagres på ulike måter")
   // A staging set of a batch still arriving or being sorted is not a note set yet.
   const staging = await db
@@ -413,5 +557,5 @@ async function resolveTarget(
     .where(and(eq(ingestBatches.stagingNoteSetId, existing.id), ne(ingestBatches.status, "grouped")))
     .limit(1)
   if (staging.length > 0) throw new Error("Notesettet tar fremdeles imot filer")
-  return existing.id
+  return { id: existing.id, isNew: false }
 }

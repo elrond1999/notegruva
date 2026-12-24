@@ -15,7 +15,7 @@
 //    set's cover) at the first slice,
 // 3. queues the first slice to be read again from `raw` (`queuePagesForRerun`,
 //    what "Kjør på nytt → OCR + Analyse" does) and resets the set's analysis
-//    (`resetNoteSetAnalysis`; labels a person set stay).
+//    (`dropLastRun`; labels a person set stay).
 //
 // Nothing is read or analyzed on this machine. The recovery sweep
 // (`sweepUnfinished`, lib/ingest-recovery.ts) finds the waiting pages and
@@ -57,7 +57,7 @@ const { db } = await import("../src/db/index.js")
 const { files, ingestBatches, noteSets, stageRuns } = await import("../src/db/schema.js")
 const { and, eq, inArray, like } = await import("drizzle-orm")
 const { parseOutcome } = await import("../src/lib/ingest-grouping.js")
-const { resetNoteSetAnalysis } = await import("../src/lib/note-set-ready.js")
+const { dropLastRun } = await import("../src/lib/note-set-ready.js")
 const { queuePagesForRerun } = await import("../src/lib/rerun-pages.js")
 const { isSyncLocked } = await import("../src/lib/sync-lock.js")
 
@@ -225,7 +225,7 @@ for (const set of sets) {
     .set({ pipelineStatus: "file_processing", updatedAt: new Date() })
     .where(eq(noteSets.id, set.id))
   const queued = await queuePagesForRerun(set.id, firstIds, "raw")
-  await resetNoteSetAnalysis(set.id)
+  await dropLastRun(set.id)
   console.log(`  -> ${firstIds.length} page(s) joined, ${queued.length} queued to be read again`)
 }
 

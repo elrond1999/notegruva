@@ -58,6 +58,9 @@ export interface MusicCandidateSet {
   /** The set's pages that say by themselves that they belong to it
    *  (`namedPages`): from this batch for a batch set. */
   namedPages: MusicPage[]
+  /** Another set's music reference (`nextReferenceStep`): pages another
+   *  voice of the set vouches for, named or not. */
+  referencePages?: MusicPage[]
   /** "batch" when absent. */
   kind?: MusicSetKind
   /** The set's arrangers. A page that credits another arranger is another
@@ -67,8 +70,9 @@ export interface MusicCandidateSet {
 
 export interface MusicCandidate {
   setId: string
-  /** For a batch set, the pages to read. For another set, every named page,
-   *  the same printed page number first: the read ones are scored. */
+  /** For a batch set, the pages to read. For another set, every named page
+   *  and reference page, the same printed page number first: the read ones
+   *  are scored. */
   referenceIds: string[]
   kind?: MusicSetKind
   /** Another set: how many of `referenceIds` print the page's number. */
@@ -126,7 +130,7 @@ const widthDistance = (a: number, b: number) => Math.abs(Math.log(a / b))
  * read. A batch set is a candidate when one of its named pages has the
  * page's staff width; its reference pages are the ones with the same printed
  * page number first, then the nearest staff width. Staff width changes
- * between scan sessions, so every other set with a named page is a
+ * between scan sessions, so every other set with a named or reference page is a
  * candidate, also for a page with no staff width. A page in a set by scan
  * order always has its own set as a candidate, staff width or not: the
  * distance to it is what a move is judged by. A set whose arranger the page
@@ -142,11 +146,12 @@ export function planMusicPass(pages: MusicPassPage[], sets: MusicCandidateSet[])
       const own = set.id === page.inSetId
       if (!own && arrangersConflict(page.arrangers ?? [], set.arrangers ?? [])) continue
       if (set.kind === "other" && !own) {
-        const named = set.namedPages.filter((ref) => ref.id !== page.id)
-        if (named.length === 0) continue
+        const known = new Map([...set.namedPages, ...(set.referencePages ?? [])].map((ref) => [ref.id, ref]))
+        known.delete(page.id)
+        if (known.size === 0) continue
         const same = (ref: MusicPage) => page.printedPage != null && ref.printedPage === page.printedPage
-        const ordered = [...named].sort((a, b) => Number(same(b)) - Number(same(a)) || a.id.localeCompare(b.id))
-        candidates.push({ setId: set.id, kind: "other", referenceIds: ordered.map((r) => r.id), samePage: named.filter(same).length })
+        const ordered = [...known.values()].sort((a, b) => Number(same(b)) - Number(same(a)) || a.id.localeCompare(b.id))
+        candidates.push({ setId: set.id, kind: "other", referenceIds: ordered.map((r) => r.id), samePage: ordered.filter(same).length })
         continue
       }
       const references = set.namedPages.flatMap((ref) => {
@@ -178,7 +183,7 @@ export function pagesToRead(plan: MusicPlanEntry[]): string[] {
   ]
 }
 
-/** Every page a score may use: `pagesToRead`, and another set's named pages. */
+/** Every page a score may use: `pagesToRead`, and another set's named and reference pages. */
 export function pagesToScore(plan: MusicPlanEntry[]): string[] {
   return [...new Set(plan.flatMap((entry) => [entry.pageId, ...entry.candidates.flatMap((c) => c.referenceIds)]))]
 }

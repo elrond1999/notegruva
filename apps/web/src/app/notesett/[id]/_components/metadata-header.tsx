@@ -2,8 +2,10 @@
 
 import { cleanCreditNames } from '@notegruva/core/credit-names';
 import { displayTitle } from '@/lib/display-title';
-import { BackgroundSavesIndicator } from "./background-saves-indicator";
-import { useBackgroundSavesContext } from "./use-background-saves";
+import Link from 'next/link';
+import { BackgroundSavesIndicator } from '@/app/_components/background-saves-indicator';
+import { saveQueue, useSaveStatus } from '@/app/_components/use-save-queue';
+import { setViewKey, useBackgroundSavesContext } from './use-background-saves';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Flex, Text } from '@radix-ui/themes';
 import { updateNoteSetMetadata, type NoteSetMetadataUpdate } from '../actions';
@@ -65,6 +67,7 @@ export function MetadataHeader({
   initialMetadata,
 }: MetadataHeaderProps) {
   const saves = useBackgroundSavesContext();
+  const saveStatus = useSaveStatus();
   const [title, setTitle] = useState(initialTitle ?? '');
   const [credits, setCredits] = useState<Record<CreditField, string>>({
     composer: arrayToString(initialComposer),
@@ -76,10 +79,11 @@ export function MetadataHeader({
   // On a phone, empty credit fields fold into one "+ Legg til" line until
   // tapped (globals.css, .credit-empty).
   const [showEmpty, setShowEmpty] = useState(false);
-  const pending = useRef<NoteSetMetadataUpdate>({});
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const { main, subtitle } = displayTitle(title);
+  /** Every field typed in since the last save. */
+  const typedRef = useRef<NoteSetMetadataUpdate | null>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
   // Grow the title field to fit its text, again when the width changes.
@@ -105,16 +109,14 @@ export function MetadataHeader({
   };
 
   useEffect(() => {
-    if (!userEdited.title && initialTitle != null) {
-      setTitle(initialTitle);
-    }
+    if (!userEdited.title) setTitle(initialTitle ?? '');
   }, [initialTitle, userEdited.title]);
 
   useEffect(() => {
     setCredits((prev) => {
       const next = { ...prev };
       for (const field of CREDIT_ORDER) {
-        if (!userEdited[field] && initialByField[field] != null) {
+        if (!userEdited[field]) {
           next[field] = arrayToString(initialByField[field]);
         }
       }
@@ -131,27 +133,27 @@ export function MetadataHeader({
 
   const flush = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (!Object.keys(pending.current).length) return;
-    const saving = updateNoteSetMetadata(noteSetId, pending.current);
-    if (saves) saves.track("Kunne ikke lagre teksten.", saving);
-    else void saving.catch(() => undefined);
-    pending.current = {};
+    const data = typedRef.current;
+    if (!data) return;
+    typedRef.current = null;
+    const run = () => updateNoteSetMetadata(noteSetId, data);
+    if (saves) saves.save({ failText: 'Kunne ikke lagre teksten.', run });
+    else void run().catch(() => undefined);
   }, [noteSetId, saves]);
 
   const save = useCallback(
     (data: NoteSetMetadataUpdate) => {
+      typedRef.current = { ...typedRef.current, ...data };
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      pending.current = { ...pending.current, ...data };
       debounceRef.current = setTimeout(flush, 500);
     },
     [flush]
   );
 
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, []);
+  // Leaving within the half second still saves what was typed. A layout
+  // effect: its cleanup runs before the page tells the queue it is gone
+  // (useSaveView), so the save counts as this page's.
+  useLayoutEffect(() => flush, [flush]);
 
   // A field the user is typing in never folds away, even when cleared.
   const isEmpty = (field: CreditField) => !credits[field] && !userEdited[field];
@@ -165,8 +167,14 @@ export function MetadataHeader({
     <Flex direction="column" gap="3" className="set-hero-meta" style={{ flex: 1, minWidth: 0, position: "relative" }}>
       {saves && (
         // On the eyebrow line, to the right: it covers nothing and moves nothing.
-        <div style={{ position: "absolute", top: 0, right: 0 }}>
-          <BackgroundSavesIndicator running={saves.running} error={saves.error} onDismiss={saves.dismissError} />
+        // Hides the one in the top bar (globals.css, .top-bar-saves).
+        <div className="set-hero-saves" style={{ position: "absolute", top: 0, right: 0 }}>
+          <BackgroundSavesIndicator
+            status={saveStatus}
+            view={setViewKey(noteSetId)}
+            onDismiss={saveQueue.dismissError}
+            LinkComponent={Link}
+          />
         </div>
       )}
       <Flex asChild direction="column" gap="1" className="set-hero-title">

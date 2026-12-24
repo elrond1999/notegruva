@@ -17,6 +17,21 @@ import { pagesText, suggestionReasonText, SUGGESTIONS_ANCHOR } from "@/lib/stagi
 
 export type PlaceTarget = { kind: "new" } | { kind: "existing"; noteSetId: string }
 
+/** How a change that is saved behind the page ended. */
+export interface SavedBehind {
+  onSaved?: () => void
+  onFailed?: () => void
+}
+
+/** "3 sider ble lagt i …": what the line at the top says. A new set can be
+ *  opened once it is saved. */
+interface Placed {
+  noteSetId: string
+  count: number
+  isNew: boolean
+  saved: boolean
+}
+
 /** What the host's lightbox gets when a page is opened. */
 export interface StagingLightboxProps {
   pages: PageEntry[]
@@ -24,8 +39,6 @@ export interface StagingLightboxProps {
   onClose: () => void
   onNavigate: (index: number) => void
   onMovePage: (pageId: string) => void
-  /** The picker opens over the lightbox, which stays open. */
-  moveOverLightbox: true
   /** The grid's tick, also in the lightbox. */
   selection: LightboxSelection
 }
@@ -88,9 +101,10 @@ function clusterHeading(cluster: StagingCluster, clustersInSection: number): str
  * UC-7). Pages that may belong to a note set come first, one group per set,
  * with that set one click away. One selection (`useMultiSelect`) spans every
  * group and section, so a range or the arrow keys cross from one to the
- * next. `onPlace`, `onAccept` and `onDismiss` run the server actions; the
- * caller refreshes. The lightbox comes from the host too, since it calls
- * server actions a story cannot load.
+ * next. What a member decides (`onPlace`, `onAccept`, `onDismiss`,
+ * `onIgnore`, `onRescan`) shows at once: the host changes `area` and saves it
+ * behind the page. The others are waited for. The lightbox comes from the
+ * host too, since it calls server actions a story cannot load.
  */
 export function StagingAreaView({
   area,
@@ -108,11 +122,12 @@ export function StagingAreaView({
 }: {
   area: StagingArea
   pickable: PickableSet[]
-  onPlace: (fileIds: string[], target: PlaceTarget) => Promise<{ noteSetId: string }>
-  /** "Legg i notesettet" on a suggestion. A refusal comes back as `error`. */
-  onAccept: (fileIds: string[], noteSetId: string) => Promise<{ ok: true } | { error: string }>
+  /** Answers with the set they go to: also a new one has its id at once. */
+  onPlace: (fileIds: string[], target: PlaceTarget, then: SavedBehind) => string
+  /** "Legg i notesettet" on a suggestion. */
+  onAccept: (fileIds: string[], noteSetId: string, then: SavedBehind) => void
   /** "Ikke her": never suggest these pages for these sets again. */
-  onDismiss: (fileIds: string[], noteSetIds: string[]) => Promise<void>
+  onDismiss: (fileIds: string[], noteSetIds: string[]) => void
   /** "Kjør OCR på nytt" in the bar's menu: read the pages again from the raw scan. */
   onRerunOcr: (fileIds: string[]) => Promise<{ queued: number }>
   /** "Sorter på nytt": the batch grouping runs again on the pages. */
@@ -123,9 +138,9 @@ export function StagingAreaView({
     rotation: 90 | 180 | 270,
   ) => Promise<{ turned: number; failed: number }>
   /** "Ignorer" (true) or "Ta med igjen" (false). */
-  onIgnore: (fileIds: string[], ignored: boolean) => Promise<{ changed: number }>
+  onIgnore: (fileIds: string[], ignored: boolean, then: SavedBehind) => void
   /** "Trenger ny skann" (true) or "Fjern merket" (false). */
-  onRescan: (fileIds: string[], requested: boolean) => Promise<{ changed: number }>
+  onRescan: (fileIds: string[], requested: boolean, then: SavedBehind) => void
   /** `onGathered` is for pages gathered in the lightbox by a line of text. */
   lightbox?: (props: StagingLightboxProps, onGathered: (result: Gathered) => void) => ReactNode
   LinkComponent?: LinkLike
@@ -150,9 +165,11 @@ export function StagingAreaView({
   }, [idsKey, openNow, openId])
   const open = openNow === null ? null : ids.indexOf(openNow)
   const [pickerFor, setPickerFor] = useState<{ ids: string[]; candidateIds: string[] } | null>(null)
-  const [busy, setBusy] = useState(false)
+  // Pages being sorted, read or turned again. Only the server knows how that
+  // ends, so nothing else is done to those pages meanwhile; the rest are free.
+  const [working, setWorking] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
-  const [placed, setPlaced] = useState<{ noteSetId: string; count: number; isNew: boolean } | null>(null)
+  const [placed, setPlaced] = useState<Placed | null>(null)
   const [notice, setNotice] = useState<ReactNode>(null)
 
   const multi = useMultiSelect({
@@ -170,57 +187,87 @@ export function StagingAreaView({
     setPickerFor({ ids, candidateIds: (candidates[0] ?? []).filter((id) => candidates.every((list) => list.includes(id))) })
   }
 
-  // Each call throws on failure: the picker shows a thrown error itself, and
-  // `shown` puts it on the page for the buttons outside the picker.
-  const busyWhile = async (work: () => Promise<void>) => {
-    setBusy(true)
-    try {
-      await work()
-    } finally {
-      setBusy(false)
-    }
-  }
-  const shown = (work: Promise<void>) => work.catch((err) => setError(errorMessage(err, "Noe gikk galt")))
-  const done = (noteSetId: string, count: number, isNew: boolean) => {
-    setNotice(null)
-    setPlaced({ noteSetId, count, isNew })
+  // A decision about pages: they move at once, the bar and the picker close,
+  // and the host saves it behind. When that fails the pages are back, the host
+  // says so, and what was said here is taken away again.
+  const say = (said: ReactNode, where: Placed | null = null) => {
+    setPlaced(where)
+    setNotice(said)
     setError(null)
     setPickerFor(null)
     multi.clear()
   }
-
-  const place = (fileIds: string[], target: PlaceTarget) =>
-    busyWhile(async () => {
-      const { noteSetId } = await onPlace(fileIds, target)
-      done(noteSetId, fileIds.length, target.kind === "new")
-    })
-  const accept = (fileIds: string[], noteSetId: string) =>
-    busyWhile(async () => {
-      const result = await onAccept(fileIds, noteSetId)
-      if ("error" in result) throw new Error(result.error)
-      done(noteSetId, fileIds.length, false)
-    })
-  // A menu action: runs, says what happened, and clears the selection.
-  const menuAction = (work: () => Promise<ReactNode>) =>
-    busyWhile(async () => {
-      const said = await work()
-      setPlaced(null)
-      setError(null)
-      setNotice(said)
-      multi.clear()
-    })
+  const place = (fileIds: string[], target: PlaceTarget) => {
+    const now: Placed = { noteSetId: "", count: fileIds.length, isNew: target.kind === "new", saved: false }
+    now.noteSetId = onPlace(fileIds, target, thenFor(now))
+    say(null, now)
+  }
+  const accept = (fileIds: string[], noteSetId: string) => {
+    const now: Placed = { noteSetId, count: fileIds.length, isNew: false, saved: false }
+    onAccept(fileIds, noteSetId, thenFor(now))
+    say(null, now)
+  }
+  const thenFor = (now: Placed): SavedBehind => ({
+    onSaved: () => setPlaced((shown) => (shown === now ? { ...now, saved: true } : shown)),
+    onFailed: () => setPlaced((shown) => (shown === now ? null : shown)),
+  })
+  const takeBack = (said: string): SavedBehind => ({
+    onFailed: () => setNotice((shown: ReactNode) => (shown === said ? null : shown)),
+  })
   const picked = () => [...multi.selected]
   const pickedPages = () => pages.filter((p) => multi.isSelected(p.id))
-  const rerunOcr = () =>
-    menuAction(async () => {
-      const { queued } = await onRerunOcr(picked())
+  const ignore = (ignored: boolean) => {
+    const ids = picked().filter((id) => ignoredIds.has(id) !== ignored)
+    const said = ignored
+      ? `${pagesText(ids.length)} er ignorert. De ligger under «Ignorerte sider» nederst.`
+      : `${pagesText(ids.length)} er tatt med igjen.`
+    onIgnore(ids, ignored, takeBack(said))
+    say(said)
+  }
+  const rescan = (requested: boolean) => {
+    const ids = picked()
+    const said = requested
+      ? `${pagesText(ids.length)} er merket: trenger ny skann. De står på listen over sider som skal skannes på nytt.`
+      : `Merket er fjernet fra ${pagesText(ids.length)}.`
+    onRescan(ids, requested, takeBack(said))
+    say(said)
+  }
+  const dismiss = (suggestion: StagingSuggestion) => {
+    const ids = suggestion.pages.map((p) => p.id)
+    onDismiss(ids, suggestion.setIds)
+    setError(null)
+    multi.set([...multi.selected].filter((id) => !ids.includes(id)))
+  }
+
+  // Work the member waits for: says that it started, then how it went.
+  const start = async (ids: string[], started: string, work: () => Promise<ReactNode>) => {
+    const without = (set: ReadonlySet<string>) => new Set([...set].filter((id) => !ids.includes(id)))
+    setWorking((now) => new Set([...now, ...ids]))
+    say(started)
+    try {
+      const said = await work()
+      setPlaced(null)
+      setNotice(said)
+    } catch (err) {
+      setNotice((shown: ReactNode) => (shown === started ? null : shown))
+      setError(errorMessage(err, "Noe gikk galt"))
+    } finally {
+      setWorking(without)
+    }
+  }
+  const rerunOcr = () => {
+    const ids = picked()
+    return start(ids, `${pagesText(ids.length)} settes i kø for å leses på nytt …`, async () => {
+      const { queued } = await onRerunOcr(ids)
       return queued === 0
         ? "Ingen av sidene kunne leses på nytt nå. Sider som allerede behandles, hoppes over."
         : `${pagesText(queued)} leses på nytt. Gruppene og forslagene oppdateres når de er ferdige.`
     })
-  const resort = () =>
-    menuAction(async () => {
-      const { noteSetIds, sorted } = await onResort(picked().filter((id) => !ignoredIds.has(id)))
+  }
+  const resort = () => {
+    const ids = picked().filter((id) => !ignoredIds.has(id))
+    return start(ids, `Sorterer ${pagesText(ids.length)} på nytt …`, async () => {
+      const { noteSetIds, sorted } = await onResort(ids)
       if (noteSetIds.length === 0) {
         return "Ingen av sidene ble sortert. De leser ikke tydelig nok som én sang; legg dem i et notesett for hånd."
       }
@@ -232,45 +279,27 @@ export function StagingAreaView({
         </>
       )
     })
-  const rotate = (rotation: 90 | 180 | 270) =>
-    menuAction(async () => {
-      // Only a page that has been read has an image to turn.
-      const ready = pickedPages().filter((p) => p.status === "done" || p.status === "failed")
+  }
+  const rotate = (rotation: 90 | 180 | 270) => {
+    const all = pickedPages()
+    // Only a page that has been read has an image to turn.
+    const ready = all.filter((p) => p.status === "done" || p.status === "failed")
+    return start(all.map((p) => p.id), `Roterer ${pagesText(ready.length)} …`, async () => {
       const { turned, failed } = await onRotate(
         ready.map((p) => ({ id: p.id, updatedAt: p.updatedAt })),
         rotation,
       )
-      const skipped = multi.count - ready.length + failed
+      const skipped = all.length - ready.length + failed
       return `${pagesText(turned)} er rotert og leses på nytt.${skipped > 0 ? ` ${pagesText(skipped)} kunne ikke roteres.` : ""}`
     })
-  const ignore = (ignored: boolean) =>
-    menuAction(async () => {
-      const ids = picked().filter((id) => ignoredIds.has(id) !== ignored)
-      const { changed } = await onIgnore(ids, ignored)
-      return ignored
-        ? `${pagesText(changed)} er ignorert. De ligger under «Ignorerte sider» nederst.`
-        : `${pagesText(changed)} er tatt med igjen.`
-    })
-  const rescan = (requested: boolean) =>
-    menuAction(async () => {
-      const { changed } = await onRescan(picked(), requested)
-      return requested
-        ? `${pagesText(changed)} er merket: trenger ny skann. De står på listen over sider som skal skannes på nytt.`
-        : `Merket er fjernet fra ${pagesText(changed)}.`
-    })
-  const dismiss = (suggestion: StagingSuggestion) =>
-    busyWhile(async () => {
-      const ids = suggestion.pages.map((p) => p.id)
-      await onDismiss(ids, suggestion.setIds)
-      setError(null)
-      multi.set([...multi.selected].filter((id) => !ids.includes(id)))
-    })
+  }
 
   const count = multi.count
   const anyIgnored = pages.some((p) => multi.isSelected(p.id) && ignoredIds.has(p.id))
   const anyActive = pages.some((p) => multi.isSelected(p.id) && !ignoredIds.has(p.id))
   const allRescan = count > 0 && pages.every((p) => !multi.isSelected(p.id) || p.rescanRequested === true)
   const noun = count === 1 ? "side" : "sider"
+  const anyWorking = [...multi.selected].some((id) => working.has(id))
 
   const toggleAll = (ids: string[]) => {
     const allTicked = ids.every((id) => multi.isSelected(id))
@@ -279,17 +308,18 @@ export function StagingAreaView({
   const thumbnails = (shown: StagingPage[]) => (
     <div style={gridStyle}>
       {shown.map((page) => (
-        <PageThumbnail
-          key={page.id}
-          page={toEntry(page, ignoredIds.has(page.id), ocrTextByPageId)}
-          onClick={() => undefined}
-          showCategory={false}
-          selection={{
-            item: multi.itemProps(page.id),
-            checkbox: multi.checkboxProps(page.id),
-            selecting: multi.selecting,
-          }}
-        />
+        <div key={page.id} style={{ opacity: working.has(page.id) ? 0.5 : undefined }}>
+          <PageThumbnail
+            page={toEntry(page, ignoredIds.has(page.id), ocrTextByPageId)}
+            onClick={() => undefined}
+            showCategory={false}
+            selection={{
+              item: multi.itemProps(page.id),
+              checkbox: multi.checkboxProps(page.id),
+              selecting: multi.selecting,
+            }}
+          />
+        </div>
       ))}
     </div>
   )
@@ -302,7 +332,7 @@ export function StagingAreaView({
           <Callout.Text>
             <strong>{pagesText(placed.count)}</strong>{" "}
             {placed.isNew ? "ble et nytt notesett." : `ble lagt i «${setLabel(placed.noteSetId)}».`}{" "}
-            <Link href={`/notesett/${placed.noteSetId}`}>Åpne det</Link>
+            {(placed.saved || !placed.isNew) && <Link href={`/notesett/${placed.noteSetId}`}>Åpne det</Link>}
           </Callout.Text>
         </Callout.Root>
       )}
@@ -379,8 +409,8 @@ export function StagingAreaView({
                           size="1"
                           variant="soft"
                           color="gray"
-                          disabled={busy}
-                          onClick={() => shown(dismiss(suggestion))}
+                          disabled={ids.some((id) => working.has(id))}
+                          onClick={() => dismiss(suggestion)}
                           title={one
                             ? "Sidene blir liggende her, og blir ikke foreslått for dette notesettet igjen"
                             : "Sidene blir liggende her, og blir ikke foreslått for disse notesettene igjen"}
@@ -390,9 +420,9 @@ export function StagingAreaView({
                         <Button
                           size="1"
                           variant="soft"
-                          disabled={busy}
+                          disabled={ids.some((id) => working.has(id))}
                           onClick={() =>
-                            one ? shown(accept(ids, one)) : chooseSet(ids)
+                            one ? accept(ids, one) : setPickerFor({ ids, candidateIds: suggestion.setIds })
                           }
                           title="Sidene legges i notesettet, som blir analysert på nytt"
                         >
@@ -514,6 +544,11 @@ export function StagingAreaView({
               <Text size="2" weight="medium">
                 {count} {noun} valgt
               </Text>
+              {anyWorking && (
+                <Text size="1" color="gray">
+                  Noen av sidene behandles nå
+                </Text>
+              )}
               {error && (
                 <Text size="1" color="red">
                   {error}
@@ -521,13 +556,13 @@ export function StagingAreaView({
               )}
             </Flex>
             <Flex gap="2" wrap="wrap">
-              <Button variant="soft" color="gray" onClick={multi.clear} disabled={busy}>
+              <Button variant="soft" color="gray" onClick={multi.clear}>
                 Avbryt
               </Button>
               <Button
                 variant="soft"
                 onClick={() => chooseSet([...multi.selected])}
-                disabled={busy}
+                disabled={anyWorking}
                 title="Legg sidene i et notesett som finnes"
               >
                 Legg i notesett…
@@ -535,15 +570,14 @@ export function StagingAreaView({
               <Button
                 variant="solid"
                 color="bronze"
-                onClick={() => shown(place([...multi.selected], { kind: "new" }))}
-                disabled={busy}
-                loading={busy && pickerFor === null}
+                onClick={() => place([...multi.selected], { kind: "new" })}
+                disabled={anyWorking}
                 title="Sidene blir et nytt notesett, som analyseres for seg"
               >
                 Nytt notesett
               </Button>
               <DropdownMenu.Root>
-                <DropdownMenu.Trigger disabled={busy}>
+                <DropdownMenu.Trigger disabled={anyWorking}>
                   <IconButton variant="soft" color="gray" aria-label="Flere handlinger" title="Flere handlinger">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
                       <circle cx="3.25" cy="8" r="1.25" fill="currentColor" />
@@ -553,29 +587,29 @@ export function StagingAreaView({
                   </IconButton>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content align="end">
-                  <DropdownMenu.Item onSelect={() => shown(resort())} disabled={!anyActive}>
+                  <DropdownMenu.Item onSelect={() => void resort()} disabled={!anyActive}>
                     Sorter på nytt
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => shown(rerunOcr())}>Kjør OCR på nytt</DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => void rerunOcr()}>Kjør OCR på nytt</DropdownMenu.Item>
                   <DropdownMenu.Sub>
                     <DropdownMenu.SubTrigger>Roter</DropdownMenu.SubTrigger>
                     <DropdownMenu.SubContent>
-                      <DropdownMenu.Item onSelect={() => shown(rotate(90))}>90° med klokka</DropdownMenu.Item>
-                      <DropdownMenu.Item onSelect={() => shown(rotate(270))}>90° mot klokka</DropdownMenu.Item>
-                      <DropdownMenu.Item onSelect={() => shown(rotate(180))}>180°</DropdownMenu.Item>
+                      <DropdownMenu.Item onSelect={() => void rotate(90)}>90° med klokka</DropdownMenu.Item>
+                      <DropdownMenu.Item onSelect={() => void rotate(270)}>90° mot klokka</DropdownMenu.Item>
+                      <DropdownMenu.Item onSelect={() => void rotate(180)}>180°</DropdownMenu.Item>
                     </DropdownMenu.SubContent>
                   </DropdownMenu.Sub>
                   <DropdownMenu.Separator />
                   {allRescan ? (
-                    <DropdownMenu.Item onSelect={() => shown(rescan(false))}>Fjern merket for ny skann</DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={() => rescan(false)}>Fjern merket for ny skann</DropdownMenu.Item>
                   ) : (
-                    <DropdownMenu.Item onSelect={() => shown(rescan(true))} disabled={!anyActive}>
+                    <DropdownMenu.Item onSelect={() => rescan(true)} disabled={!anyActive}>
                       Trenger ny skann
                     </DropdownMenu.Item>
                   )}
-                  {anyActive && <DropdownMenu.Item onSelect={() => shown(ignore(true))}>Ignorer</DropdownMenu.Item>}
+                  {anyActive && <DropdownMenu.Item onSelect={() => ignore(true)}>Ignorer</DropdownMenu.Item>}
                   {anyIgnored && (
-                    <DropdownMenu.Item onSelect={() => shown(ignore(false))}>Ta med igjen</DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={() => ignore(false)}>Ta med igjen</DropdownMenu.Item>
                   )}
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
@@ -601,7 +635,7 @@ export function StagingAreaView({
               onMoveSelected: () => chooseSet([...multi.selected]),
             },
           },
-          ({ noteSetId, moved, isNew }) => done(noteSetId, moved, isNew),
+          ({ noteSetId, moved, isNew }) => say(null, { noteSetId, count: moved, isNew, saved: true }),
         )}
 
       <NoteSetPicker
@@ -614,12 +648,11 @@ export function StagingAreaView({
         sets={pickable}
         excludeId=""
         candidateIds={pickerFor?.candidateIds ?? []}
-        onPick={(set) =>
-          pickerFor?.candidateIds.includes(set.id)
-            ? accept(pickerFor.ids, set.id)
-            : place(pickerFor?.ids ?? [], { kind: "existing", noteSetId: set.id })
-        }
-        onPickNew={() => place(pickerFor?.ids ?? [], { kind: "new" })}
+        onPick={async (set) => {
+          if (pickerFor?.candidateIds.includes(set.id)) accept(pickerFor.ids, set.id)
+          else place(pickerFor?.ids ?? [], { kind: "existing", noteSetId: set.id })
+        }}
+        onPickNew={async () => place(pickerFor?.ids ?? [], { kind: "new" })}
       />
     </Flex>
   )

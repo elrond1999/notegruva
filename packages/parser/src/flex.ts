@@ -17,8 +17,9 @@ const KEY = "(?:[ACDFG]|[BE](?:b|♭|h)?)"
 /** "Super Part in F" */
 const SUPER_PART = /^\W*super\s?part\b/iu
 
-/** "Soloist 2" */
-const SOLOIST = /^\W*soloist\s*([1-9])(?!\d)/iu
+/** "Soloist 2", and "Aspirant Solo 2 in Eb": a solo part for the band's
+ *  beginners (Norwegian "aspirant"), printed with a flex edition. */
+const SOLOIST = /^\W*(?:soloist|aspirant\s?solo)\s*([1-9])(?!\d)/iu
 
 /** "Part 3 in F", "Part 1, Bb", "Part 7a in C (opt.)", "PART 3", "Part 7 - 2" */
 const NUMBERED_PART = new RegExp(

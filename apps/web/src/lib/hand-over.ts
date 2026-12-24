@@ -7,48 +7,38 @@
  * Both passes that pair two scans call it: the dedupe stage (run-dedupe.ts)
  * and voice dedupe (run-analyze.ts). Which page hands over to which is theirs
  * to say (lib/later-scan.ts for a page a person marked). Call it after the
- * pass has stored its duplicate links.
+ * pass has linked the duplicates in the draft (`linkVersion`).
  */
-import { db } from "@/db/index"
-import { files } from "@/db/schema"
-import { and, eq, isNotNull, isNull } from "drizzle-orm"
+import type { SetDraft } from "@/lib/set-draft"
 import { isOffVoice } from "@/lib/voice-unassigned"
 
-export async function handOverPlace(loserId: string, winnerId: string): Promise<void> {
-  const old = await db.query.files.findFirst({ where: eq(files.id, loserId) })
-  if (!old) return
-  // A page hands over once. The reset before a re-run clears the duplicate
-  // links, so the same pair is found again on every re-run, and by then
-  // the new scan may have a voice or a place a person gave it. The old
-  // page remembers the scan it handed over to (files.handed_over_to_id).
-  // While that scan is the version in use, or lost to it in this run and
-  // so speaks for the page itself, the old page has nothing more to give.
-  // The memory ends when the old page is back in use (forgetHandOvers, and
-  // promoteVersion in lib/page-review.ts).
+export function handOverPlace(draft: SetDraft, loserId: string, winnerId: string): void {
+  const old = draft.pages.get(loserId)
+  const winner = draft.pages.get(winnerId)
+  if (!old || !winner) return
+  // A page hands over once. A re-run clears the duplicate links, so the same
+  // pair is found again on every re-run, and by then the new scan may have a
+  // voice or a place a person gave it. The old page remembers the scan it
+  // handed over to (files.handed_over_to_id). While that scan is the version
+  // in use, or lost to it in this run and so speaks for the page itself, the
+  // old page has nothing more to give. The memory ends when the old page is
+  // back in use (forgetHandOvers, and promoteVersion in lib/page-review.ts).
   const heirId = old.handedOverToId
   if (heirId === winnerId) return
-  if (heirId) {
-    const heir = await db.query.files.findFirst({ where: eq(files.id, heirId), columns: { duplicateOfId: true } })
-    if (heir?.duplicateOfId === winnerId) return
+  if (heirId && draft.pages.get(heirId)?.duplicateOfId === winnerId) return
+
+  old.handedOverToId = winnerId
+  winner.sortOrder = old.sortOrder
+  if (old.assignedInstrumentSource === "manual") {
+    winner.assignedInstrument = old.assignedInstrument
+    winner.assignedInstrumentSource = "manual"
   }
-  await db.transaction(async (tx) => {
-    await tx.update(files).set({ handedOverToId: winnerId, updatedAt: new Date() }).where(eq(files.id, loserId))
-    await tx
-      .update(files)
-      .set({
-        sortOrder: old.sortOrder,
-        ...(old.assignedInstrumentSource === "manual"
-          ? { assignedInstrument: old.assignedInstrument, assignedInstrumentSource: "manual" as const }
-          : {}),
-        // Never the empty category of a page taken off its voice: the new
-        // scan is read like any new page, or it would get no voice either.
-        ...(old.pageCategorySource === "manual" && !isOffVoice(old)
-          ? { pageCategory: old.pageCategory, pageCategorySource: "manual" as const }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(files.id, winnerId))
-  })
+  // Never the empty category of a page taken off its voice: the new scan is
+  // read like any new page, or it would get no voice either.
+  if (old.pageCategorySource === "manual" && !isOffVoice(old)) {
+    winner.pageCategory = old.pageCategory
+    winner.pageCategorySource = "manual"
+  }
 }
 
 /**
@@ -60,9 +50,6 @@ export async function handOverPlace(loserId: string, winnerId: string): Promise<
  * that only voice dedupe pairs with its new scan would look "in use", lose
  * its memory, and hand over again on every re-run.
  */
-export async function forgetHandOvers(noteSetId: string): Promise<void> {
-  await db
-    .update(files)
-    .set({ handedOverToId: null })
-    .where(and(eq(files.noteSetId, noteSetId), isNull(files.duplicateOfId), isNotNull(files.handedOverToId)))
+export function forgetHandOvers(draft: SetDraft): void {
+  for (const page of draft.pages.values()) if (page.duplicateOfId === null) page.handedOverToId = null
 }

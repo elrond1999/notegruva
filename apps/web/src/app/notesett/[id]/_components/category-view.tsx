@@ -207,7 +207,7 @@ function voiceRename(
     // voices first, and may answer with a question for the member. It is
     // counted in "Lagrer …", and the page refreshes once it is in.
     onSave: (name, opts) => {
-      const saving = renameVoice(noteSetId, {
+      const rename = () => renameVoice(noteSetId, {
         ...voiceEdit,
         name,
         otherVoices: opts?.keep
@@ -216,8 +216,7 @@ function voiceRename(
               .filter((v) => v.rowKey !== row.key)
               .map((v) => ({ instrument: v.instrument, heading: v.heading })),
       });
-      saves?.track("Kunne ikke gi stemmen nytt navn.", saving);
-      return saving;
+      return saves ? saves.ask({ failText: "Kunne ikke gi stemmen nytt navn.", run: rename }) : rename();
     },
     // "Flytt sidene dit": the pages show on the other voice at once.
     onMerge: (target) => {
@@ -423,7 +422,7 @@ export function useVoiceList({
                 }
                 const instrument = other ?? target!.instrument;
                 // The list closes at once and the page shows on its voice;
-                // the save runs behind (use-background-saves.ts).
+                // the save runs behind (save-queue.ts).
                 if (saves) {
                   const pageId = page.id;
                   saves.save({
@@ -632,7 +631,7 @@ export function CategoryView({
 
 /**
  * "Trenger ny skann" on a row: shown at once and saved behind
- * (use-background-saves.ts). Without the set page's queue (Storybook), the
+ * (save-queue.ts). Without the set page's queue (Storybook), the
  * row waits for the save as before.
  */
 function saveRescan(

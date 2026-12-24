@@ -21,17 +21,18 @@ import {
 import type { BlobStorage } from "../lib/storage/types.js"
 import type { ClaimedFile } from "./claim-row.js"
 import type { MailMessage } from "./mail.js"
+import type { RunOutcome } from "./run-dedupe.js"
 
 // runDedupe pulls the whole VLM/analyze chain; the ready-check tests only care
 // that Phase 2 is *triggered* once, so stub it out.
-const runDedupe = vi.fn(async () => {})
+const runDedupe = vi.fn(async (): Promise<RunOutcome> => "written")
 vi.mock("@/lib/run-dedupe", () => ({ runDedupe }))
 
 // SFTP intake: the kick would start a real drain (OCR) and the storage would
 // write to S3. The batch tests only care that both are called.
 const kickProcessing = vi.fn(async () => ({ mode: "idle" as const, pending: 0 }))
 const kickReadyCheck = vi.fn()
-vi.mock("@/lib/ingest-kick", () => ({ kickProcessing, kickReadyCheck }))
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill: vi.fn(), kickProcessing, kickReadyCheck }))
 vi.mock("@/lib/storage", () => ({
   getStorage: () => ({ upload: async () => "blob://x", read: async () => Buffer.alloc(0) }),
   getDefaultStorageMode: () => "local",
@@ -43,6 +44,7 @@ const { claimNextFile, drainQueue, findQueuedNoteSets, hasQueuedPages, releaseCl
 const {
   checkNoteSetReady,
   startNoteSetPipeline,
+  queueAnalysis,
   startPipelineIfReady,
   stampPagesAdded,
   __clearSettleTimersForTests,
@@ -483,32 +485,42 @@ describe.skipIf(!hasTestDb)("pull queue (DB integration)", () => {
       expect(setStages.length).toBeGreaterThan(0)
     })
 
-    it("clears the duplicate links pages bring from another set before the first run", async () => {
-      const db = connectTestDb()
+    it("starts it once when several machines check at the same moment", async () => {
       const noteSetId = await seedDoneSet()
-      const rows = await db.select({ id: files.id }).from(files).where(eq(files.noteSetId, noteSetId)).orderBy(files.sortOrder)
-      const [page, copy] = rows.map((r) => r.id)
-      await db.update(files).set({ duplicateOfId: page }).where(eq(files.id, copy))
-
-      await startNoteSetPipeline(noteSetId, "test-org")
-
+      await Promise.all([1, 2, 3, 4].map(() => startPipelineIfReady(noteSetId, "test-org")))
       expect(runDedupe).toHaveBeenCalledTimes(1)
-      const moved = await db.query.files.findFirst({ where: eq(files.id, copy) })
-      expect(moved?.duplicateOfId).toBeNull()
     })
 
-    it("keeps the older version of a page a person asked to scan again", async () => {
+    it("sends the set back to wait when its pages changed under the run", async () => {
       const db = connectTestDb()
       const noteSetId = await seedDoneSet()
-      const rows = await db.select({ id: files.id }).from(files).where(eq(files.noteSetId, noteSetId)).orderBy(files.sortOrder)
-      const [page, copy] = rows.map((r) => r.id)
-      await db.update(files).set({ duplicateOfId: page }).where(eq(files.id, copy))
-      await db.update(files).set({ rescanRequestedAt: new Date(Date.now() + 60_000) }).where(eq(files.id, page))
+      runDedupe.mockResolvedValueOnce("pages-changed")
 
-      await startNoteSetPipeline(noteSetId, "test-org")
+      await startPipelineIfReady(noteSetId, "test-org")
+      const [waiting] = await db.select().from(noteSets).where(eq(noteSets.id, noteSetId))
+      expect(waiting.pipelineStatus).toBe("file_processing")
 
-      const kept = await db.query.files.findFirst({ where: eq(files.id, copy) })
-      expect(kept?.duplicateOfId).toBe(page)
+      await startPipelineIfReady(noteSetId, "test-org")
+      expect(runDedupe).toHaveBeenCalledTimes(2)
+    })
+
+    it("leaves a set waiting whose run was stopped by a page move", async () => {
+      const db = connectTestDb()
+      const noteSetId = await seedDoneSet()
+      runDedupe.mockImplementationOnce(async () => {
+        await db.transaction((tx) => queueAnalysis([noteSetId], new Date(), tx))
+        return "superseded"
+      })
+
+      await startPipelineIfReady(noteSetId, "test-org")
+
+      const [set] = await db.select().from(noteSets).where(eq(noteSets.id, noteSetId))
+      expect(set.pipelineStatus).toBe("file_processing")
+      expect(set.abortRequested).not.toBeNull()
+      const runs = await db.query.stageRuns.findMany({
+        where: (sr, { and, eq, isNull }) => and(eq(sr.noteSetId, noteSetId), isNull(sr.fileId)),
+      })
+      expect(runs).toEqual([])
     })
 
     it("leaves the links a finished run made alone", async () => {
@@ -637,9 +649,27 @@ describe.skipIf(!hasTestDb)("pull queue (DB integration)", () => {
       const noteSetId = await seedNoteSet()
       const ranAt = new Date()
       const id = await seedFile({ noteSetId, status: "done", withStages: true })
-      await db.update(stageRuns).set({ status: "done" }).where(eq(stageRuns.fileId, id))
-      await db.update(files).set({ updatedAt: new Date(Date.now() - 60_000) }).where(eq(files.id, id))
+      await db
+        .update(stageRuns)
+        .set({ status: "done", updatedAt: new Date(Date.now() - 60_000) })
+        .where(eq(stageRuns.fileId, id))
       await seedCompletedRun(noteSetId, ranAt)
+
+      await startPipelineIfReady(noteSetId, "test-org")
+      expect(runDedupe).not.toHaveBeenCalled()
+    })
+
+    it("does not re-run because a person changed a page after the previous run", async () => {
+      const db = connectTestDb()
+      const noteSetId = await seedNoteSet()
+      const ranAt = new Date(Date.now() - 1_000)
+      const id = await seedFile({ noteSetId, status: "done", withStages: true })
+      await db
+        .update(stageRuns)
+        .set({ status: "done", updatedAt: new Date(Date.now() - 60_000) })
+        .where(eq(stageRuns.fileId, id))
+      await seedCompletedRun(noteSetId, ranAt)
+      await db.update(files).set({ pageCategorySource: "manual", updatedAt: new Date() }).where(eq(files.id, id))
 
       await startPipelineIfReady(noteSetId, "test-org")
       expect(runDedupe).not.toHaveBeenCalled()
@@ -650,8 +680,10 @@ describe.skipIf(!hasTestDb)("pull queue (DB integration)", () => {
       const noteSetId = await seedNoteSet({ pipelineStatus: "done" })
       const ranAt = new Date(Date.now() - 60_000)
       const id = await seedFile({ noteSetId, status: "done", withStages: true })
-      await db.update(stageRuns).set({ status: "done" }).where(eq(stageRuns.fileId, id))
-      await db.update(files).set({ updatedAt: new Date(Date.now() - 120_000) }).where(eq(files.id, id))
+      await db
+        .update(stageRuns)
+        .set({ status: "done", updatedAt: new Date(Date.now() - 120_000) })
+        .where(eq(stageRuns.fileId, id))
       await seedCompletedRun(noteSetId, ranAt)
 
       // A merge stamps the set; the page rows it moved in are older than the run.
@@ -670,8 +702,10 @@ describe.skipIf(!hasTestDb)("pull queue (DB integration)", () => {
       const noteSetId = await seedNoteSet({ pagesAddedAt: new Date(Date.now() - 120_000) })
       const ranAt = new Date(Date.now() - 60_000)
       const id = await seedFile({ noteSetId, status: "done", withStages: true })
-      await db.update(stageRuns).set({ status: "done" }).where(eq(stageRuns.fileId, id))
-      await db.update(files).set({ updatedAt: new Date(Date.now() - 120_000) }).where(eq(files.id, id))
+      await db
+        .update(stageRuns)
+        .set({ status: "done", updatedAt: new Date(Date.now() - 120_000) })
+        .where(eq(stageRuns.fileId, id))
       await seedCompletedRun(noteSetId, ranAt)
 
       await startPipelineIfReady(noteSetId, "test-org")

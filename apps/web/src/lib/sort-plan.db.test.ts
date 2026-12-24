@@ -4,7 +4,8 @@ import { files, ingestBatches, noteSets } from "@/db/schema"
 import { connectTestDb, disconnectTestDb, hasTestDb, resetDb, seedFile, seedNoteSet } from "@/test/db"
 
 const kickReadyCheck = vi.fn()
-vi.mock("@/lib/ingest-kick", () => ({ kickReadyCheck, kickProcessing: vi.fn() }))
+const analyzeWhenStill = vi.fn<(ids: string[], orgId: string) => void>()
+vi.mock("@/lib/ingest-kick", () => ({ analyzeWhenStill, kickReadyCheck, kickProcessing: vi.fn() }))
 vi.mock("@/lib/org-plan", () => ({ assertCanCreateNoteSet: vi.fn(async () => undefined) }))
 
 const { applySortPlan, parseSortPlan, sortPlanState } = await import("@/lib/sort-plan")
@@ -24,6 +25,7 @@ describe("parseSortPlan", () => {
       { place: [{ to: "x' or 1=1", pages: [ID] }], merge: [] },
       { place: [{ to: "new", pages: [ID] }, { to: other, pages: [ID] }], merge: [] },
       { place: [{ to: "new", pages: [ID] }], merge: [], ignore: [other] },
+      { place: [], merge: [], titles: [{ page: ID, title: "A", arranger: "Ann Hansen" }] },
       { place: [{ from: [other], to: "new", pages: [ID] }], merge: [{ from: other, into: ID }] },
     ])
       expect(() => parseSortPlan(bad)).toThrow(/Bad plan/)
@@ -35,6 +37,7 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
   afterAll(async () => disconnectTestDb())
   beforeEach(async () => {
     kickReadyCheck.mockReset()
+    analyzeWhenStill.mockReset()
     await resetDb()
   })
 
@@ -61,7 +64,7 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
         { to: b.id, pages: [loose.id] },
       ],
       merge: [{ from: part.id, into: b.id }],
-      titles: [{ page: mixed.pages[2], title: "Its own song" }],
+      titles: [{ page: mixed.pages[2], title: "Its own song", arranger: ["Ann Hansen"] }],
     })
     const state = await sortPlanState(ORG, plan)
     expect(state.refused).toEqual([])
@@ -76,13 +79,15 @@ describe.skipIf(!hasTestDb)("applying a sort plan", () => {
     const [left] = await db.select().from(noteSets).where(eq(noteSets.id, mixed.id))
     expect(left.pipelineStatus).toBe("file_processing")
     expect(kickReadyCheck.mock.calls.map(([id]) => id)).not.toContain(mixed.id)
+    expect(analyzeWhenStill).not.toHaveBeenCalled()
 
     // The new set is not analyzed yet, so its title waits.
     expect(await sortPlanState(ORG, plan)).toMatchObject({ retitle: [], titlesWaiting: 1 })
     await db.update(noteSets).set({ pipelineStatus: "done" })
     await applySortPlan(ORG, await sortPlanState(ORG, plan), () => undefined)
     const [own] = await db.select().from(noteSets).where(eq(noteSets.id, (await setOf(mixed.pages[2])) ?? ""))
-    expect(own.title).toBe("Its own song")
+    // As if typed, so the next analysis keeps both.
+    expect(own).toMatchObject({ title: "Its own song", arranger: ["Ann Hansen"], typedFields: ["title", "arranger"] })
 
     const again = await sortPlanState(ORG, plan)
     expect(again).toMatchObject({ takeOut: [], putIn: [], merge: [], retitle: [], titlesWaiting: 0, refused: [], pagesDone: 4, mergesDone: 1 })

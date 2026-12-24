@@ -8,6 +8,8 @@ import { brokenTitle } from "./set-title"
 import { and, eq } from "drizzle-orm"
 import { sameTitle, type AnalyzeStageOutput } from "@notegruva/core/pipeline"
 import { db } from "@/db/index"
+import { titleOfEdition } from "@/lib/editions"
+import type { DbOrTx } from "@/lib/move-once"
 import { noteSets } from "@/db/schema"
 
 export const TYPED_FIELDS = ["title", "composer", "lyricist", "arranger", "recordingArtist"] as const
@@ -77,22 +79,30 @@ export async function saveAnalyzedMetadata(
   noteSetId: string,
   orgId: string,
   output: Pick<AnalyzeStageOutput, "title" | "credits" | "metadata">,
+  on: DbOrTx = db,
   sourceTitle?: string | null,
 ): Promise<void> {
   const where = and(eq(noteSets.id, noteSetId), eq(noteSets.orgId, orgId))
-  await db.transaction(async (tx) => {
+  await on.transaction(async (tx) => {
     // Locked, so a title typed while the analysis ends is seen here or saved after.
     const [stored] = await tx
-      .select({ title: noteSets.title, ingestTitle: noteSets.ingestTitle, titleManual: noteSets.titleManual, typedFields: noteSets.typedFields })
+      .select({
+        title: noteSets.title,
+        ingestTitle: noteSets.ingestTitle,
+        titleManual: noteSets.titleManual,
+        typedFields: noteSets.typedFields,
+        editionOfNoteSetId: noteSets.editionOfNoteSetId,
+      })
       .from(noteSets)
       .where(where)
       .for("update")
     if (!stored) return
     const typed = new Set<TypedField>(stored.typedFields ?? [])
-    const title = typed.has("title") || stored.titleManual ? ""
+    const candidate = typed.has("title") || stored.titleManual ? ""
       : !brokenTitle(output.title) ? output.title
       : !brokenTitle(stored.title) ? ""
       : ingestTitleFallback(stored) || (output.title?.trim() || stored.title?.trim() ? sourceTitle : "")
+    const title = titleOfEdition(candidate || "", stored)
     const { composers, lyricists, arrangers, recordingArtists } = output.credits
     const read = (field: TypedField, names: string[]) => (names.length > 0 && !typed.has(field) ? names : undefined)
     await tx

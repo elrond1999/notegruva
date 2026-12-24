@@ -89,6 +89,11 @@ function result(parse: Parse, p: Page): unknown {
         }
       : undefined,
     p.detectedClef ?? undefined,
+    {
+      centerX: lines.map((l) => l.centerX),
+      centerY: lines.map((l) => l.centerY),
+      heights: lines.map((l) => l.height),
+    },
   )
   return result
 }
