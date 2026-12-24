@@ -164,6 +164,7 @@ function isTitlePage(page: Page): boolean {
  *  page number or a rehearsal number printed next to the title ("239 SNOW
  *  WHITE FANTASY 1 13", "56 Gently") must not make it a different title. */
 function pageTitle(page: Page): string | null {
+  if (!usableTitle(page.title)) return null
   const words = normalizeTitle(page.title).split(" ").filter((w) => !/^\d+$/.test(w))
   return usableTitle(words.join(" "))
 }

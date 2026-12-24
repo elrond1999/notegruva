@@ -23,6 +23,20 @@ describe("executePieceClusterStage", () => {
     expect(executePieceClusterStage({ pages: lochLomond().pages.slice(0, 5) }).pieces).toEqual([])
   })
 
+  it("does not split off unnumbered continuations with numbered expression marks", () => {
+    const first = lochLomond().pages.slice(2, 5)
+    const second = first.map((page) => ({
+      ...page,
+      sortOrder: page.sortOrder + first.length,
+      fileId: page.fileId + "-second",
+      imageHash: fakeHash(page.fileId + "-second"),
+      title: "70 Nydelig",
+      arrangers: [],
+      ocrText: "70 Nydelig",
+    }))
+    expect(executePieceClusterStage({ pages: [...first, ...second] }).pieces).toEqual([])
+  })
+
   it("splits two sets scanned as one PDF into their pieces", () => {
     const first = lochLomond("ll", 0)
     const second = highlandCathedral("hc", first.pages.length)
