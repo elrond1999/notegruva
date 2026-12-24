@@ -1,6 +1,6 @@
 # Suggest a set by a secondary header and its part
 
-Status: proposed
+Status: approved
 Date: 2026-12-24
 
 ## Why
@@ -16,6 +16,8 @@ Add one fallback after existing evidence. Preserve ordinary title matches includ
 Automatic backfills, changes to reviewed data and external model calls.
 
 ## Decisions
+
+Approved by the owner on 2026-12-24, after a replay on the stored pages.
 
 The staging experiment is separate. This PR only proposes upstream behavior.
 
