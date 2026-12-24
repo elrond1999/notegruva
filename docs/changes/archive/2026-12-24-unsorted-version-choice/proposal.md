@@ -1,6 +1,6 @@
 # Suggest a set by a secondary header and its part
 
-Status: approved
+Status: done
 Date: 2026-12-24
 
 ## Why

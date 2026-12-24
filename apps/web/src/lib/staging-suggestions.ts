@@ -5,6 +5,7 @@
  * a set that analysis has just named shows its pages at once; only "Ikke
  * her" is stored. See docs/spec.md, *Unsorted pages* → *Suggestions*.
  */
+import { voiceNameId, type VoiceIdentity } from "@/lib/voice-names"
 import { db } from "@/db/index"
 import { files, noteSets, stageRuns, stagingSuggestionDismissals } from "@/db/schema"
 import { stagingSetsNotYetNoteSets } from "@/lib/staging-sets"
@@ -16,7 +17,7 @@ import {
   type SuggestableSet,
 } from "@notegruva/core/pipeline"
 import { DASHED_CATALOG_SHAPE, FOOTER_BAND, footerFingerprints, marginFingerprints, type MarginLine } from "@notegruva/parser"
-import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm"
 
 /** A staged page as the suggestions read it. */
 export interface StagedPageFacts extends StagedPageEvidence {
@@ -79,7 +80,7 @@ async function loadSetPrintIds(orgId: string): Promise<Map<string, string[]>> {
  * sync holds (they take no pages until it ends). A set analysis has not
  * named yet goes by the OCR title grouping gave it.
  */
-async function loadSuggestableSets(orgId: string, withPrintIds: boolean): Promise<SuggestableSet[]> {
+async function loadSuggestableSets(orgId: string, withPrintIds: boolean, withVoices: boolean): Promise<SuggestableSet[]> {
   const [rows, catalogs] = await Promise.all([
     db
       .select({
@@ -87,17 +88,45 @@ async function loadSuggestableSets(orgId: string, withPrintIds: boolean): Promis
         title: noteSets.title,
         ingestTitle: noteSets.ingestTitle,
         arranger: noteSets.arranger,
+        composer: noteSets.composer,
+        expectedInstruments: noteSets.expectedInstruments,
       })
       .from(noteSets)
       .where(setsThatTakePages(orgId)),
     withPrintIds ? loadSetPrintIds(orgId) : Promise.resolve(new Map<string, string[]>()),
   ])
-  return rows.map((row) => ({
-    id: row.id,
-    title: row.title ?? row.ingestTitle,
-    arrangers: row.arranger ?? [],
-    printIds: catalogs.get(row.id) ?? [],
-  }))
+  if (!rows.length) return []
+  const assigned = withVoices
+    ? await db.selectDistinct({ noteSetId: files.noteSetId, voice: files.assignedInstrument })
+        .from(files)
+        .where(and(
+          inArray(files.noteSetId, rows.map((row) => row.id)),
+          eq(files.status, "done"),
+          isNull(files.ignoredAt),
+          isNull(files.duplicateOfId),
+          isNotNull(files.assignedInstrument),
+        ))
+    : []
+  const bySet = new Map<string, VoiceIdentity[]>()
+  for (const row of assigned) {
+    const voice = row.voice as VoiceIdentity | null
+    if (!voice?.name) continue
+    const voices = bySet.get(row.noteSetId) ?? []
+    voices.push(voice)
+    bySet.set(row.noteSetId, voices)
+  }
+  return rows.map((row) => {
+    const expected = Array.isArray(row.expectedInstruments) ? row.expectedInstruments as VoiceIdentity[] : []
+    const voices = [...expected, ...(bySet.get(row.id) ?? [])]
+    return {
+      id: row.id,
+      title: row.title ?? row.ingestTitle,
+      arrangers: row.arranger ?? [],
+      composers: row.composer ?? [],
+      voiceIds: [...new Set(voices.filter((voice) => voice?.name).map(voiceNameId))],
+      printIds: catalogs.get(row.id) ?? [],
+    }
+  })
 }
 
 async function loadDismissals(orgId: string): Promise<Set<string>> {
@@ -113,7 +142,8 @@ export async function suggestPlaces(orgId: string, pages: StagedPageFacts[]): Pr
   if (pages.length === 0) return []
   // The print ids of every set are read only when a staged page has one.
   const withPrintIds = pages.some((p) => p.fingerprints.some((fp) => fp.startsWith("cat:") || fp.startsWith("order:")))
-  const [sets, dismissed] = await Promise.all([loadSuggestableSets(orgId, withPrintIds), loadDismissals(orgId)])
+  const withVoices = pages.some((page) => page.voiceIds?.length && page.headerLines?.length)
+  const [sets, dismissed] = await Promise.all([loadSuggestableSets(orgId, withPrintIds, withVoices), loadDismissals(orgId)])
   const movedFrom = new Map(pages.map((p) => [p.id, p.movedFrom]))
   return suggestSetsForStagedPages(
     pages,

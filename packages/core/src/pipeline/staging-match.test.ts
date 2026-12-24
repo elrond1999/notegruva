@@ -50,8 +50,27 @@ describe("suggestSetsForStagedPages", () => {
     expect(suggestSetsForStagedPages(pages, [...sets, set("x", "X", ["c:2000 belwin"])])).toEqual([])
   })
 
-  it("never suggests a set by a near title", () => {
+  it("requires more than a near title", () => {
     expect(suggestSetsForStagedPages([page("a", "Highlights from Tangled")], sets)).toEqual([])
+  })
+
+  it("does not rescue a near title with a composer and voice", () => {
+    const voiceIds = ["clarinet|Bb|2|"]
+    const incoming = { ...page("p", "Wonca's Wondreful Wrold"), composers: ["Alex Rivera"], voiceIds }
+    const versions = [
+      { ...set("preferred", "Wonka's Wonderful World"), composers: ["Alex Rivera"], voiceIds },
+      { ...set("wrong-credit", "Wonka's Wonderful World"), composers: ["Jane Smith"], voiceIds },
+      { ...set("wrong-voice", "Wonka's Wonderful World"), composers: ["Alex Rivera"], voiceIds: ["clarinet|Bb|1|"] },
+    ]
+    expect(suggestSetsForStagedPages([incoming], versions)).toEqual([])
+  })
+
+  it("preserves the existing title match with an archive number and competing header", () => {
+    const voiceIds = ["clarinet|Bb|2|"]
+    const incoming = {...page("p","239 Snow White Fantasy"), voiceIds, headerLines:["Another Festival"]}
+    const sets = [set("right","Snow White Fantasy"), {...set("wrong","Another Festival"),voiceIds}]
+    expect(suggestSetsForStagedPages([incoming],sets)[0]?.setIds).toEqual(["right"])
+    expect(suggestSetsForStagedPages([{...incoming,title:"",runningTitles:["Snow White Fantasy"]}],sets)[0]?.setIds).toEqual(["right"])
   })
 
   it("does not suggest a set that names another arranger", () => {
@@ -62,6 +81,69 @@ describe("suggestSetsForStagedPages", () => {
   it("names every set when two have the title", () => {
     const two = [set("a1", "Loch Lomond", [], ["Frank Ticheli"]), set("a2", "Loch Lomond", [], ["Jay Bocook"])]
     expect(suggestSetsForStagedPages([page("p", "Loch Lomond")], two)[0].setIds).toEqual(["a1", "a2"])
+  })
+
+  it("offers both editions when the header and part agree even though OCR picked the subtitle", () => {
+    const incoming = {
+      ...page("p", "March from the annual festival 1985", [], ["AlexRivera"]),
+      headerLines: ["March from the annual festival 1985", "Second Clarinet", "Harbour Festival"],
+      voiceIds: ["clarinet||2|"],
+    }
+    const versions = [
+      { ...set("current", "Harbour Festival", [], ["Alex Rivera"]), voiceIds: ["clarinet|B♭|2|treble"] },
+      { ...set("earlier", "Harbour Festival v2", [], ["Alex Rivera"]), voiceIds: ["clarinet|Bb|2|"] },
+      { ...set("wrong-credit", "Harbour Festival", [], ["Jane Smith"]), voiceIds: ["clarinet|Bb|2|"] },
+      { ...set("wrong-part", "Harbour Festival"), voiceIds: ["clarinet|Bb|1|"] },
+      { ...set("different-number", "Harbour Festival 2"), voiceIds: ["clarinet|Bb|2|"] },
+    ]
+    expect(suggestSetsForStagedPages([incoming], versions)).toEqual([{
+      pageId: "p",
+      setIds: ["current", "earlier"],
+      reason: { kind: "credits-and-voice", title: "Harbour Festival" },
+    }])
+    expect(suggestSetsForStagedPages([incoming], versions, (_, id) => id === "current")[0]?.setIds).toEqual(["earlier"])
+    expect(suggestSetsForStagedPages([{ ...incoming, voiceIds: ["clarinet|Eb|2|"] }], versions)).toEqual([])
+    expect(suggestSetsForStagedPages([{ ...incoming, voiceIds: [] }], versions)).toEqual([])
+    expect(suggestSetsForStagedPages([
+      { ...incoming, headerLines: ["Harbour Festival v2"] },
+    ], versions)[0]?.setIds).toEqual(["earlier"])
+  })
+
+  it("respects the part, key, clef, edition, composer and exclusions", () => {
+    const voice = "horn|F|1|treble|3"
+    const incoming = {
+      ...page("p"), composers: ["Alex Rivera"], headerLines: ["Festival No 2"], voiceIds: [voice],
+    }
+    const target = { ...set("a", "Festival No 2 versjon 2"), voiceIds: [voice] }
+    const match = (changes: Partial<StagedPageEvidence>) =>
+      suggestSetsForStagedPages([{ ...incoming, ...changes }], [target])
+    expect(match({})).toHaveLength(1)
+    expect(match({ voiceIds: ["horn||1||3"] })).toHaveLength(1)
+    for (const other of ["horn|F|1|treble|2", "horn|F|1|bass|3", "horn|Eb|1|treble|3", "flute||1||3"]) {
+      expect(match({ voiceIds: [other] })).toEqual([])
+    }
+    expect(match({ voiceIds: [voice, voice] })).toEqual([])
+    expect(match({ headerLines: ["Festival No 2 versjon 3"] })).toEqual([])
+    expect(match({ headerLines: ["Festival No 3"] })).toEqual([])
+    expect(suggestSetsForStagedPages([incoming], [{ ...target, composers: ["Jane Smith"] }])).toEqual([])
+    expect(suggestSetsForStagedPages([incoming], [target], () => true)).toEqual([])
+  })
+
+  it("keeps print matches ahead of the header even when dismissed", () => {
+    const voiceIds = ["clarinet||2|"]
+    const incoming = { ...page("p", "", ["cat:123"]), headerLines: ["Harbour Festival"], voiceIds }
+    const library = [set("a", "Other Work", ["cat:123"]), { ...set("b", "Harbour Festival"), voiceIds }]
+    expect(suggestSetsForStagedPages([incoming], library)[0].setIds).toEqual(["a"])
+    expect(suggestSetsForStagedPages([incoming], library, (_, id) => id === "a")).toEqual([])
+  })
+
+  it("leaves a page unsorted when secondary headers name two different works", () => {
+    const voiceIds = ["clarinet|Bb|2|"]
+    const titles = ["A Winter Parade", "Harbour Festival"]
+    const incoming = { ...page("p", "March for school band"), headerLines: titles, voiceIds }
+    const library = titles.map((title, i) => ({ ...set(String(i), title), voiceIds }))
+    expect(suggestSetsForStagedPages([incoming], library)).toEqual([])
+    expect(suggestSetsForStagedPages([incoming], library, (_, id) => id === "0")).toEqual([])
   })
 
   it("skips a set the page is excluded from, and falls back to the title", () => {

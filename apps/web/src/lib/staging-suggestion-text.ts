@@ -15,9 +15,13 @@ export function suggestionReasonText(reasons: SuggestionReason[]): string {
   const catalogs = reasons.flatMap((r) => (r.kind === "catalog" ? [r.catalog] : []))
   const orders = reasons.flatMap((r) => (r.kind === "order" ? [r.order] : []))
   const titles = reasons.flatMap((r) => (r.kind === "title" ? [`«${r.title}»`] : []))
+  const credited = reasons.flatMap((r) => (r.kind === "credits-and-voice" ? [`«${r.title}»`] : []))
+  const voices = reasons.flatMap((r) => (r.kind === "title-and-voice" ? [`«${r.title}»`] : []))
   return [
     catalogs.length > 0 ? `samme katalognummer ${catalogs.join(", ")}` : null,
     orders.length > 0 ? `samme ordrenummer ${orders.join(", ")}` : null,
+    credited.length > 0 ? `tittel ${credited.join(", ")}, kreditering og stemme stemmer overens` : null,
+    voices.length > 0 ? `samme tittel ${voices.join(", ")} og stemme` : null,
     titles.length > 0 ? `samme tittel ${titles.join(", ")}` : null,
     reasons.some((r) => r.kind === "music") ? "samme musikk" : null,
   ]

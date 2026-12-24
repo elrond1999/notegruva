@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest"
 import { eq } from "drizzle-orm"
 import { hasTestDb, connectTestDb, disconnectTestDb, resetDb, seedNoteSet, seedFile } from "../test/db.js"
-import { files, ingestBatchDocuments, ingestBatches, stageRuns } from "../db/schema.js"
+import { files, noteSets, ingestBatchDocuments, ingestBatches, stageRuns } from "../db/schema.js"
 import { createId } from "./ids.js"
 
 // Placing pages re-arms the target's ready-check through the kick module.
@@ -121,6 +121,46 @@ describe.skipIf(!hasTestDb)("suggestions for unsorted pages", () => {
       pages: [expect.objectContaining({ id: staged })],
       reasons: [{ kind: "catalog", catalog: "BDM00030" }],
     })
+  })
+
+  it("can match an expected voice without an assigned page", async () => {
+    const [page] = await stagePages([[
+      line("March from the winter festival 1985", 60, 100),
+      line("Harbour Festival", 30, 135),
+      line("2. Klarinett i B", 20, 60),
+    ]])
+    const { setId } = await seedSet("Harbour Festival")
+    expect(await loadSuggestionForSet(ORG, setId)).toBeNull()
+    await connectTestDb().update(noteSets).set({
+      expectedInstruments: [{ name: "clarinet", key: "Bb", voice: 2 }],
+    }).where(eq(noteSets.id, setId))
+    expect(await loadSuggestionForSet(ORG, setId)).toMatchObject({ pages: [{ id: page }] })
+  })
+
+  it("offers both editions when a stored header matches the title and an assigned part", async () => {
+    const header = [line("March from the winter festival 1985", 60, 100), line("Harbour Festival", 30, 135), line("2. Klarinett i B", 20, 60)]
+    const [page] = await stagePages([header])
+    const first = await seedSet("Harbour Festival", [header])
+    const second = await seedSet("Harbour Festival v2", [header])
+    const other = await seedSet("Harbour Festival", [header], { orgId: "org-b" })
+    for (const set of [first, second, other]) {
+      await connectTestDb().update(files).set({
+        pageCategory: "instrument",
+        assignedInstrument: { name: "clarinet", key: "Bb", voice: 2 },
+      }).where(eq(files.id, set.fileIds[0]))
+    }
+
+    const area = await loadStagingArea(ORG)
+    const suggestion = area.suggestions.find((item) => item.pages.some((file) => file.id === page))
+    expect(suggestion?.setIds.sort()).toEqual([first.setId, second.setId].sort())
+    expect(suggestion?.reasons).toEqual([{ kind: "title-and-voice", title: "Harbour Festival" }])
+    const { noteSetId } = (await connectTestDb().query.files.findFirst({ where: eq(files.id, page) }))!
+    expect(noteSetId).not.toBe(first.setId)
+    expect(noteSetId).not.toBe(second.setId)
+    expect(await loadSuggestionForSet(ORG, first.setId)).toMatchObject({ pages: [{ id: page }] })
+    await dismissSuggestions(ORG, [page], first.setId)
+    expect(await loadSuggestionForSet(ORG, first.setId)).toBeNull()
+    expect(await loadSuggestionForSet(ORG, second.setId)).toMatchObject({ pages: [{ id: page }] })
   })
 
   it("reads a dashed catalog number printed under the title of the set's pages", async () => {

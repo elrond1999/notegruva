@@ -38,6 +38,28 @@ describe.skipIf(!hasTestDb)("readPageEvidence keeps each page's parse", () => {
     await disconnectTestDb()
   })
 
+  it("limits headers to 12 short distinct lines, including raw OCR in the top 22%", async () => {
+    const page = await seedReadPage("Header")
+    const line = (text: string, centerY: number) => ({ text, centerY, centerX: 100, height: 20 })
+    const extra = Array.from({ length: 13 }, (_, i) => line(`Line ${i}`, 120 + i))
+    const result = {
+      ...reading("Header"),
+      lines: [line(" Header ", 20), line("Body", 661), line("x".repeat(121), 50)],
+      rawLines: [line("Header", 20), line("Boundary", 660), ...extra],
+    }
+    await connectTestDb().update(stageRuns).set({ result }).where(eq(stageRuns.fileId, page))
+    expect((await readPageEvidence([page])).get(page)?.headerLines).toEqual([
+      "Header", "Boundary", ...extra.slice(0, 10).map((l) => l.text),
+    ])
+  })
+
+  it("uses stored text for older extracts without coordinates", async () => {
+    const page = await seedReadPage("Header")
+    const result = { ocrText: "  Title  \nTitle\n\nSecond line" }
+    await connectTestDb().update(stageRuns).set({ result }).where(eq(stageRuns.fileId, page))
+    expect((await readPageEvidence([page])).get(page)?.headerLines).toEqual(["Title", "Second line"])
+  })
+
   it("parses a page once and reads it from memory after that", async () => {
     const page = await seedReadPage("Loch Lomond")
     const first = await readPageEvidence([page])

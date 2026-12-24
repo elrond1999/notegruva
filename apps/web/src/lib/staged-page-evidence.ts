@@ -13,6 +13,7 @@
  * the memory empty, which also picks up a changed parser.
  */
 import { db } from "@/db/index"
+import { voiceNameId } from "@/lib/voice-names"
 import { stageRuns } from "@/db/schema"
 import type { OcrLine, PageEvidence } from "@notegruva/core/pipeline"
 import { hasAnyCredit, runningTitles } from "@notegruva/core/pipeline"
@@ -33,9 +34,12 @@ export interface ParsedPage {
   title: string
   pageType: PageEvidence["pageType"]
   arrangers: string[]
+  composers: string[]
+  voiceIds: string[]
   credited: boolean
   fingerprints: string[]
   runningTitles: string[]
+  headerLines: string[]
   /** Whether the part on the page is a numbered one ("Part 1 in Bb"), or null
    *  when the page does not say: page 2 of a part, a cover, a score. */
   numberedPart: boolean | null
@@ -59,10 +63,21 @@ interface StoredExtract {
   staffWidth?: number | null
 }
 
+function readHeaderLines(extract: StoredExtract | undefined): string[] {
+  const height = extract?.pageHeight ?? 0
+  // Extract can trim a title that overlaps the first staff. Include raw
+  // lines from the same band when they were stored.
+  const lines = [...(extract?.lines ?? []), ...(extract?.rawLines ?? [])]
+  const text = height > 0 && lines.some((line) => Number.isFinite(line.centerY))
+    ? lines.filter((line) => line.centerY >= 0 && line.centerY <= height * 0.22).map((line) => line.text)
+    : (extract?.ocrText ?? "").split(/\r?\n/u)
+  return [...new Set(text.map((line) => line.trim()))].filter((line) => line.length > 0 && line.length <= 120).slice(0, 12)
+}
+
 /** What a page's parse does not depend on: read fresh on every call. */
 type Parsed = Omit<ParsedPage, "staffWidth">
 
-/** Pages held: about 400 bytes each, so 20,000 is some 8 MB. */
+/** Bound cached pages as well as the number and length of their header lines. */
 const CACHE_LIMIT = 20_000
 const cache = new Map<string, Parsed>()
 
@@ -152,9 +167,15 @@ async function parseRuns(runIds: string[]): Promise<Map<string, Parsed>> {
           title: r.parseResult.title,
           pageType: r.parseResult.pageType,
           arrangers: r.parseResult.credits.arrangers,
+          composers: r.parseResult.credits.composers,
+          voiceIds:
+            r.parseResult.pageType === "instrument" && r.parseResult.instruments.length === 1
+              ? r.parseResult.instruments.map((instrument) => voiceNameId({ ...instrument, part: r.parseResult.flexPart }))
+              : [],
           credited: hasAnyCredit(r.parseResult.credits),
           fingerprints: [...footerFingerprints(rawLines, pageHeight), ...marginFingerprints(extract?.marginLines ?? [])],
           runningTitles: runningTitles(rawLines, pageHeight),
+          headerLines: readHeaderLines(extract),
           numberedPart: numberedPart(r.parseResult),
           printedPage:
             r.parseResult.instruments.find((i) => i.pageIndex !== undefined)?.pageIndex ??

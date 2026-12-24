@@ -1,3 +1,0 @@
-- [ ] Test existing title and running-title wins including a leading archive number.
-- [ ] Test incompatible parts, competing headers, conflicting credits, editions and dismissals.
-- [ ] Replay waiting pages and measure lost and wrong matches separately.
